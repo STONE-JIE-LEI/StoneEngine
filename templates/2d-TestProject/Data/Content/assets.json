@@ -1,0 +1,40 @@
+{
+  "basePath": "",
+  "assets": [
+    {
+      "name": "Assets/textures/ball",
+      "type": "Texture2D",
+      "uri": "Assets/textures/ball.png"
+    },
+    {
+      "name": "Assets/textures/wooden_tabletop",
+      "type": "Texture2D",
+      "uri": "Assets/textures/wooden_tabletop.png"
+    },
+    {
+      "name": "Assets/tileds/tileds1",
+      "type": "Texture2D",
+      "uri": "Assets/tileds/tileds1.png"
+    },
+    {
+      "name": "EngineContent/Atlas/tileds1",
+      "type": "byte[]",
+      "uri": "EngineContent/Atlas/tileds1.sepa"
+    },
+    {
+      "name": "assets",
+      "type": "string",
+      "uri": "assets.json"
+    },
+    {
+      "name": "maps/map1",
+      "type": "byte[]",
+      "uri": "maps/map1.setmx"
+    },
+    {
+      "name": "maps/map1_2",
+      "type": "byte[]",
+      "uri": "maps/map1_2.setmx"
+    }
+  ]
+}

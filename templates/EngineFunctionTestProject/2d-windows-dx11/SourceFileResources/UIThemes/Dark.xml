@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  StoneEngine UI 主题文件示例（与引擎预设 Dark 主题一致）
+
+  用法（C#）：
+      UITheme.Apply(UITheme.LoadFromXml("Themes/Dark.xml"));
+      或一步到位：UITheme.LoadAndApply("Themes/Dark.xml");
+
+  说明：
+  1. 每个 <颜色名 r=".." g=".." b=".." a=".." /> 中 a 可省略（默认 255）。
+  2. 未出现在本文件中的颜色自动回退到默认值（与 Dark 一致），
+     因此自定义主题可以只写想改的少量颜色——参见 Ocean.xml 最小化示例。
+  3. name/description 为元数据，用于显示与调试。
+
+  颜色语义速查：
+  · 表面色（浅→深）：TitleBar > SurfaceElevated > Surface > SurfaceWindow > SurfaceInput
+  · Border=默认边框  BorderFocused=聚焦/悬停边框（强调色）
+  · Accent=主强调   AccentHover=悬停强调   AccentSubtle/AccentMuted=微妙背景
+  · Danger=危险操作（关闭按钮悬停）
+  · Scroll*=滚动条轨道/滑块三态
+-->
+<UITheme name="Dark" description="现代深色主题，冷调蓝灰底 + 蓝色强调">
+  <!-- 表面色：从深（凹陷）到浅（凸起） -->
+  <SurfaceInput r="26" g="28" b="36" a="255" />
+  <SurfaceWindow r="34" g="37" b="48" a="255" />
+  <Surface r="38" g="41" b="52" a="255" />
+  <SurfaceElevated r="48" g="51" b="64" a="255" />
+  <TitleBar r="52" g="55" b="70" a="255" />
+
+  <!-- 边框 -->
+  <Border r="66" g="70" b="86" a="255" />
+  <BorderFocused r="86" g="148" b="247" a="255" />
+
+  <!-- 文本 -->
+  <Text r="215" g="218" b="228" a="255" />
+  <TextMuted r="145" g="150" b="165" a="255" />
+
+  <!-- 强调色 -->
+  <Accent r="86" g="148" b="247" a="255" />
+  <AccentHover r="110" g="165" b="255" a="255" />
+  <AccentSubtle r="56" g="60" b="76" a="255" />
+  <AccentMuted r="46" g="50" b="64" a="255" />
+
+  <!-- 语义色 -->
+  <Danger r="232" g="93" b="81" a="255" />
+
+  <!-- 滚动条 -->
+  <ScrollTrack r="32" g="34" b="44" a="255" />
+  <ScrollThumb r="88" g="92" b="106" a="255" />
+  <ScrollThumbHover r="118" g="122" b="138" a="255" />
+  <ScrollThumbDrag r="86" g="148" b="247" a="255" />
+
+  <!-- 布局 -->
+  <BorderThickness>1</BorderThickness>
+</UITheme>

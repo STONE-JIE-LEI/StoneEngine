@@ -1,0 +1,2213 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Forms;
+using ImGuiNET;
+using StoneEngine.Editor.Data;
+using StoneEngine.Editor.Gui;
+using StoneEngine.GUI;
+
+using StoneEngine.Editor.UI.Graph;
+
+namespace StoneEngine.Editor.UI
+{
+    /// <summary>视图面板开关（菜单「视图」控制）。</summary>
+    public sealed class UiFlags
+    {
+        public bool ShowHierarchy = true;
+        public bool ShowInspector = true;
+        public bool ShowContentView;
+        public bool ShowWelcome = true;
+        /// <summary>控制台面板（Debug 日志），默认底部显示。</summary>
+        public bool ShowConsole = true;
+        /// <summary>图层管理面板（项目菜单 → 图层管理 打开），默认关闭。</summary>
+        public bool ShowLayerManager;
+        /// <summary>自定义枚举面板（项目菜单 → 自定义枚举 打开），默认关闭。</summary>
+        public bool ShowEnumOptions;
+        /// <summary>项目文件面板（全工程目录浏览），默认关闭。</summary>
+        public bool ShowProjectBrowser;
+        /// <summary>场景面板（组合场景管理：增删/排序/启用/清屏色），默认开启。</summary>
+        public bool ShowScenePanel = true;
+        /// <summary>存档测试面板（槽位浏览 / 存档 / 读档），默认关闭（存档与读档需先进入 F6 视口预览）。</summary>
+        public bool ShowSavePanel;
+
+        /// <summary>工程运行设置（入口场景 / 独立运行窗口参数），默认关闭。</summary>
+        public bool ShowProjectSettings;
+
+        /// <summary>引擎级组件设置（物理/音频/场景/粒子/输入/脚本），默认关闭。</summary>
+        public bool ShowEngineSettings;
+
+        /// <summary>主题编辑器（.uith / UIThemeData 全字段 + 实时预览），默认关闭。</summary>
+        public bool ShowThemeEditor;
+
+        /// <summary>后处理链面板（内置效果 + .ppef），默认关闭。</summary>
+        public bool ShowPostProcessing;
+
+        /// <summary>视口背景网格（世界参考网格）开关，默认开。瓦片编辑模式下会自动隐藏（避免与瓦片网格视觉打架）。</summary>
+        public bool ShowGrid = true;
+        /// <summary>视口背景网格颜色（RGB，忽略 A：网格线自带淡透明度）。</summary>
+        public uint GridColorRgb = 0xFFFFFF;
+        /// <summary>瓦片编辑网格（贴合瓦片格子的网格）开关，默认开；与背景网格相互独立。</summary>
+        public bool ShowTileGrid = true;
+
+        /// <summary>物理调试叠加（所有 RigidBody2D 碰撞体镜像），默认关闭。</summary>
+        public bool ShowPhysicsDebug;
+
+        /// <summary>触发器范围叠加（所有 Trigger 的形状），默认关闭。</summary>
+        public bool ShowTriggerOverlay;
+
+        /// <summary>光照范围叠加（点光/聚光），默认关闭。</summary>
+        public bool ShowLightOverlay;
+
+        /// <summary>粒子发射器边界叠加，默认关闭。</summary>
+        public bool ShowParticleBounds;
+
+        /// <summary>非编辑相机的视锥叠加，默认关闭。</summary>
+        public bool ShowCameraFrustum;
+
+        /// <summary>音频监听器位置/朝向叠加，默认关闭。</summary>
+        public bool ShowAudioListener;
+
+        /// <summary>GUI 控件编辑：拖动/缩放吸附网格，默认开。</summary>
+        public bool GuiSnapEnabled = true;
+
+        /// <summary>GUI 网格吸附步长（设计像素）。</summary>
+        public int GuiSnapStep = 8;
+
+        /// <summary>GUI 控件编辑模式显示设计框（designWidth×designHeight），默认开。</summary>
+        public bool GuiShowDesignFrame = true;
+
+        /// <summary>
+        /// 未选中控件也显示工作区轮廓，默认关：关闭时视口只画选中（与悬停）控件的工作区轮廓，
+        /// 避免满屏框线压住界面预览。打开后回到「所有控件都描边」的旧行为（排查布局重叠时有用）。
+        /// </summary>
+        public bool GuiShowControlOutlines;
+
+        /// <summary>
+        /// 未选中/未编辑 GUIDesktop 时隐藏界面（默认开）：避免全屏 UI 挡住场景编辑与调试。
+        /// 关掉后界面常显（F6 预览始终显示，不受此开关影响）。
+        /// </summary>
+        public bool GuiHideWhenNotSelected = true;
+
+        /// <summary>进入 GUI 编辑（选中 GUIDesktop）时自动关闭视口背景网格（默认开）。</summary>
+        public bool GuiHideGridOnGui = true;
+
+        /// <summary>GUI 编辑模式的控件列表（Toolbox）窗口，默认开。</summary>
+        public bool ShowGuiToolbox = true;
+
+        /// <summary>
+        /// 画布叠加层（<see cref="CanvasEdit.CanvasOverlay"/>，默认开）：给 <c>CanvasNode</c> 画
+        /// 资产边界/设计尺寸/原点十字 —— 否则新增的画布节点在视口里完全不可见。
+        /// </summary>
+        public bool ShowCanvasOverlay = true;
+
+        /// <summary>
+        /// 选中画布时逐个图元描边（默认关）：长清单会满屏框线，按需打开排查布局。
+        /// </summary>
+        public bool ShowCanvasShapeOutlines;
+
+        /// <summary>画布内容编辑：平移/手柄拖拽吸附到其他图元与画布边（默认开）。</summary>
+        public bool CanvasSnapEnabled = true;
+
+        /// <summary>拖动时是否画出其它图元的吸附锚点（默认开：看得见才用得上）。</summary>
+        public bool ShowCanvasSnapAnchors = true;
+
+        /// <summary>画布网格吸附步长（0 = 不启用网格，只做对象对齐）。</summary>
+        public float CanvasGridStep;
+
+        /// <summary>画布吸附阈值（屏幕像素；拖拽时按缩放换算到局部分析）。</summary>
+        public float CanvasSnapThresholdPx = 8f;
+
+    }
+
+    /// <summary>
+    /// 编辑器主界面：ImGui 菜单栏 + 停靠空间 + 各面板（层级/检查器/内容）+ 快捷键 + 状态栏。
+    /// 全部动作委托给 <see cref="EditorApp"/>（文档/命令栈/播放/工程）。
+    /// </summary>
+    public sealed class EditorUi
+    {
+        private readonly EditorApp _app;
+        private readonly HierarchyPanel _hierarchy;
+        private readonly InspectorPanel _inspector;
+        private readonly PostProcessingPanel _postProcessingPanel;
+        private readonly ContentPanel _content;
+        /// <summary>纹理大图查看器实例集（每文件一个，可同时打开多个；关闭即从列表移除）。</summary>
+        private readonly List<TextureViewerPanel> _texViewers = new();
+
+        /// <summary>图集分割面板实例集（每文件一个）。</summary>
+        private readonly List<AtlasSplitPanel> _splitPanels = new();
+        /// <summary>动画编辑面板实例集（每文件一个）。</summary>
+        private readonly List<AnimEditorPanel> _animEditors = new();
+        /// <summary>所有 .gui/.comc 共用的唯一控件树窗口（会话切换，窗口 ID 固定）。</summary>
+        private GuiEditorPanel? _guiTree;
+        /// <summary>独立组合控件编辑面板实例集（每 .comc 一个，只负责预览/工具栏）。</summary>
+        private readonly List<CompositeControlEditorPanel> _compositeEditors = new();
+        private CompositeControlEditorPanel? _activeCompositeEditor;
+        /// <summary>「创建组合控件」命名对话框状态。</summary>
+        private string _newCompositeName = "";
+        private string _newCompositeError = "";
+        private bool _newCompositePopupRequested;
+        /// <summary>控件列表（Toolbox）：拖拽控件到视口添加。</summary>
+        private readonly GuiToolboxPanel _guiToolbox;
+        /// <summary>通用节点图编辑器实例集（M1；每个文档一个面板）。</summary>
+        private readonly List<GraphEditorPanel> _graphEditors = new();
+        /// <summary>自检冒烟：节点图面板剩余绘制帧数（&gt;0 时逐帧绘制，归零后自动关闭）。</summary>
+        private int _smokeGraphFramesLeft;
+        /// <summary>状态机冒烟的阶段号与"本阶段剩余 UI 帧数"（阶段推进按 UI 绘制次数走）。</summary>
+        private int _smokeGraphPhase;
+        private int _smokeGraphPhaseFrames;
+        private GraphEdge? _smokeGraphEdge;
+        private GraphNode? _smokeGraphNode;
+        /// <summary>资产选择对话框（「创建图集 / 创建动画」的源资产选择；名义 modal）。</summary>
+        private readonly AssetPickerDialog _picker = new();
+        /// <summary>自检冒烟：待打开的动画编辑面板 uri（在真实帧内打开并绘制若干帧后自动关闭）。</summary>
+        private string? _smokeAnimUri;
+        private int _smokeCloseFramesLeft;
+        private int _smokeTotalFrames;
+        /// <summary>自检冒烟：「生成碰撞体」对话框剩余绘制帧数（&gt;0 时逐帧绘制，归零后自动关闭）。</summary>
+        private int _smokeColliderFramesLeft;
+        private int _smokeTilemapColliderFramesLeft;
+        private int _smokeNodeDialogFramesLeft;
+        private readonly ProjectExplorerPanel _projectFiles;
+        private readonly ConsolePanel _console;
+        private readonly LayerManagerPanel _layerManager;
+        private readonly EnumOptionsPanel _enumOptions;
+        private readonly ScenePanel _scenePanel;
+        private readonly SavePanel _savePanel;
+        private readonly ProjectSettingsPanel _projectSettings;
+        private readonly EngineSettingsPanel _engineSettings;
+        private readonly ThemeEditorPanel _themeEditor;
+
+        /// <summary>主题编辑器面板（自检/外部打开用）。</summary>
+        internal ThemeEditorPanel ThemeEditor => _themeEditor;
+
+        /// <summary>内容区右键 .uith：打开主题编辑器并载入该文件。</summary>
+        private void OpenThemeEditorFromUri(string path)
+        {
+            _flags.ShowThemeEditor = true;
+            _themeEditor.OpenPath(path);
+        }
+        private readonly ViewportPanel _viewportPanel;
+        private readonly ParticleEditorPanel _particleEditor;
+        /// <summary>TrackPlayer 轨道编辑器（真实节点批次预览 + 属性曲线）。</summary>
+        private readonly TrackEditorPanel _trackEditor;
+        /// <summary>自检冒烟：粒子编辑器剩余绘制帧数（&gt;0 时逐帧绘制，归零后自动关闭）。</summary>
+        private int _smokeParticleFramesLeft;
+        /// <summary>自检冒烟：轨道编辑器剩余绘制帧数。</summary>
+        private int _smokeTrackEditorFramesLeft;
+        private int _smokePostProcessFramesLeft;
+        /// <summary>自检冒烟：组合控件编辑器剩余绘制帧数。</summary>
+        private int _smokeCompositeEditorFramesLeft;
+        private CompositeControlEditorPanel? _smokeCompositeEditorPanel;
+
+        /// <summary>自检冒烟：组合控件编辑器失败原因（由 Ticking 在 UI 帧后统一抛出，避免被 ImGui 面板异常处理吞掉）。</summary>
+        public string? SelfCheckCompositeError { get; private set; }
+        private readonly UiFlags _flags;
+        /// <summary>「新建脚本」模态框的类名输入缓冲。</summary>
+        private string _newScriptName = "";
+
+        /// <summary>「新建脚本」模态框的脚本类型（0 = 行为脚本 / 1 = 全局脚本）。</summary>
+        private int _newScriptKindIndex;
+
+        /// <summary>下拉标签（与 <c>EditorApp.ScriptCreationKind</c> 的枚举值顺序一致）。</summary>
+        private static readonly string[] NewScriptKindLabels =
+        {
+            "行为脚本（需挂到节点）",
+            "全局脚本（无需节点，可订阅事件）",
+        };
+        /// <summary>菜单点击后延迟一帧在根作用域打开「新建脚本」弹窗（防止随菜单关闭被清掉）。</summary>
+        private bool _newScriptPopupRequested;
+
+        /// <summary>底部状态栏高度（像素）。dockspace 会让出此高度避免面板被状态栏遮挡。</summary>
+        private const float StatusBarHeight = 24f;
+
+        public UiFlags Flags => _flags;
+
+        /// <summary>打开（或激活）指定纹理文件的大图查看器：同文件复用既有面板，新文件开新面板。</summary>
+        public void OpenTextureViewer(string uri)
+        {
+            var existing = _texViewers.FirstOrDefault(v => v.Uri == uri);
+            if (existing != null) { existing.Activate(); return; }
+            var viewer = new TextureViewerPanel(_app);
+            viewer.Open(uri);
+            _texViewers.Add(viewer);
+        }
+
+        /// <summary>打开纹理查看器并<b>强制重读磁盘</b>（画布烘焙预览：文件名不变但像素变了）。</summary>
+        public void OpenTextureViewerFresh(string uri)
+        {
+            var existing = _texViewers.FirstOrDefault(v => v.Uri == uri);
+            if (existing != null)
+            {
+                existing.Activate();
+                existing.Reload();
+                return;
+            }
+            var viewer = new TextureViewerPanel(_app);
+            viewer.Open(uri);
+            _texViewers.Add(viewer);
+        }
+
+        /// <summary>该文件是否有已打开的纹理查看器（自检用：验证"点了预览真的有窗口"）。</summary>
+        public bool HasOpenTextureViewer(string uri)
+            => _texViewers.Any(v => v.IsOpen && string.Equals(v.Uri, uri, StringComparison.Ordinal));
+
+        /// <summary>打开（或激活）指定纹理文件的图集分割面板：同文件复用既有面板，新文件开新面板。</summary>
+        public void OpenAtlasSplitter(string uri)
+        {
+            var existing = _splitPanels.FirstOrDefault(v => v.Uri == uri);
+            if (existing != null) { existing.Activate(); return; }
+            var panel = new AtlasSplitPanel(_app);
+            panel.Open(uri);
+            _splitPanels.Add(panel);
+        }
+
+        /// <summary>打开（或激活）指定 .anim 文件的动画编辑面板。</summary>
+        public void OpenAnimEditor(string uri)
+        {
+            var existing = _animEditors.FirstOrDefault(v => v.Uri == uri);
+            if (existing != null) { existing.Activate(); return; }
+            var panel = new AnimEditorPanel(_app);
+            panel.Open(uri);
+            _animEditors.Add(panel);
+        }
+
+        /// <summary>
+        /// <b>自检冒烟</b>：在真实 UI 帧内打开动画编辑面板并绘制 <paramref name="frames"/> 帧后自动关闭。
+        /// 用于捕获「编译通过、只在真帧绘制时触发的 ImGui 断言」（如 BeginChild 标志误用）——
+        /// 这类缺陷自检的纯逻辑断言覆盖不到（编辑器自检跑 90 帧，冒烟在帧 30 之后触发，不影响截帧断言）。
+        /// </summary>
+        /// <summary>
+        /// 打开通用节点图编辑器（M1）。同一 <paramref name="document"/> 复用同一面板。
+        /// </summary>
+        /// <param name="host">域宿主（提供语义）。</param>
+        /// <param name="document">图文档。</param>
+        /// <param name="uri">关联资产路径（可为空）。</param>
+        /// <param name="saveRequested">保存回调（可为空 ⇒ 面板内保存按钮禁用）。</param>
+        public GraphEditorPanel OpenGraphEditor(IGraphHost host, GraphDocument document, string uri = "",
+            Action? saveRequested = null)
+        {
+            foreach (var existing in _graphEditors)
+            {
+                if (ReferenceEquals(existing.Document, document)) return existing;   // 已打开
+            }
+            var panel = new GraphEditorPanel(_app, host, document, uri, saveRequested);
+            _graphEditors.Add(panel);
+            return panel;
+        }
+
+        /// <summary>
+        /// <b>打开动画状态机编辑器</b>（.asm）：装载资产 → 铺成图 → 打开面板；
+        /// 面板「保存」把图写回 .asm、刷新目录并触发热重载（场景内引用它的组件随即重装）。
+        /// </summary>
+        /// <param name="uri">.asm 文件绝对路径。</param>
+        public void OpenStateMachineEditor(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) return;
+
+            string assetName = AssetNameFromUri(uri);
+            var loadWarnings = new List<string>();
+            var layout = new StoneEngine.Animation.StateMachineLayout();
+            var machine = StoneEngine.Animation.StateMachineAssetIO.LoadFromFile(
+                uri, assetName, loadWarnings, layout);
+            if (string.IsNullOrEmpty(machine.Name)) machine.Name = assetName;
+            foreach (var w in loadWarnings) StoneEngine.Core.DebugLog.Warn(w);
+
+            OpenStateMachineDocument(uri, machine, layout, isNew: false);
+        }
+
+        /// <summary>
+        /// <b>请求新建动画状态机</b>（打开创建对话框）。
+        /// 真正的落盘发生在用户第一次点「保存」——见 <see cref="CreateStateMachineAsset"/>。
+        /// </summary>
+        public void RequestNewStateMachineAsset()
+        {
+            if (_app.Project == null)
+            {
+                StoneEngine.Core.DebugLog.Warn("[状态机] 需要先创建或打开工程");
+                return;
+            }
+            StateMachineCreateDialog.Request(_app, _app.Project.ContentDir);
+        }
+
+        /// <summary>
+        /// <b>新建并打开动画状态机</b>（创建对话框回调）：只建立<b>内存文档</b>，
+        /// <b>不落盘</b>；面板「保存」时才写入 <c>.asm</c>（顺带补建目录）。
+        /// </summary>
+        /// <param name="name">资产名（不含扩展名）。</param>
+        /// <param name="directory">Content 相对目录（已规范化；空串 = Content 根）。</param>
+        public void CreateStateMachineAsset(string name, string directory)
+        {
+            var project = _app.Project;
+            if (project == null)
+            {
+                StoneEngine.Core.DebugLog.Warn("[状态机] 需要先创建或打开工程");
+                return;
+            }
+            if (!StateMachineCreateDialog.TryResolvePath(project.ContentDir, directory, name,
+                    out string path, out string error))
+            {
+                StoneEngine.Core.DebugLog.Warn($"[状态机] 无法新建：{error}");
+                return;
+            }
+
+            var machine = new StoneEngine.Animation.AnimationStateMachine { Name = name };
+            OpenStateMachineDocument(path, machine, new StoneEngine.Animation.StateMachineLayout(), isNew: true);
+            StoneEngine.Core.DebugLog.Info($"[状态机] 已打开新状态机（尚未落盘，点「保存」写入）：{path}");
+        }
+
+        /// <summary>
+        /// 状态机编辑器面板的公共装载尾部（打开已有 / 新建共用）：
+        /// 铺图 + 参数表 + 保存回调（保存 = 图 → 状态机 → .asm → 刷新资产 + 热重载）。
+        /// </summary>
+        /// <param name="uri">目标 .asm 绝对路径。</param>
+        /// <param name="machine">已装载（或新建的空）状态机。</param>
+        /// <param name="layout">已装载的编辑器布局（新建时传空）；★ 必须传入，否则节点坐标会被重置。</param>
+        /// <param name="isNew">是否新建（尚未落盘）——此时刻意保留"未保存"标记，提示用户保存才生成文件。</param>
+        private void OpenStateMachineDocument(string uri,
+            StoneEngine.Animation.AnimationStateMachine machine,
+            StoneEngine.Animation.StateMachineLayout layout, bool isNew)
+        {
+            string assetName = AssetNameFromUri(uri);
+            var host = new StateMachineGraphHost(
+                () => _app.Catalog.Animations.Select(a => a.Name).ToList());
+            var document = new GraphDocument();
+            // SyncFromMachine 会一并写入参数表（DomainPayload）——条件翻译需要参数类型
+            StateMachineGraphHost.SyncFromMachine(machine, layout, document);
+
+            var panel = OpenGraphEditor(host, document, uri, saveRequested: () =>
+            {
+                var saveWarnings = new List<string>();
+                var outMachine = new StoneEngine.Animation.AnimationStateMachine { Name = machine.Name };
+                var outLayout = new StoneEngine.Animation.StateMachineLayout();
+                StateMachineGraphHost.SyncToMachine(document, outMachine, saveWarnings, outLayout);
+                try
+                {
+                    // 新建资产所在目录可能还不存在（首次保存才落盘 ⇒ 目录也得在这里补建）
+                    string? dir = System.IO.Path.GetDirectoryName(uri);
+                    if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+                    StoneEngine.Animation.StateMachineAssetIO.SaveToFile(uri, outMachine, outLayout);
+                }
+                catch (Exception ex)
+                {
+                    StoneEngine.Core.DebugLog.Error("[状态机] 保存失败", ex);
+                    return;
+                }
+                _app.RefreshCatalog();
+                _app.NotifyAssetChanged(assetName);   // 失效字节缓存 + 刷新目录 + 重装场景内所有引用该资产的组件
+                foreach (var w in saveWarnings) StoneEngine.Core.DebugLog.Warn(w);
+                StoneEngine.Core.DebugLog.Info($"[状态机] 已保存：{assetName}（状态 {outMachine.States.Count}，过渡 {outMachine.Transitions.Count}）");
+            });
+            if (!isNew) panel.MarkSaved();
+        }
+
+        /// <summary>uri → 资产名（Content 相对路径去扩展名；非 Content 内则用文件名）。</summary>
+        private string AssetNameFromUri(string uri)
+        {
+            var project = _app.Project;
+            if (project != null)
+            {
+                string rel = System.IO.Path.GetRelativePath(project.ContentDir, uri);
+                if (!rel.StartsWith("..", StringComparison.Ordinal))
+                    return System.IO.Path.ChangeExtension(rel, null)!.Replace('\\', '/');
+            }
+            return System.IO.Path.GetFileNameWithoutExtension(uri);
+        }
+
+        /// <summary>
+        /// 自检冒烟：在真实帧内打开「状态机编辑器」面板并绘制若干帧（捕获绘制期 ImGui 断言）。
+        /// <para>
+        /// 文档<b>刻意非空</b>：两个状态节点 + 一条<b>预选中的过渡</b>（含类型化条件），
+        /// 这样"只在选中连线时才绘制"的过渡检查器 / 条件列表编辑器也进入真实帧绘制覆盖
+        /// ——空文档跑不到那段代码，等于没覆盖（本会话新增条件列表编辑器后补的）。
+        /// </para>
+        /// </summary>
+        public void SelfCheckSmokeGraphEditor(int frames = 2, int nodeAfterFrames = 0)
+        {
+            var host = new StateMachineGraphHost();
+            var document = new GraphDocument();
+
+            var idleNode = new GraphNode
+            {
+                Id = "smoke_idle",
+                Kind = StateMachineGraphHost.KindState,
+                Title = "Idle",
+                X = 40f,
+                Y = 60f,
+            };
+            idleNode.Payload = GraphParamStore.SetBool(idleNode.Payload, "isDefault", true);
+            var runNode = new GraphNode
+            {
+                Id = "smoke_run",
+                Kind = StateMachineGraphHost.KindState,
+                Title = "Run",
+                // ★ 与 Idle 的间距刻意收窄（内容宽 = 40..448 = 408 画布单位）：画布 fit 缩放
+                //   = (画布宽 − pad) / 内容宽 —— 内容越宽 fit 越小；低于 0.55 时节点正文不绘制，
+                //   第 30 帧截帧就拍不到"动画剪辑名换行"（P1 取证目标）。配套断言见本文件相位机 case 1。
+                X = 280f,
+                Y = 60f,
+            };
+            // ★ clip 名刻意长于节点单行宽度（节点 168 画布单位、fit≈0.67 时正文预算约 102px）：
+            //   P1 的"标签换行"必须真帧画到才算取证通过——旧实现在此必然 Substring 截断，
+            //   新实现应折成 2 行且卡片随内容变高（第 30 帧截帧核对）。
+            runNode.Payload = GraphParamStore.Set(runNode.Payload, "clip", "animations/player/PlayerRunCycle_01");
+            document.Nodes.Add(idleNode);
+            document.Nodes.Add(runNode);
+
+            // ★ 变量（参数表）：冒烟文档必须**先声明变量**——条件只能引用已声明变量，
+            //   而且变量面板的每种类型（bool 下拉 / 向量 X-Y-Z-W 浮点框 / string / trigger）都要真帧画到。
+            document.DomainPayload = StoneEngine.Animation.StateMachineAssetIO.FormatParameters(new[]
+            {
+                new StoneEngine.Animation.AnimationParameter("Speed",
+                    StoneEngine.Animation.AnimationParameterType.Float) { DefaultFloat = 0f },
+                new StoneEngine.Animation.AnimationParameter("Jump",
+                    StoneEngine.Animation.AnimationParameterType.Trigger),
+                new StoneEngine.Animation.AnimationParameter("IsGround",
+                    StoneEngine.Animation.AnimationParameterType.Bool) { DefaultBool = true },
+                new StoneEngine.Animation.AnimationParameter("Lives",
+                    StoneEngine.Animation.AnimationParameterType.Int) { DefaultInt = 3 },
+                new StoneEngine.Animation.AnimationParameter("Mood",
+                    StoneEngine.Animation.AnimationParameterType.String) { DefaultString = "idle" },
+                new StoneEngine.Animation.AnimationParameter("MoveDir",
+                    StoneEngine.Animation.AnimationParameterType.Vector2),
+            });
+
+            // 键名与 StateMachineGraphHost 的边载荷键一致（那些是私有常量，冒烟里按字面量构造）
+            var edge = new GraphEdge { FromNode = idleNode.Id, ToNode = runNode.Id };
+            edge.Payload = GraphParamStore.SetNumber(edge.Payload, "duration", 0.15f);
+            edge.Payload = GraphParamStore.SetBool(edge.Payload, "hasExitTime", true);
+            edge.Payload = GraphParamStore.Set(edge.Payload, "logic", "Any");
+            edge.Payload = GraphParamStore.Set(edge.Payload, "conditions", GraphConditionList.Serialize(new[]
+            {
+                // 三种条件类型各来一条，且**顺序固定**（冒烟按行号切阶段，行号即契约）：
+                //   0 = 触发器（截帧要看的就是它：一眼能与布尔区分，且有专属面板）
+                //   1 = 参数比较（Float → 数值框）
+                //   2 = 参数比较（Bool → true/false 下拉）
+                //   3 = 参数比较（Vector2 → X/Y 两个浮点框）
+                //   4 = 动画事件（前置动画 剪辑结束）
+                new GraphConditionRow { Kind = GraphConditionList.KindTrigger, Param = "Jump" },
+                new GraphConditionRow { Param = "Speed", ValueType = "Float", Mode = ">=", Value = "0.5" },
+                new GraphConditionRow { Param = "IsGround", ValueType = "Bool", Mode = "==", Value = "true" },
+                new GraphConditionRow { Param = "MoveDir", ValueType = "Vector2", Mode = "==", Value = "1,0" },
+                new GraphConditionRow
+                {
+                    Kind = GraphConditionList.KindEvent,
+                    EventScope = "SourceState",
+                    Event = "ClipFinished",
+                },
+            }));
+            // ★ 第一段 = **选中连线**（变量面板 + 过渡检查器 + 触发器等条件行）；后续阶段依次切到
+            //   别的条件行类型 / 打开「新建条件」类型对话框 / 切到节点侧。为什么这个顺序：截帧拍到的往往是
+            //   **最早几帧的 UI**（实测：翻转晚于截帧 ⇒ 截图里只有第一段），所以要让"最需要人工核对的那屏"先画。
+            //   每一段都在真实帧里画过（后续段有日志为证），绘制期崩溃即失败。
+            //   ⚠ 只选连线：RefreshSideSelection 里连线优先于节点，同选会一直显示过渡检查器。
+            _smokeGraphEdge = edge;
+            _smokeGraphNode = runNode;
+            edge.IsSelected = true;
+            document.Edges.Add(edge);
+
+            // ★ P2 冒烟补两条边（只动连线层，不改节点坐标 ⇒ 不影响 fit 与 P1 的换行取证）：
+            //   ① 回边 Run -> Idle：方位感知的取证点——目标在左 ⇒ 左出/右入（旧实现恒"右出左入"，
+            //      这条线会绕行全图）；② 第二条 Idle -> Run：聚合取证点——画布只画 1 条线 + "2 条"徽标。
+            var secondEdge = new GraphEdge { FromNode = idleNode.Id, ToNode = runNode.Id };
+            secondEdge.Payload = GraphParamStore.Set(secondEdge.Payload, "logic", "All");
+            secondEdge.Payload = GraphParamStore.SetNumber(secondEdge.Payload, "duration", 0.3f);
+            var backEdge = new GraphEdge { FromNode = runNode.Id, ToNode = idleNode.Id };
+            backEdge.Payload = GraphParamStore.Set(backEdge.Payload, "logic", "Any");
+            backEdge.Payload = GraphParamStore.SetNumber(backEdge.Payload, "duration", 0.2f);
+            document.Edges.Add(secondEdge);
+            document.Edges.Add(backEdge);
+
+            OpenGraphEditor(host, document, "smoke-statemachine");
+            _smokeGraphFramesLeft = Math.Max(1, frames);
+            // ★ 阶段推进按"UI 绘制次数"走（UI 帧 ≠ Ticking 帧，别拿帧号推算）；面板存活帧数与阶段推进**解耦**，
+            //   否则要么截图拍到旧段、要么面板提前关掉。
+            _smokeGraphPhase = 0;
+            _smokeGraphPhaseFrames = nodeAfterFrames > 0 ? nodeAfterFrames : 2;
+        }
+
+        public void SelfCheckSmokeAnimEditor(string uri, int frames = 2)
+        {
+            _smokeAnimUri = uri;
+            _smokeCloseFramesLeft = Math.Max(1, frames);
+            _smokeTotalFrames = _smokeCloseFramesLeft;
+        }
+
+        /// <summary>
+        /// 自检冒烟：在<b>真实帧</b>内打开「生成碰撞体」对话框并绘制若干帧。
+        /// <para>
+        /// 覆盖"编译通过、只在真帧绘制时触发"的缺陷（ImGui 断言/Begin-Child 配对/纹理句柄），
+        /// 失败表现为进程在绘制期崩溃。节点缺 Sprite/RigidBody2D 时先补齐（AddComponent 幂等失败即忽略），
+        /// 使对话框至少走一遍完整绘制路径。
+        /// </para>
+        /// </summary>
+        /// <param name="frames">保持打开的绘制帧数。</param>
+        public void SelfCheckSmokeColliderDialog(int frames = 8)
+        {
+            if (_app.SelectedNodeGuid is not Guid guid) return;
+            _app.AddComponent(guid, StoneEngine.Editor.UI.ColliderShape.ColliderSourceReader.SpriteTypeName);
+            _app.AddComponent(guid, ColliderGenerateDialog.RigidBodyTypeKey);
+            ColliderGenerateDialog.Request(_app, guid, ColliderGenerateDialog.RigidBodyTypeKey);
+            _smokeColliderFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>
+        /// 自检冒烟：打开「添加节点」对话框并停在<b>瓦片地图节点</b>那一项上绘制若干帧。
+        /// <para>
+        /// 覆盖两件只有真帧绘制才暴露的事：① 类型候选里确实有 TileMap；
+        /// ② "该节点会自动附带组件：…"提示行的排版（新增行，属于"点击才出现"的 UI）。
+        /// </para>
+        /// </summary>
+        /// <param name="frames">保持打开的绘制帧数。</param>
+        public void SelfCheckSmokeNodeCreateDialog(int frames = 4)
+        {
+            var types = _app.NodeTypes;
+            int idx = 0;
+            for (int i = 0; i < types.Count; i++)
+            {
+                if (types[i].FullName == "StoneEngine.Tilemap.TileMap") { idx = i; break; }
+            }
+            _app.PendingAddNodeParent = null;
+            _app.PendingAddNodeParentLabel = "Root";
+            _app.AddNodeNameBuffer = "TileMapSmoke";
+            _app.AddNodeTypeIndex = idx;
+            _app.ShowAddNodeDialog = true;
+            _smokeNodeDialogFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>
+        /// 「生成碰撞体」确定回调：把生成结果以<b>一次</b> <c>SetProperties</c>（= 一个撤销单元）
+        /// 写回 RigidBody2D 的镜像属性；引擎侧由 <c>ApplyPropertySilent</c> 的收口调用
+        /// <c>SyncColliderFromMirror()</c> 落到唯一 Fixture。
+        /// </summary>
+        /// <param name="nodeGuid">目标节点 Guid（发起时锁定）。</param>
+        /// <param name="typeKey">目标组件类型键。</param>
+        /// <param name="result">生成结果。</param>
+        public void ConfirmColliderGenerate(Guid nodeGuid, string typeKey,
+            StoneEngine.Editor.UI.ColliderShape.ColliderGenResult result)
+        {
+            if (!ColliderGenerateDialog.TryBuildProps(result, out var props, out string error))
+            {
+                StoneEngine.Core.DebugLog.Warn($"[碰撞体生成] 结果不可写入：{error}");
+                return;
+            }
+            // ★ 必须一次写完：中途态（例如 ColliderShape=Polygon 而顶点仍为空）会让夹具创建抛异常
+            _app.SetProperties(nodeGuid, typeKey, props);
+            StoneEngine.Core.DebugLog.Info($"[碰撞体生成] 已写入 {props.Length} 个属性（{result.Kind}）到节点 {nodeGuid:N}");
+        }
+
+        /// <summary>
+        /// 「生成碰撞体（瓦片地图）」确定回调：把草稿折成<b>一次</b>「属性包（7 项）+ 图层掩码计划」，
+        /// 由编辑器合成<b>一个</b>撤销单元（Ctrl+Z 一步回退）写回 <c>TileMapCollision2D</c> 并重建产物。
+        /// <para>
+        /// ★ 勾选参与碰撞的层会自动给该层加「碰撞」掩码；未勾选的层清掉该位（其它位不动）。
+        /// 计划在这里<b>按实况地图重算</b>（对话框打开期间图层可能被增删/重排）。
+        /// </para>
+        /// <para>
+        /// ★ 草稿的 <c>LayerSelectionExplicit == false</c>（打开后没动过勾选）⇒ 掩码计划为空
+        /// ⇒ <b>完全不碰任何层掩码</b>（向后兼容：只看不改不该改动地图数据）。
+        /// </para>
+        /// </summary>
+        /// <param name="nodeGuid">目标节点 Guid（发起时锁定）。</param>
+        /// <param name="typeKey">目标组件类型键。</param>
+        /// <param name="options">对话框草稿。</param>
+        public void ConfirmTilemapCollider(Guid nodeGuid, string typeKey,
+            StoneEngine.Editor.UI.TilemapColliderOptions options)
+        {
+            if (!TilemapColliderDialog.TryBuildProps(options, out var props, out string? error))
+            {
+                StoneEngine.Core.DebugLog.Warn($"[瓦片碰撞体] 结果不可写入：{error}");
+                return;
+            }
+
+            StoneEngine.Editor.Commands.LayerMaskEdit[] edits =
+                Array.Empty<StoneEngine.Editor.Commands.LayerMaskEdit>();
+            if (options.LayerSelectionExplicit)
+            {
+                var map = _app.FindLiveNode(nodeGuid) as StoneEngine.Tilemap.TileMap;
+                if (map != null)
+                {
+                    edits = TilemapColliderDialog.PlanLayerMasks(
+                        TilemapColliderDialog.SnapshotLayers(map.Layers), options.CollisionLayers);
+                }
+            }
+
+            _app.SetPropertiesAndLayerMasks(nodeGuid, typeKey, props, edits);
+            StoneEngine.Core.DebugLog.Info($"[瓦片碰撞体] 已写入 {props.Length} 个属性"
+                + $"（模式 {options.BodyMode} / 共线简化 {options.MergeCollinearPoints}）"
+                + $" + {edits.Length} 条图层掩码变更到节点 {nodeGuid:N}");
+        }
+
+        /// <summary>
+        /// 自检冒烟：打开「生成碰撞体（瓦片地图）」对话框并<b>真帧绘制</b>若干帧（绘制期断言崩溃即失败）。
+        /// <para>复刻真实入口：走 <see cref="TilemapColliderDialog.Request"/>（[SceneAction] 处理器调的同一个）。</para>
+        /// </summary>
+        /// <param name="nodeGuid">目标节点（需已挂 TileMapCollision2D 实况组件）。</param>
+        /// <param name="frames">保持打开的绘制帧数。</param>
+        public void SelfCheckSmokeTilemapColliderDialog(Guid nodeGuid, int frames = 4)
+        {
+            TilemapColliderDialog.Request(_app, nodeGuid, TilemapColliderDialog.TypeKey);
+            _smokeTilemapColliderFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>以指定 .sepa 为基础新建动画剪辑（全部 regions 顺序导入为帧）。</summary>
+        public void OpenNewAnimFromSepa(string sepaUri)
+        {
+            var panel = new AnimEditorPanel(_app);
+            panel.OpenNewFromSepa(sepaUri);
+            _animEditors.Add(panel);
+        }
+
+        /// <summary>打开（或激活）GUI 控件树资产面板（切到共享控件树，不新建窗口）。</summary>
+        public void OpenGuiEditor(string uri)
+        {
+            string full = System.IO.Path.GetFullPath(uri);
+            // 打开场景 .gui 控件树 → 检查器上下文回到场景界面。
+            _app.DeactivateCompositeInspector();
+            // ★ 会话由 EditorApp 池化：视口控制器/活预览/面板共用同一个（别各建一份资产）。
+            var session = _app.GetOrCreateGuiSession(full);
+            ShowGuiTree(session, previewOverride: null, compositeMode: false);
+        }
+
+        /// <summary>把唯一控件树窗口切到指定会话（.gui 或 .comc）；窗口被关闭时重新打开。</summary>
+        private void ShowGuiTree(GuiEditSession session, GuiLivePreview? previewOverride, bool compositeMode)
+        {
+            if (_guiTree == null)
+                _guiTree = new GuiEditorPanel(_app, session, previewOverride, compositeMode);
+            else
+                _guiTree.SwitchSession(session, previewOverride, compositeMode);
+        }
+
+        /// <summary>打开（或激活）某个 <c>.comc</c> 的独立组合控件编辑面板。</summary>
+        public bool OpenCompositeControlEditor(string controlName)
+        {
+            CompositeControlInfo? info = _app.FindCompositeControl(controlName);
+            if (info == null) return false;
+            var session = _app.GetOrCreateGuiSession(info.Uri);
+            var existing = _compositeEditors.FirstOrDefault(panel => ReferenceEquals(panel.Session, session));
+            if (existing != null)
+            {
+                if (existing.IsOpen)
+                {
+                    _activeCompositeEditor = existing;
+                    _app.ActivateCompositeInspector();
+                    existing.RequestFocus();
+                    existing.EnsurePreviewReady();
+                    ShowGuiTree(existing.Session, existing.Preview, compositeMode: true);
+                    return true;
+                }
+                _compositeEditors.Remove(existing);
+                existing.Dispose();
+            }
+            var panel = new CompositeControlEditorPanel(_app, session,
+                focused =>
+                {
+                    _activeCompositeEditor = focused;
+                    _app.ActivateCompositeInspector();
+                    // 从别的视口/场景树切回来 → 共享控件树切到组合会话。
+                    // 已经是同一会话（例如用户刚关掉树窗口、焦点落回预览）不要强行重开。
+                    if (focused.IsOpen
+                        && (_guiTree == null || !ReferenceEquals(_guiTree.Session, focused.Session)))
+                        ShowGuiTree(focused.Session, focused.Preview, compositeMode: true);
+                });
+            _compositeEditors.Add(panel);
+            _activeCompositeEditor = panel;
+            _app.ActivateCompositeInspector();
+            panel.EnsurePreviewReady();
+            ShowGuiTree(panel.Session, panel.Preview, compositeMode: true);
+            return true;
+        }
+
+        private void OpenCompositeControlEditorFromUri(string uri)
+        {
+            // Content 面板/资源下拉传绝对路径；目录键是 Content 相对资产名。
+            string full = System.IO.Path.GetFullPath(uri);
+            var entry = _app.Catalog.Assets.FirstOrDefault(asset =>
+                string.Equals(System.IO.Path.GetFullPath(asset.Uri), full,
+                    StringComparison.OrdinalIgnoreCase));
+            OpenCompositeControlEditor(entry?.Name ?? uri);
+        }
+
+        /// <summary>唯一共享控件树当前绑定的会话（自检/诊断用）。</summary>
+        public GuiEditSession? GuiTreeSession => _guiTree?.Session;
+
+        /// <summary>共享控件树窗口当前是否打开（自检用）。</summary>
+        public bool GuiTreeIsOpen => _guiTree?.IsOpen == true;
+
+        /// <summary>自检：关闭共享控件树，验证检查器仍能通过面板对象回切。</summary>
+        public void SelfCheckCloseGuiTree() => _guiTree?.RequestClose();
+
+        /// <summary>自检：重新显示活动组合控件的共享控件树。</summary>
+        public void SelfCheckReopenCompositeTree()
+        {
+            if (_activeCompositeEditor is { IsOpen: true } panel)
+                ShowGuiTree(panel.Session, panel.Preview, compositeMode: true);
+        }
+
+        /// <summary>当前活动的组合控件编辑面板（无则 null）。</summary>
+        public CompositeControlEditorPanel? ActiveCompositeControlEditor => _activeCompositeEditor;
+
+        /// <summary>当前活动组合控件名（Toolbox 过滤自引用用）。</summary>
+        public string? ActiveCompositeControlName => _activeCompositeEditor?.ControlName;
+
+        /// <summary>工具双击/拖放加到活动组合控件编辑器。</summary>
+        public bool TryAddControlToActiveCompositeEditor(string type)
+            => _activeCompositeEditor?.TryAddControlAtCenter(type) ?? false;
+
+        /// <summary>工具双击/拖放把 .comc 实例加到活动组合控件编辑器。</summary>
+        public bool TryAddCompositeToActiveCompositeEditor(string controlName)
+            => _activeCompositeEditor?.TryAddCompositeAtCenter(controlName) ?? false;
+
+        /// <summary>请求打开「创建组合控件」命名对话框。</summary>
+        /// <summary>新建组合控件的根容器类型（Panel / GameForm）。</summary>
+        private string _newCompositeRootType = "Panel";
+
+        /// <summary>新建组合控件时可选的根容器（写进资产 root.type）。</summary>
+        private static readonly (string Type, string Label)[] CompositeRootTypes =
+        {
+            ("Panel", "Panel（普通面板，无边框）"),
+            ("GameForm", "GameForm（窗口，带标题栏/关闭按钮）"),
+        };
+
+        public void RequestCreateCompositeControlDialog()
+        {
+            _newCompositeRootType = "Panel";
+            _newCompositeName = "CompositeControl";
+            _newCompositeError = "";
+            _newCompositePopupRequested = true;
+        }
+
+        /// <summary>自检：直接走「创建组合控件」文件创建路径（可不开面板）。</summary>
+        public bool SelfCheckCreateCompositeControl(string name, bool openEditor = true,
+            string rootType = "Panel")
+        {
+            _newCompositeName = name;
+            _newCompositeRootType = rootType;
+            _newCompositeError = "";
+            return CreateCompositeControlFile(openEditor);
+        }
+
+        private void DrawCreateCompositeControlModal()
+        {
+            if (_newCompositePopupRequested)
+            {
+                ImGuiNET.ImGui.OpenPopup("创建组合控件###create_composite_popup");
+                _newCompositePopupRequested = false;
+            }
+            if (!ImGuiNET.ImGui.BeginPopupModal("创建组合控件###create_composite_popup",
+                    ImGuiWindowFlags.AlwaysAutoResize)) return;
+            try
+            {
+                ImGuiNET.ImGui.Text("名称（保存为 Content/Composites/<名称>.comc）：");
+                ImGuiNET.ImGui.SetNextItemWidth(320f);
+                bool submit = ImGuiNET.ImGui.InputText("##composite_name", ref _newCompositeName, 128,
+                    ImGuiInputTextFlags.EnterReturnsTrue);
+                ImGuiNET.ImGui.Text("根容器：");
+                ImGuiNET.ImGui.SetNextItemWidth(320f);
+                string rootLabel = _newCompositeRootType;
+                foreach ((string type, string label) in CompositeRootTypes)
+                {
+                    if (string.Equals(type, _newCompositeRootType, StringComparison.Ordinal)) rootLabel = label;
+                }
+                if (ImGuiNET.ImGui.BeginCombo("##composite_root", rootLabel))
+                {
+                    foreach ((string type, string label) in CompositeRootTypes)
+                    {
+                        bool selected = string.Equals(type, _newCompositeRootType, StringComparison.Ordinal);
+                        if (ImGuiNET.ImGui.Selectable(label + "###composite_root_" + type, selected))
+                            _newCompositeRootType = type;
+                    }
+                    ImGuiNET.ImGui.EndCombo();
+                }
+                if (string.Equals(_newCompositeRootType, "GameForm", StringComparison.Ordinal))
+                    ImGuiNET.ImGui.TextDisabled("窗口根容器：标题栏文字取「名称」，可在检查器改文本/可拖动/ESC 关闭。");
+                if (!string.IsNullOrEmpty(_newCompositeError))
+                    ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.35f, 1f),
+                        _newCompositeError);
+                if (ImGuiNET.ImGui.Button("创建", new System.Numerics.Vector2(120f, 0f)) || submit)
+                {
+                    if (CreateCompositeControlFile()) ImGuiNET.ImGui.CloseCurrentPopup();
+                }
+                ImGuiNET.ImGui.SameLine();
+                if (ImGuiNET.ImGui.Button("取消", new System.Numerics.Vector2(120f, 0f)))
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            finally
+            {
+                ImGuiNET.ImGui.EndPopup();
+            }
+        }
+
+        private bool CreateCompositeControlFile(bool openEditor = true)
+        {
+            _newCompositeError = "";
+            if (_app.Project == null)
+            {
+                _newCompositeError = "未打开工程。";
+                return false;
+            }
+            string name = _newCompositeName.Trim();
+            if (name.EndsWith(".comc", StringComparison.OrdinalIgnoreCase))
+                name = name[..^5].Trim();
+            if (name.Length == 0)
+            {
+                _newCompositeError = "名称不能为空。";
+                return false;
+            }
+            if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
+                || name.Contains('/') || name.Contains('\\'))
+            {
+                _newCompositeError = "名称包含非法文件名字符。";
+                return false;
+            }
+            string dir = System.IO.Path.Combine(_app.Project.ContentDir, "Composites");
+            string path = System.IO.Path.Combine(dir, name + GuiTreeSerializer.CompositeFileExtension);
+            if (System.IO.File.Exists(path))
+            {
+                _newCompositeError = "已存在同名组合控件：" + name;
+                return false;
+            }
+            try
+            {
+                bool formRoot = string.Equals(_newCompositeRootType, "GameForm", StringComparison.Ordinal);
+                int designW = formRoot ? 360 : 320;
+                int designH = formRoot ? 240 : 200;
+                var asset = new GuiTreeAsset
+                {
+                    Name = name,
+                    DesignWidth = designW,
+                    DesignHeight = designH,
+                    Root = GuiNodeData.Create(formRoot ? "GameForm" : "Panel", 0, 0, designW, designH),
+                };
+                asset.Root!.Name = "Root";
+                // 窗口根容器：标题文字取名称（GameForm 的 Title = ITextControl.Text）。
+                if (formRoot) asset.Root.Text = name;
+                // 背景空 = 跟随主题（Panel 默认 SurfaceElevated），由用户后续自由设置。
+                asset.Root.BackgroundColor = string.Empty;
+                asset.Root.InputTransparent = null;
+                GuiTreeSerializer.SaveToFile(asset, path);
+                _app.RefreshCatalog();
+                if (openEditor && !OpenCompositeControlEditor(name))
+                {
+                    _newCompositeError = "已创建文件，但打开编辑面板失败。";
+                    return false;
+                }
+                _newCompositeName = "";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _newCompositeError = "创建失败：" + ex.GetType().Name + ": " + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>关闭共享控件树（离开 GUI 功能节点时恢复普通视口焦点）。</summary>
+        public void CloseGuiEditors()
+        {
+            if (_guiTree == null) return;
+            // 组合控件预览还开着：控件树切到组合控件会话，而不是关掉唯一面板。
+            if (_activeCompositeEditor is { IsOpen: true } composite)
+            {
+                ShowGuiTree(composite.Session, composite.Preview, compositeMode: true);
+                return;
+            }
+            _guiTree.RequestClose();
+        }
+
+        /// <summary>F5 前把所有脏 GUI 面板落盘；失败则阻止构建。</summary>
+        public bool SaveGuiEditorsForPlay(out string error)
+        {
+            if (_guiTree != null && !_guiTree.SaveIfDirty())
+            {
+                error = "GUI 控件树保存失败：" + (_guiTree.Uri ?? "unknown");
+                return false;
+            }
+            // 共享面板关掉/切走后，会话可能仍有脏资产（例如从内容面板打开后关了窗口）。
+            foreach (var session in _app.GuiSessions)
+            {
+                if (!session.Dirty) continue;
+                if (!session.SaveIfDirty())
+                {
+                    error = "GUI 控件树保存失败：" + (session.Uri ?? "unknown");
+                    return false;
+                }
+            }
+            error = string.Empty;
+            return true;
+        }
+
+        /// <summary>新建一个 .gui 控件树资产并打开编辑器。</summary>
+        public void NewGuiAsset()
+        {
+            if (_app.Project == null) return;
+            using var dlg = new System.Windows.Forms.SaveFileDialog
+            {
+                Title = "新建 GUI 控件树",
+                Filter = "GUI 控件树 (*.gui)|*.gui|所有文件 (*.*)|*.*",
+                DefaultExt = "gui",
+                AddExtension = true,
+                FileName = "MainMenu.gui",
+                InitialDirectory = _app.Project.ContentDir,
+            };
+            if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            try
+            {
+                var asset = new StoneEngine.GUI.GuiTreeAsset
+                {
+                    Name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName),
+                    Root = new StoneEngine.GUI.GuiNodeData
+                    {
+                        Type = "Panel",
+                        Name = "Root",
+                        X = 0,
+                        Y = 0,
+                        Width = 1280,
+                        Height = 720,
+                        InputTransparent = true,
+                        BackgroundColor = "#00000000",
+                    },
+                };
+                StoneEngine.GUI.GuiTreeSerializer.SaveToFile(asset, dlg.FileName);
+                _app.RefreshCatalog();
+                OpenGuiEditor(dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                StoneEngine.Core.DebugLog.Warn($"[GUI] 新建控件树失败：{ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        public EditorUi(EditorApp app)
+        {
+            _app = app;
+            _flags = app.Flags;
+            _hierarchy = new HierarchyPanel(app);            _inspector = new InspectorPanel(app);
+            _postProcessingPanel = new PostProcessingPanel(app);
+            _content = new ContentPanel(app, OpenTextureViewer, OpenAtlasSplitter, OpenAnimEditor, OpenNewAnimFromSepa,
+                OpenStateMachineEditor, OpenGuiEditor, OpenCompositeControlEditorFromUri, OpenThemeEditorFromUri);
+
+            // ★ 资源下拉「编辑」按钮的路由注册（能力表见 AssetEditorRegistry）：
+            //   只有"编辑器内可打开且能保存"的资源种类才注册 ⇒ 检查器/节点图按同一判据决定是否显示按钮。
+            //   .anim → 动画编辑面板；.asm → 状态机编辑器（图面板）。纹理/字体/音频等只有查看器 ⇒ 不注册、按钮不显示。
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.Animation, OpenAnimEditor);
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.StateMachine, OpenStateMachineEditor);
+            //   .gui → GUI 控件树面板（面板内保存；检查器资源下拉的「编辑」按钮走同一注册）
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.Gui, uri =>
+            {
+                if (!_app.BeginGuiEditMode()) OpenGuiEditor(uri);
+            });
+            //   .comc → 独立组合控件编辑面板（根面板 + 已知控件组合）
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.CompositeControl,
+                OpenCompositeControlEditorFromUri);
+            //   .setmx → 瓦片地图面板（在线编辑）：只按资产路径进来，需再定位到引用它的 TileMap 节点
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.TileMap, OpenTilemapEditor);
+            //   .sepa → 图集分割面板（粒子随机图集/瓦片集/动画共用的区域元数据，可编辑并保存）
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.Sepa, OpenAtlasSplitter);
+
+            // ★ [SceneAction] 的「对话框型」编辑功能分派注册（见 SceneActionRegistry）：
+            //   RigidBody2D.GenerateCollider（Kind = OpenDialog）必须在这里接上处理器，
+            //   否则检查器点「生成碰撞体」只会得到"没有已注册的处理器"的错误反馈。
+            SceneActionRegistry.Register(ColliderGenerateDialog.RigidBodyTypeKey,
+                ColliderGenerateDialog.ActionName, new ColliderGenerateActionHandler());
+            //   TileMapCollision2D.GenerateCollider（Kind = OpenDialog）：瓦片地图的"选 BodyMode + 参数
+            //   并重建"入口。★ 键里的类型不同 ⇒ 与上面 RigidBody2D 的同名动作天然不冲突。
+            SceneActionRegistry.Register(TilemapColliderDialog.TypeKey,
+                TilemapColliderDialog.ActionName, new TilemapColliderActionHandler());
+            //   TileMap.EnterTileEditMode（节点级动作，Kind = OpenDialog）：键 = 节点类型全名
+            //   （与节点属性键同源；TileMap 不是 IComponent ⇒ 与组件键天然不冲突）
+            // ★ TileMap 节点的专属检查器区块（地图信息/图层属性/瓦片集/替换数据）：
+            //   与「瓦片地图」编辑面板分工 —— 面板只改瓦片网格数据并保存，属性编辑都在检查器。
+            NodeInspectorSections.Register(new Tilemap.TileMapInspectorSection());
+        // 画布节点：资产摘要 / 图元清单 / 图元属性 / 保存放弃（与视口叠加层分工）
+        NodeInspectorSections.Register(new CanvasEdit.CanvasNodeInspectorSection());
+
+            // 注：TileMap 的「瓦片编辑模式」不再注册成 [SceneAction]（地图数据旁边已有「编辑」按钮 ⇒ 重复入口）。
+            _projectFiles = new ProjectExplorerPanel(app);
+            _console = new ConsolePanel(app);
+            _layerManager = new LayerManagerPanel(app);
+            _enumOptions = new EnumOptionsPanel(app);
+            _scenePanel = new ScenePanel(app);
+            _savePanel = new SavePanel(app);
+            _projectSettings = new ProjectSettingsPanel(app);
+            _engineSettings = new EngineSettingsPanel(app);
+            _themeEditor = new ThemeEditorPanel(app);
+            _viewportPanel = new ViewportPanel(app);
+            _particleEditor = new ParticleEditorPanel(app);
+            // 检查器「发射器元素 → 编辑」快捷入口（同一面板实例，切换目标与选中发射器）
+            app.ParticleEditorOpenRequested += (guid, index) => _particleEditor.Open(guid, index);
+            _trackEditor = new TrackEditorPanel(app);
+            app.TrackEditorOpenRequested += guid => _trackEditor.Open(guid);
+            _tilemapPanel = new Tilemap.TilemapPanel();
+            _atlasMerge = new AtlasMergePanel(app);
+            _guiToolbox = new GuiToolboxPanel(app);
+            // 检查器在 GUI 编辑模式复用控件树面板的资产/控件属性绘制。
+            app.GuiEditorPanelResolver = session =>
+                _guiTree != null && ReferenceEquals(_guiTree.Session, session) ? _guiTree : null;
+        }
+
+        /// <summary>瓦片地图面板（瓦片编辑模式开启时绘制）。</summary>
+        private readonly Tilemap.TilemapPanel _tilemapPanel;
+        /// <summary>图集合并面板（独立浮窗，菜单打开）。</summary>
+        private readonly AtlasMergePanel _atlasMerge;
+
+        /// <summary>
+        /// 自检冒烟：进入瓦片编辑模式并保持绘制 <paramref name="frames"/> 个 <b>UI 帧</b>后自动收尾
+        /// （退出模式 + 删探针节点）。
+        /// <para>
+        /// ★ 按 UI 帧计数而不是 Ticking 帧：两者并不同步（ImGui 帧明显滞后于 Ticking），
+        /// 用 Ticking 帧计时会让面板在截图前就被关掉（实测只有 3 次 Draw）。
+        /// </para>
+        /// </summary>
+        /// <param name="nodeGuid">探针 TileMap 节点 Guid。</param>
+        /// <param name="frames">保持的 UI 帧数。</param>
+        public void SelfCheckSmokeTilemapPanel(Guid nodeGuid, int frames = 8)
+        {
+            if (!_app.EnterTileEditMode(nodeGuid, out string why))
+            {
+                Console.WriteLine($"[SelfCheck] 瓦片面板冒烟：进入模式失败（{why}）");
+                return;
+            }
+            _smokeTilemapProbeGuid = nodeGuid;
+            _smokeTilemapFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>
+        /// 自检冒烟：打开粒子编辑器并<b>真帧绘制</b>若干帧。
+        /// <para>覆盖路径：目标解析、预览控制条、发射器列表、参数区、曲线画布（ImDrawList）、
+        /// 渐变条、纹理下拉 —— 这些只在真实 ImGui 帧里才会触发的断言/尺寸计算若写错，
+        /// 会在这里崩溃而不是等用户点开才炸。</para>
+        /// </summary>
+        /// <param name="nodeGuid">挂了 ParticleSystem 的节点。</param>
+        /// <param name="frames">保持打开的 UI 帧数。</param>
+        public void SelfCheckSmokeParticleEditor(Guid nodeGuid, int frames = 8, int emitterIndex = 0)
+        {
+            _particleEditor.Open(nodeGuid, emitterIndex);
+            _particleEditor.SelfCheckSelectEmitter(emitterIndex);
+            _smokeParticleFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>自检冒烟：打开轨道编辑器并保持绘制若干帧（验证真实节点批次预览 + 曲线 UI）。</summary>
+        public void SelfCheckSmokeTrackEditor(Guid nodeGuid, int frames = 3, int trackIndex = 0)
+        {
+            Console.WriteLine($"[SelfCheck] TrackEditor smoke scheduled: node={nodeGuid} frames={frames}");
+            _trackEditor.Open(nodeGuid);
+            _trackEditor.SelfCheckSelectTrack(trackIndex);
+            // 同一分支回归“删除轨道曾直接 return → child 未 EndChild”的断言；保留另一条轨道供曲线绘制
+            _trackEditor.SelfCheckRequestDeleteTrack(1);
+            _smokeTrackEditorFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>自检冒烟：打开后处理面板并保持绘制若干帧（验证内置效果 + .ppef 列表真实帧绘制）。</summary>
+        public void SelfCheckSmokePostProcessing(int frames = 3)
+        {
+            Console.WriteLine($"[SelfCheck] 后处理面板冒烟启动：{frames} 帧");
+            _flags.ShowPostProcessing = true;
+            _postProcessingPanel.SelfCheckCompactLayout = _app.IsSelfCheck;
+            _postProcessingPanel.Open();
+            _smokePostProcessFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>自检冒烟：打开独立组合控件编辑面板并保持绘制若干帧（验证 Desktop/RT 预览真帧）。</summary>
+        public bool SelfCheckOpenCompositeEditor(string controlName, int frames = 6)
+        {
+            if (!OpenCompositeControlEditor(controlName)) return false;
+            _smokeCompositeEditorPanel = _activeCompositeEditor;
+            _smokeCompositeEditorFramesLeft = Math.Max(1, frames);
+            return _smokeCompositeEditorPanel != null;
+        }
+
+        /// <summary>自检冒烟：正在绘制的瓦片探针节点（收尾要删）。</summary>
+        private Guid? _smokeTilemapProbeGuid;
+
+        /// <summary>自检冒烟：瓦片面板还要绘制多少个 UI 帧。</summary>
+        private int _smokeTilemapFramesLeft;
+
+        /// <summary>
+        /// 自检冒烟：打开「新建瓦片地图」对话框并保持绘制 <paramref name="frames"/> 个 UI 帧。
+        /// <para>
+        /// 对话框本身不提交创建（只是打开），因此可以用一个<b>无数据探针节点</b>验证真实帧排版，
+        /// 收尾时关闭对话框并删除探针（见 <c>Draw</c> 里的帧计数块）。
+        /// </para>
+        /// </summary>
+        /// <param name="nodeGuid">探针 TileMap 节点 Guid。</param>
+        /// <param name="frames">保持的 UI 帧数。</param>
+        public void SelfCheckSmokeTileMapCreateDialog(Guid nodeGuid, int frames = 6)
+        {
+            Tilemap.TileMapCreateDialog.RequestNew(_app, nodeGuid);
+            _smokeTileMapCreateProbeGuid = nodeGuid;
+            _smokeTileMapCreateFramesLeft = Math.Max(1, frames);
+        }
+
+        /// <summary>自检冒烟：新建地图对话框的探针节点（收尾要删）。</summary>
+        private Guid? _smokeTileMapCreateProbeGuid;
+
+        /// <summary>自检冒烟：新建地图对话框还要绘制多少个 UI 帧。</summary>
+        private int _smokeTileMapCreateFramesLeft;
+
+        /// <summary>
+        /// 打开（或进入）某 <c>.setmx</c> 的<b>瓦片地图编辑视图</b>（资源下拉「编辑」按钮的落点）。
+        /// <para>
+        /// 路由只拿到资产路径 ⇒ 这里反查"哪个 TileMap 节点引用了它"（优先当前选中节点），
+        /// 因为在线编辑必须绑定到一个<b>实况场景里的节点</b>（数据在运行时对象上，不在磁盘文件上）。
+        /// </para>
+        /// </summary>
+        /// <param name="uri">资产绝对路径。</param>
+        public void OpenTilemapEditor(string uri)
+        {
+            Guid? target = Tilemap.TilemapAssetWriter.FindTileMapNodeForAsset(
+                _app.Document?.Root, name => _app.Catalog.Find(name)?.Uri, uri, _app.SelectedNodeGuid);
+            if (target == null)
+            {
+                StoneEngine.Core.DebugLog.Warn(
+                    $"[瓦片地图] 没有任何 TileMap 节点引用《{uri}》：请先选中一个 TileMap 节点并把「地图数据」指向它");
+                return;
+            }
+            if (!_app.EnterTileEditMode(target.Value, out string why))
+                StoneEngine.Core.DebugLog.Warn($"[瓦片地图] 进入编辑模式失败：{why}");
+        }
+
+        /// <summary>每帧在 ImGui 帧内调用（IImGuiSystem.OnFrame）。</summary>
+        public void Draw()
+        {
+            // 自检冒烟：本帧打开待测面板（随后由下方 _animEditors 循环正常绘制）
+            if (_smokeAnimUri is { } smokeUri)
+            {
+                _smokeAnimUri = null;
+                OpenAnimEditor(smokeUri);
+            }
+            if (_app.IsTabsShot || _app.IsLevelSlotShot) FocusScenePanelForShot();
+            HandleShortcuts();
+            DrawCanvasContextMenu();
+
+            // 根作用域打开「新建脚本」弹窗（ID 需与 BeginPopupModal 完全一致）
+            if (_newScriptPopupRequested)
+            {
+                _newScriptPopupRequested = false;
+                ImGuiNET.ImGui.OpenPopup("新建脚本");
+            }
+
+            // ⚠ 顺序敏感（勿"修正"）：SetupDefaultDockLayout 的 SetNextPos/Size/Viewport
+            //   是给紧随其后提交的停靠区宿主准备的 —— 但实测若把它移到菜单栏之后，
+            //   配合 DockBuilder 重建会让面板全部不可见（非黑塌到 21.9 万，自检已抓）。
+            //   维持原顺序：SetNext* 被主菜单栏"消耗"是既有且无害的行为。
+
+            DrawMainMenuBar();
+
+            DrawDockSpace(); // ★ 先宿主停靠区，再画面板（顺序反了停靠绑定不上）
+
+            // 每帧先清焦点标记；视口/层级/场景面板 Draw 时按各自 IsWindowFocused 置位，
+            // 随后 InspectorPanel 据此决定是否从组合控件属性立即切回节点检查。
+            _app.GameViewportFocused = false;
+            _app.HierarchyFocused = false;
+            _app.ScenePanelFocused = false;
+            _app.CompositePreviewFocused = false;
+            _app.CompositeTreeFocused = false;
+            _viewportPanel.Draw(); // ★ 视口为常驻面板（不可关闭），先画它，其余面板叠在其上
+
+            if (_flags.ShowHierarchy) _hierarchy.Draw();
+            if (_flags.ShowScenePanel) _scenePanel.Draw();
+            if (_flags.ShowSavePanel) _savePanel.Draw();
+            if (_flags.ShowProjectSettings) _projectSettings.Draw();
+            if (_flags.ShowEngineSettings) _engineSettings.Draw();
+            _themeEditor.Draw();
+            // 游戏侧焦点（视口/层级/场景）同帧让位；检查器自身点击不改变编辑上下文。
+            _app.UpdateInspectorFocusBeforeDraw();
+            if (_app.GameInspectorFocus && _app.GuiEditMode && _app.ActiveGuiSession != null)
+            {
+                // 场景 GUI 编辑时，唯一控件树也切回当前 GUIDesktop 的 .gui 会话。
+                if (_guiTree == null || !ReferenceEquals(_guiTree.Session, _app.ActiveGuiSession))
+                    ShowGuiTree(_app.ActiveGuiSession, previewOverride: null, compositeMode: false);
+            }
+            if (_flags.ShowInspector) _inspector.Draw();
+            if (_flags.ShowGuiToolbox && (_app.GuiEditMode || _app.IsCompositeControlEditorOpen))
+                _guiToolbox.Draw();
+            if (_flags.ShowContentView) _content.Draw();
+            if (_flags.ShowProjectBrowser) _projectFiles.Draw();
+            if (_flags.ShowConsole) _console.Draw();
+            if (_flags.ShowLayerManager) _layerManager.Draw();
+            if (_flags.ShowEnumOptions) _enumOptions.Draw();
+            // 纹理大图查看器 + 图集分割面板：多实例（每文件一个）；关闭即回收
+            _texViewers.RemoveAll(v => !v.IsOpen);
+            foreach (var viewer in _texViewers) viewer.Draw();
+            _splitPanels.RemoveAll(v => !v.IsOpen);
+            foreach (var panel in _splitPanels) panel.Draw();
+            // 自检冒烟：逐帧切换 tab ⇒ 覆盖全部两个标签页的绘制路径（帧序列 / 时间轴编辑）
+            if (_smokeCloseFramesLeft > 0)
+            {
+                int forcedTab = Math.Clamp(_smokeTotalFrames - _smokeCloseFramesLeft, 0, 1);
+                foreach (var editor in _animEditors) editor.SelfCheckForcedTab = forcedTab;
+            }
+            _animEditors.RemoveAll(v => !v.IsOpen);
+            foreach (var editor in _animEditors) editor.Draw();
+            _guiTree?.Draw(); // 唯一的共享控件树（.gui/.comc 切换会话）
+            // 独立组合控件预览（.comc）：只画工具栏 + 可滚动画布。
+            foreach (CompositeControlEditorPanel panel in new List<CompositeControlEditorPanel>(_compositeEditors))
+                panel.Draw();
+            // 明确点中组合预览/控件树才把检查器上下文切到组合控件；点检查器本身不改变上下文。
+            _app.UpdateInspectorFocusAfterCompositeDraw();
+            foreach (CompositeControlEditorPanel closed in _compositeEditors.Where(panel => !panel.IsOpen))
+            {
+                if (_guiTree == null || !ReferenceEquals(_guiTree.Session, closed.Session)) continue;
+                if (_app.GuiEditMode && _app.ActiveGuiSession != null)
+                    ShowGuiTree(_app.ActiveGuiSession, previewOverride: null, compositeMode: false);
+                else
+                    _guiTree.RequestClose();
+            }
+            _compositeEditors.RemoveAll(panel => !panel.IsOpen);
+            if (_activeCompositeEditor is { IsOpen: false }) _activeCompositeEditor = null;
+            if (_activeCompositeEditor == null && _compositeEditors.Count > 0)
+                _activeCompositeEditor = _compositeEditors[^1];
+            // 组合控件预览没有接住 Toolbox 拖放（松在其它地方）→ 统一清掉，避免拖拽状态残留。
+            if (_compositeEditors.Count > 0
+                && ImGuiNET.ImGui.IsMouseReleased(ImGuiMouseButton.Left)
+                && (_app.GuiToolboxDragType != null || _app.GuiToolboxDragTemplate != null)
+                && !_compositeEditors.Any(panel => panel.IsOpen && panel.IsPreviewHovered))
+            {
+                _app.ClearGuiToolboxDrag();
+            }
+            if (_smokeCompositeEditorFramesLeft > 0 && --_smokeCompositeEditorFramesLeft == 0)
+            {
+                CompositeControlEditorPanel? panel = _smokeCompositeEditorPanel;
+                _smokeCompositeEditorPanel = null;
+                if (panel == null || !panel.SelfCheckPreviewTextureReady || !panel.SelfCheckPreviewRendered)
+                {
+                    SelfCheckCompositeError =
+                        "[SelfCheck] 组合控件编辑器预览未真帧渲染（" +
+                        $"texture={panel?.SelfCheckPreviewTextureReady} rendered={panel?.SelfCheckPreviewRendered}）";
+                }
+                else if (panel.SelfCheckCanvasNeededScroll && !panel.SelfCheckCanvasScrollable)
+                {
+                    SelfCheckCompositeError = "[SelfCheck] 组合控件编辑器：画布超出可视区但没有滚动范围";
+                }
+                panel?.RequestClose();
+                if (SelfCheckCompositeError == null)
+                    Console.WriteLine("[SelfCheck] 组合控件编辑器冒烟 PASS：独立 Desktop/RT 预览真帧绘制");
+                else
+                    Console.WriteLine(SelfCheckCompositeError);
+            }
+            // 自检冒烟：绘制若干帧后自动关闭（避免遮挡后续截帧断言）
+            if (_smokeCloseFramesLeft > 0 && --_smokeCloseFramesLeft == 0)
+            {
+                foreach (var editor in _animEditors)
+                {
+                    editor.SelfCheckForcedTab = -1;
+                    editor.RequestClose();
+                }
+            }
+
+            // 通用节点图编辑器（M1）：多实例；关闭即回收（先画后关 ⇒ 冒烟能真实绘制到帧）
+            _graphEditors.RemoveAll(v => !v.IsOpen);
+            foreach (var graphPanel in _graphEditors) graphPanel.Draw();
+            // 第二段：节点侧画够帧后切到连线选中，让过渡检查器 + 条件列表（参数行 + 事件行）也真帧画到
+            // 阶段推进：① 连线 + 触发器行 ② 参数行(Float) ③ 参数行(Bool → 下拉) ④ 参数行(Vector2 → X/Y)
+            //          ⑤ 事件行 ⑥ 「新建条件」类型对话框 ⑦ 节点侧
+            if (_smokeGraphPhaseFrames > 0 && --_smokeGraphPhaseFrames == 0)
+            {
+                _smokeGraphPhase++;
+                _smokeGraphPhaseFrames = 2;
+                switch (_smokeGraphPhase)
+                {
+                    case 1:
+                        // ★ 反向断言（截帧前置条件）：节点正文文本只在 zoom ≥ 0.55 时绘制。
+                        //   若画布未完成适配、或 fit 后的缩放低于门限（窗口变窄/节点布局变宽都会导致），
+                        //   第 30 帧截图会静默退化成"无正文卡片"——看起来正常、其实验证通道已失效。
+                        //   这里显式失败，逼着修布局，而不是让一张"看起来正常"的图蒙混过关。
+                        foreach (var p in _graphEditors)
+                        {
+                            if (!p.IsOpen) continue;
+                            float? fitted = p.SelfCheckFittedZoom;
+                            if (fitted == null || fitted.Value < 0.55f)
+                                throw new InvalidOperationException(
+                                    $"[SelfCheck] 状态机图冒烟画布未就绪或 fit 缩放 {fitted?.ToString("0.000") ?? "null"} < 0.55："
+                                    + "节点正文文本不会绘制，第 30 帧截图无法核对标签换行（检查浮动窗口尺寸 / 冒烟节点布局）");
+                        }
+                        foreach (var p in _graphEditors) p.SelfCheckSelectConditionRow(1);
+                        Console.WriteLine("[SelfCheck] 状态机编辑器冒烟：第 2 段（参数条件行 Float ⇒ 数值框 + 运算符按类型过滤）");
+                        break;
+                    case 2:
+                        foreach (var p in _graphEditors) p.SelfCheckSelectConditionRow(2);
+                        Console.WriteLine("[SelfCheck] 状态机编辑器冒烟：第 3 段（Bool 变量 ⇒ true/false 下拉，不是输入框）");
+                        break;
+                    case 3:
+                        foreach (var p in _graphEditors) p.SelfCheckSelectConditionRow(3);
+                        Console.WriteLine("[SelfCheck] 状态机编辑器冒烟：第 4 段（Vector2 变量 ⇒ X/Y 两个浮点框）");
+                        break;
+                    case 4:
+                        foreach (var p in _graphEditors) p.SelfCheckSelectConditionRow(4);
+                        Console.WriteLine("[SelfCheck] 状态机编辑器冒烟：第 5 段（动画事件条件行）");
+                        break;
+                    case 5:
+                        if (_smokeGraphEdge != null)
+                            foreach (var p in _graphEditors) p.SelfCheckOpenConditionTypeDialog(_smokeGraphEdge);
+                        Console.WriteLine("[SelfCheck] 状态机编辑器冒烟：第 6 段（「新建条件」类型选择对话框）");
+                        break;
+                    default:
+                        if (_smokeGraphEdge != null) _smokeGraphEdge.IsSelected = false;
+                        if (_smokeGraphNode != null) _smokeGraphNode.IsSelected = true;
+                        Console.WriteLine("[SelfCheck] 状态机编辑器冒烟：第 7 段（选中节点 ⇒ 「动画剪辑」资源下拉 + 编辑按钮）");
+                        _smokeGraphPhase = 0;      // 后续阶段不再推进
+                        _smokeGraphPhaseFrames = 0;
+                        break;
+                }
+            }
+            if (_smokeGraphFramesLeft > 0 && --_smokeGraphFramesLeft == 0)
+            {
+                foreach (var graphPanel in _graphEditors) graphPanel.RequestClose();
+                _smokeGraphEdge = null;
+                _smokeGraphNode = null;
+            }
+            // 采样模式：任一查看器/分割面板打开且有图 → PointClamp（像素锐利）；否则恢复 LinearClamp。
+            // （渲染批次单采样，对当帧全部 ImGui 图像生效；UI/字体按设计分辨率 1:1 渲染不受影响。）
+            if (_app.ImGui != null)
+                _app.ImGui.ImageSampler =
+                    _texViewers.Any(v => v.IsOpen && v.HasTexture)
+                    || _splitPanels.Any(v => v.IsOpen && v.HasTexture)
+                    || _animEditors.Any(v => v.IsOpen && v.HasTexture)
+                    || _app.ColliderGenHasPreview
+                    ? Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp
+                    : Microsoft.Xna.Framework.Graphics.SamplerState.LinearClamp;
+
+            // 资产选择对话框（名义 modal：独立窗口，绘制在浮窗层）
+            _picker.Draw();
+
+            DrawWelcome();
+            DrawStatusBar();
+            DrawNewScriptModal();
+            // 「创建组合控件」命名对话框（Toolbox/菜单入口；创建 .comc 后自动打开独立编辑面板）
+            DrawCreateCompositeControlModal();
+            // 场景右键菜单的弹窗（重命名/属性）：面板级 ID 栈，两个面板发起、这里统一打开
+            SceneContextMenu.DrawPopups(_app);
+            // 「添加节点」模态对话框（ImGui modal：只锁 ImGui 输入，不阻塞引擎主循环）
+            NodeCreateDialog.Draw(_app);
+            NodeTemplateDialog.Draw(_app);
+            NodeReferenceDialog.Draw(_app);
+            // 「新建瓦片地图」对话框（名义 modal；从零创建 .setmx 或重置当前地图）
+            Tilemap.TileMapCreateDialog.Draw(_app);
+            // 「修复组合控件引用」对话框（普通窗口，不锁输入）
+            CompositeReferenceDialog.Draw(_app);
+            // 「新建动画状态机」对话框（同为名义 modal；确定后打开内存文档，首次保存才落盘）
+            StateMachineCreateDialog.Draw(_app, CreateStateMachineAsset);
+            // 「生成碰撞体」对话框（名义 modal；确定时一次 SetProperties 写回镜像属性 → 引擎侧落到 Fixture）
+            ColliderGenerateDialog.Draw(_app, ConfirmColliderGenerate);
+            // 「生成碰撞体（瓦片地图）」对话框（名义 modal；确定时一次 SetProperties 写回 → 引擎侧 Rebuild 重建产物）
+            TilemapColliderDialog.Draw(_app, ConfirmTilemapCollider);
+            // 「瓦片地图」面板（瓦片编辑模式期间显示：工具/图层/瓦片集/保存与创作）
+            _tilemapPanel.Draw(_app);
+            _atlasMerge.Draw();
+            // 粒子编辑器（M3，常驻浮动面板：菜单打开、X 关闭）
+            _particleEditor.Draw();
+            // TrackPlayer 轨道编辑器（检查器按钮打开；左侧真实节点预览 + 右侧属性曲线）
+            try
+            {
+                _trackEditor.Draw();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[TrackEditor] Draw 异常：" + ex);
+                if (_app.IsSelfCheck && _smokeTrackEditorFramesLeft > 0) throw;
+            }
+            if (_smokeTrackEditorFramesLeft > 0 && --_smokeTrackEditorFramesLeft == 0)
+            {
+                if (_app.IsSelfCheck
+                    && (!_trackEditor.PreviewTextureReady || !_trackEditor.PreviewRendered
+                        || _trackEditor.PreviewError != null))
+                {
+                    throw new InvalidOperationException(
+                        "[SelfCheck] 轨道编辑器预览未生效：" +
+                        $"textureReady={_trackEditor.PreviewTextureReady} " +
+                        $"rendered={_trackEditor.PreviewRendered} " +
+                        $"error={_trackEditor.PreviewError ?? "-"}");
+                }
+                if (_app.IsSelfCheck)
+                {
+                    bool pixels = _trackEditor.SelfCheckVerifyPreviewPixels();
+                    string png = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                        "stoneengine_track_editor_preview.png");
+                    bool saved = _trackEditor.SelfCheckSavePreview(png);
+                    if (!pixels)
+                        throw new InvalidOperationException("[SelfCheck] 轨道编辑器预览回读全背景（批次绘制未落屏）");
+                    if (!_trackEditor.SelfCheckDeleteHandled)
+                        throw new InvalidOperationException("[SelfCheck] 轨道编辑器删除轨道分支未执行（child 配对回归）");
+                    Console.WriteLine("[SelfCheck] 轨道编辑器预览 PASS：真实节点批次绘制 + 曲线面板 + 删除轨道" +
+                                      $"（textureReady={_trackEditor.PreviewTextureReady} rendered={_trackEditor.PreviewRendered}" +
+                                      $" nonBg={_trackEditor.PreviewPixelCount} png={png} saved={saved}）");
+                }
+                _trackEditor.Close();
+            }
+
+            // 后处理面板放在浮窗层较后位置：打开时不被动画/状态机等大面板压住。
+            if (_flags.ShowPostProcessing)
+            {
+                if (!_postProcessingPanel.IsOpen) _postProcessingPanel.Open();
+                if (_app.IsSelfCheck && _smokePostProcessFramesLeft > 0)
+                    ImGuiNET.ImGui.SetNextWindowFocus();   // 自检截图时置顶，便于核对新排版
+                _postProcessingPanel.Draw();
+                if (!_postProcessingPanel.IsOpen) _flags.ShowPostProcessing = false;
+            }
+            if (_smokePostProcessFramesLeft > 0 && --_smokePostProcessFramesLeft == 0)
+            {
+                if (_app.IsSelfCheck)
+                {
+                    if (_app.PostProcessingEffects == null)
+                        throw new InvalidOperationException("[SelfCheck] 后处理面板没有拿到效果集合");
+                    Console.WriteLine("[SelfCheck] 后处理面板冒烟 PASS：内置效果 + .ppef 列表真实帧绘制");
+                }
+                _flags.ShowPostProcessing = false;
+                _postProcessingPanel.Close();
+            }
+            // 自检冒烟：绘制够帧数后自动关闭（避免遮挡后续截帧/断言）
+            if (_smokeParticleFramesLeft > 0 && --_smokeParticleFramesLeft == 0)
+            {
+                if (_app.IsSelfCheck
+                    && (!_particleEditor.PreviewTextureReady || !_particleEditor.PreviewHasRenderedParticles))
+                {
+                    throw new InvalidOperationException(
+                        "[SelfCheck] 粒子编辑器面板预览未生效：" +
+                        $"textureReady={_particleEditor.PreviewTextureReady} " +
+                        $"rendered={_particleEditor.PreviewHasRenderedParticles} " +
+                        $"active={_particleEditor.PreviewActiveCount}");
+                }
+                _particleEditor.Close();
+            }
+            if (_smokeColliderFramesLeft > 0 && --_smokeColliderFramesLeft == 0)
+                ColliderGenerateDialog.Close(_app);
+            if (_smokeTilemapColliderFramesLeft > 0 && --_smokeTilemapColliderFramesLeft == 0)
+                TilemapColliderDialog.Close();
+            if (_smokeNodeDialogFramesLeft > 0 && --_smokeNodeDialogFramesLeft == 0)
+                _app.ShowAddNodeDialog = false;
+            // 新建地图对话框冒烟收尾（关闭对话框 + 删探针节点；节点若已被删则 Close 内部自愈）
+            if (_smokeTileMapCreateFramesLeft > 0 && --_smokeTileMapCreateFramesLeft == 0)
+            {
+                Tilemap.TileMapCreateDialog.Close(_app);
+                if (_smokeTileMapCreateProbeGuid is Guid createProbe)
+                {
+                    _app.RemoveNode(createProbe);
+                    _smokeTileMapCreateProbeGuid = null;
+                }
+                Console.WriteLine("[SelfCheck] 4.6AP 冒烟：新建地图对话框已关闭、探针已移除");
+            }
+            // 瓦片面板冒烟收尾（按 UI 帧计时：退出模式 + 删探针节点）
+            if (_smokeTilemapFramesLeft > 0 && --_smokeTilemapFramesLeft == 0)
+            {
+                _app.ExitTileEditMode();
+                if (_smokeTilemapProbeGuid is Guid probeGuid)
+                {
+                    _app.RemoveNode(probeGuid);
+                    _smokeTilemapProbeGuid = null;
+                }
+                Console.WriteLine("[SelfCheck] 瓦片面板冒烟收尾：已退出编辑模式并清理探针节点");
+            }
+        }
+
+        /// <summary>
+        /// 停靠空间：覆盖视口但在底部留出状态栏高度，中央透传给场景视口。
+        /// 面板默认位置由各面板 Draw() 内 SetNextWindowPos/Size(FirstUseEver) 负责。
+        /// </summary>
+
+
+        /// <summary>
+        /// 宿主停靠区。★ 必须在<b>所有面板之前</b>调用 —— ImGui 停靠：先有 DockSpace 节点，
+        /// 后提交的窗口才能入位；顺序反了会导致 DockBuilder 重建的布局绑不上（实测：面板全漂移、布局塌）。
+        /// </summary>
+        private void DrawDockSpace()
+        {
+            // 停靠区 ID 固定：DockBuilder 重建与面板停靠都依赖它
+            const uint dockspaceId = 0xED17_0001;
+
+            // ★ 宿主窗口必须显式全屏：SetupDefaultDockLayout 的 SetNext* 会被
+            //   DrawMainMenuBar 的 BeginMainMenuBar 消耗掉（它在宿主之前提交），
+            //   宿主退回 ImGui 默认的 400×300 ⇒ 所有停靠面板挤进小窗「最小化且重叠」。
+            var vp = ImGuiNET.ImGui.GetMainViewport();
+            ImGuiNET.ImGui.SetNextWindowPos(vp.WorkPos);
+            ImGuiNET.ImGui.SetNextWindowSize(new System.Numerics.Vector2(vp.WorkSize.X, vp.WorkSize.Y - StatusBarHeight));
+            ImGuiNET.ImGui.SetNextWindowViewport(vp.ID);
+
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0f);
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, System.Numerics.Vector2.Zero);
+
+            var dsFlags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize |
+                          ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse |
+                          ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNavFocus |
+                          ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings;
+
+            if (ImGuiNET.ImGui.Begin("##DockSpaceWindow", dsFlags))
+            {
+                ImGuiNET.ImGui.DockSpace(dockspaceId, System.Numerics.Vector2.Zero, ImGuiDockNodeFlags.PassthruCentralNode);
+            }
+            ImGuiNET.ImGui.End();
+            ImGuiNET.ImGui.PopStyleVar(3);
+        }
+
+        /// <summary>画布图元右键菜单是否已请求打开（跨帧保持到菜单关闭）。</summary>
+        private bool _canvasMenuOpening;
+
+        /// <summary>
+        /// 画布图元的右键菜单（非模态 popup）。菜单项与检查器/快捷键走同一批会话 API，
+        /// 所以"菜单能做的 = 按钮能做的 = 快捷键能做的"，不存在第三套逻辑。
+        /// </summary>
+        private void DrawCanvasContextMenu()
+        {
+            CanvasEdit.CanvasContextMenuKind kind = _app.CanvasContextMenuRequest;
+            if (kind == CanvasEdit.CanvasContextMenuKind.None) return;
+
+            // 两种菜单分开：图元菜单作用在已有图元上，新建菜单作用在空白烘焙区
+            string popup = kind == CanvasEdit.CanvasContextMenuKind.Shape
+                ? "##canvas_shape_menu" : "##canvas_create_menu";
+
+            if (!_canvasMenuOpening)
+            {
+                ImGuiNET.ImGui.SetNextWindowPos(ImGuiNET.ImGui.GetMousePos());
+                ImGuiNET.ImGui.OpenPopup(popup);
+                _canvasMenuOpening = true;
+            }
+
+            if (ImGuiNET.ImGui.BeginPopup(popup))
+            {
+                if (kind == CanvasEdit.CanvasContextMenuKind.Shape) DrawCanvasContextMenuItems();
+                else DrawCanvasCreateMenuItems();
+                ImGuiNET.ImGui.EndPopup();
+            }
+            else if (!ImGuiNET.ImGui.IsPopupOpen(popup))
+            {
+                _canvasMenuOpening = false;
+                _app.ClearCanvasContextMenu();
+            }
+        }
+
+        /// <summary>空白烘焙区右键：把图元建在鼠标位置（列表与检查器「＋ 添加图元」同一份工厂）。</summary>
+        private void DrawCanvasCreateMenuItems()
+        {
+            CanvasEdit.CanvasEditSession? session = _app.ActiveCanvasSession;
+            if (session?.Asset == null)
+            {
+                ImGuiNET.ImGui.TextDisabled("（无画布内容）");
+                return;
+            }
+
+            Microsoft.Xna.Framework.Vector2? mouseLocal = CanvasMouseLocal();
+            ImGuiNET.ImGui.TextDisabled("在此处新建图元");
+            ImGuiNET.ImGui.Separator();
+            for (int i = 0; i < CanvasEdit.CanvasShapeFactory.Labels.Length; i++)
+            {
+                if (!ImGuiNET.ImGui.MenuItem(CanvasEdit.CanvasShapeFactory.Labels[i])) continue;
+                var shape = CanvasEdit.CanvasShapeFactory.Create(i, mouseLocal ?? Microsoft.Xna.Framework.Vector2.Zero);
+                if (shape != null) session.AddShape(shape);
+            }
+        }
+
+        /// <summary>右键菜单条目（只读当前选中集，不自己维护状态）。</summary>
+        private void DrawCanvasContextMenuItems()
+        {
+            CanvasEdit.CanvasEditSession? session = _app.ActiveCanvasSession;
+            if (session?.Asset == null)
+            {
+                ImGuiNET.ImGui.TextDisabled("（无画布内容）");
+                return;
+            }
+
+            bool hasSelection = session.SelectedCount > 0;
+            StoneEngine.Rendering.Canvas.CanvasShape? primary = session.SelectedShape;
+            StoneEngine.Rendering.Canvas.CanvasShapeAsset asset = session.Asset;
+
+            if (ImGuiNET.ImGui.MenuItem("复制", "Ctrl+C", false, hasSelection)) session.CopySelection();
+            if (ImGuiNET.ImGui.MenuItem("原地复制", "Ctrl+D", false, hasSelection)) session.DuplicateSelection();
+            if (ImGuiNET.ImGui.MenuItem("粘贴", "Ctrl+V", false, CanvasEdit.CanvasShapeClipboard.HasContent)) session.PasteClipboard();
+            if (ImGuiNET.ImGui.MenuItem("删除", "Delete", false, hasSelection)) session.RemoveSelectedShapes();
+
+            ImGuiNET.ImGui.Separator();
+            if (ImGuiNET.ImGui.MenuItem("编组", null, false, session.SelectedCount > 1)) session.GroupSelected();
+            if (ImGuiNET.ImGui.MenuItem("解组", null, false, hasSelection)) session.UngroupSelected();
+
+            ImGuiNET.ImGui.Separator();
+            if (ImGuiNET.ImGui.MenuItem("上移一层", null, false, primary != null)) session.MoveShape(primary?.Id, -1);
+            if (ImGuiNET.ImGui.MenuItem("下移一层", null, false, primary != null)) session.MoveShape(primary?.Id, +1);
+            if (primary != null && asset.TryLocate(primary.Id, out int layerIndex, out _))
+            {
+                int count = asset.Layers[layerIndex].Shapes.Count;
+                if (ImGuiNET.ImGui.MenuItem("置顶", null, false, count > 1)) session.ReorderShape(primary.Id, layerIndex, count);
+                if (ImGuiNET.ImGui.MenuItem("置底", null, false, count > 1)) session.ReorderShape(primary.Id, layerIndex, 0);
+            }
+
+            ImGuiNET.ImGui.Separator();
+            bool locked = primary?.Locked == true;
+            if (ImGuiNET.ImGui.MenuItem(locked ? "解锁" : "锁定", null, false, hasSelection)) session.SetSelectedLocked(!locked);
+            if (ImGuiNET.ImGui.MenuItem("隐藏", null, false, hasSelection)) session.SetSelectedVisible(false);
+            if (ImGuiNET.ImGui.MenuItem("选中整组", null, false, primary != null)) session.SelectGroupOf(primary?.Id);
+
+        }
+
+        /// <summary>鼠标位置对应的画布局部坐标（右键菜单"添加图元"落点）；不可用返回 null。</summary>
+        private Microsoft.Xna.Framework.Vector2? CanvasMouseLocal()
+        {
+            var node = _app.ActiveCanvasSession?.Node;
+            var camera = _app.EditScene?.EditorCamera;
+            if (node == null || camera == null) return null;
+
+            var mouse = ImGuiNET.ImGui.GetMousePos();
+            var viewport = _app.ScreenToViewportLocal(new Microsoft.Xna.Framework.Vector2(mouse.X, mouse.Y));
+            if (viewport is not { } p) return null;
+            return CanvasEdit.CanvasViewTransform.For(node, camera).ViewToLocal(p);
+        }
+
+        /// <summary>取证：把「场景」面板切到前台（它和层级共用左侧停靠位，不切就拍不到）。</summary>
+        private void FocusScenePanelForShot()
+        {
+            if (!_app.IsTabsShot && !_app.IsLevelSlotShot) return;
+            _app.Flags.ShowScenePanel = true;
+            ImGuiNET.ImGui.SetWindowFocus("场景");
+        }
+
+        private void HandleShortcuts()
+        {
+            var io = ImGuiNET.ImGui.GetIO();
+            bool typing = io.WantTextInput;
+
+            bool previewing = _app.IsPlaying;
+
+            // —— 始终可用（编辑器自身操作，不影响运行中的游戏）——
+            // ★ 瓦片编辑模式下 Ctrl+S 必须先落盘地图：否则用户画完按 Ctrl+S 只存了场景，
+            //   地图改动仍在内存里（关编辑器即丢）。保存场景仍执行 —— 新建地图会改 MapAssetName。
+            if (!_app.IsPlaying && io.KeyCtrl && !io.KeyAlt && !io.KeyShift && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.S))
+            {
+                if (_app.TileEditMode && _app.HasUnsavedTileEdits)
+                {
+                    string? tileSaveError = _app.SaveTileEditsToAsset();
+                    if (tileSaveError != null) _app.TileEditMessage = tileSaveError;
+                }
+                _app.SaveScene();
+            }
+            if (!_app.IsPlaying && io.KeyCtrl && io.KeyShift && !io.KeyAlt && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.S)) _app.SaveSceneAs();
+            if (!_app.IsPlaying && io.KeyCtrl && io.KeyAlt && !io.KeyShift && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.S)) _app.SaveAllScenes();
+            if (!_app.IsPlaying && io.KeyCtrl && io.KeyAlt && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.P)) _app.SaveProject();
+            if (io.KeyCtrl && io.KeyShift && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.R)) StoneEngine.Script.Scripts.Reload(); // 热重载（预览中也有用）
+
+            // F5 = 构建并启动独立游戏进程；F6 = 进程内视口预览（快速调试）。
+            // 两者互不替代：外部进程解决编辑/运行数据隔离，视口预览保留即时调参与存档测试。
+            if (ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.F5))
+            {
+                if (io.KeyShift) _app.StopGame();
+                else _app.RunGame();
+            }
+            if (ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.F6))
+            {
+                if (io.KeyShift) _app.StopPlay();
+                else _app.TogglePlay();
+            }
+
+            // —— 场景标签（P0）：Ctrl+W 关当前标签 / Ctrl+Tab 切下一个 / Alt+1 回入口 ——
+            if (!typing)
+            {
+                if (io.KeyCtrl && !io.KeyAlt && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.W))
+                {
+                    if (_app.ActiveTab is { } activeTab) _app.CloseTab(activeTab);
+                }
+                if (io.KeyCtrl && !io.KeyAlt && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Tab))
+                {
+                    var nextTab = _app.NextTab(io.KeyShift ? -1 : 1);
+                    if (nextTab != null) _app.ActivateTab(nextTab);
+                }
+                if (io.KeyAlt && !io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Home))
+                {
+                    var entryTab = _app.Tabs.FirstOrDefault(t => t.IsPinned);
+                    if (entryTab != null) { _app.ActivateTab(entryTab); }
+                }
+            }
+
+            // —— 视口预览时抑制：这些会改动编辑器文档/选择，而键盘此刻归游戏 ——
+            //    （否则在游戏里按 Delete/F 会顺手改掉编辑器场景 —— 输入穿透的另一半）
+            if (!previewing)
+            {
+                if (io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.N)) _app.NewScene();
+
+                // ★ GUI 控件编辑模式：撤销/重做/删除/复制粘贴整块改走控件会话
+                //   （否则 Delete 会把 GUIDesktop 节点删了，Ctrl+Z 撤销的是场景文档）。
+                var guiSession = _app.GuiEditMode ? _app.ActiveGuiSession : null;
+                if (guiSession != null)
+                {
+                    if (io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.S)) guiSession.Save();
+                    if (!_app.IsPlaying && !typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Z)) guiSession.Undo();
+                    if (!_app.IsPlaying && !typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Y)) guiSession.Redo();
+                    if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Delete)) guiSession.DeleteSelected();
+                    if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.C)) guiSession.CopySelection();
+                    if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.V)) guiSession.Paste();
+                    if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.A)) guiSession.SelectAll();
+                    if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape)) guiSession.ClearSelection();
+                }
+                else
+                {
+                    // ★ 画布内容编辑作用域：Delete/Ctrl+C/V/X/A/Esc 全部归图元会话。
+                    //   以前这里没有分支 ⇒ 画布态按 Delete 会把整个 CanvasNode 删掉（实测故障）。
+                    var canvasSession = _app.Scope.IsCanvasContent ? _app.ActiveCanvasSession : null;
+                    if (canvasSession != null)
+                    {
+                        if (!_app.IsPlaying && !typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Z)) _app.Commands.Undo();
+                        if (!_app.IsPlaying && !typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Y)) _app.Commands.Redo();
+                        if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Delete)) canvasSession.RemoveSelectedShapes();
+                        if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.C)) canvasSession.CopySelection();
+                        if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.V)) canvasSession.PasteClipboard();
+                        if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.X)) canvasSession.CutSelection();
+                        if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.D)) canvasSession.DuplicateSelection();
+                        if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.A)) canvasSession.SelectAllInLayer();
+                        if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape)) canvasSession.ClearSelection();
+                    }
+                    else
+                    {
+                        if (!_app.IsPlaying && !typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Z)) _app.Commands.Undo();
+                        if (!_app.IsPlaying && !typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Y)) _app.Commands.Redo();
+                        if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Delete)) _app.DeleteSelected();
+                        if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.F)) _app.FocusSelected();
+                    }
+                }
+            }
+        }
+
+        /// <summary>网格颜色预设项（「视图 → 网格颜色」）。</summary>
+        private void GridColorPreset(string label, uint rgb)
+        {
+            bool selected = _flags.GridColorRgb == rgb;
+            if (ImGuiNET.ImGui.MenuItem(label, "", selected)) _flags.GridColorRgb = rgb;
+        }
+
+        /// <summary>
+        /// 主菜单栏：按「文件 / 编辑 / 资产 / 视图 / 项目 / 运行 / 帮助」分类。
+        /// <para>
+        /// 分类原则（每类只放同一语义的动作，重复入口只保留一处）：
+        /// <list type="bullet">
+        /// <item><b>文件</b>：工程与场景文件的打开/保存/子场景结构；</item>
+        /// <item><b>编辑</b>：撤销/重做与当前上下文（GUI 控件 / 画布 / 场景节点）的增删复制；</item>
+        /// <item><b>资产</b>：所有内容产物的新建/合并/修复/热重载（都落到 Content）；</item>
+        /// <item><b>视图</b>：面板显隐、视口叠加、网格、聚焦 —— 纯显示状态，不改数据；</item>
+        /// <item><b>项目</b>：工程级配置（运行/引擎设置）与外部工具打开；</item>
+        /// <item><b>运行</b>：F5 独立进程 / F6 进程内预览。</item>
+        /// </list>
+        /// 「保存工程」只在文件菜单、「存档测试」只在视图菜单（旧版两处重复已删）。
+        /// </para>
+        /// </summary>
+        private void DrawMainMenuBar()
+        {
+            if (!ImGuiNET.ImGui.BeginMainMenuBar()) return;
+            // 运行态遮罩要让开菜单栏（否则菜单项/下拉被半透明黑压住）；高度由本处实测，不靠常量猜。
+            _app.MenuBarHeight = (int)ImGuiNET.ImGui.GetWindowHeight();
+
+            DrawFileMenu();
+
+            DrawEditMenu();
+
+            DrawAssetMenu();
+
+            DrawViewMenu();
+
+            DrawProjectMenu();
+
+            DrawRunMenu();
+
+            DrawHelpMenu();
+
+            ImGuiNET.ImGui.EndMainMenuBar();
+        }
+
+        /// <summary>
+        /// 「文件」：工程与场景的文件级动作。
+        /// <para>
+        /// 「保存工程」是<b>全量落盘</b>的唯一入口（场景/瓦片/界面资产/后处理/图层/枚举/编辑器状态/窗口布局），
+        /// 因此不在其它菜单重复出现。
+        /// </para>
+        /// </summary>
+        private void DrawFileMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("文件")) return;
+            try
+            {
+                if (ImGuiNET.ImGui.MenuItem("新建工程…", "Ctrl+Shift+N")) _app.NewProject();
+                if (ImGuiNET.ImGui.MenuItem("打开工程…", "Ctrl+O")) _app.OpenProject();
+                ImGuiNET.ImGui.Separator();
+                // ★ 运行期禁用保存（视口预览/独立运行都不写盘）：UI 直接锁死，
+                //   不让用户去"点一下看会不会写盘"——底层闸门保留作双保险。
+                if (ImGuiNET.ImGui.MenuItem("保存工程", "Ctrl+Alt+P", false, _app.Project != null && !_app.IsPlaying)) _app.SaveProject();
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("保存全部编辑数据：所有场景、瓦片、界面资产、后处理/图层/枚举、编辑器状态与窗口布局。");
+                if (ImGuiNET.ImGui.MenuItem("保存全部场景", "Ctrl+Alt+S", false, _app.Workspace != null && !_app.IsPlaying)) _app.SaveAllScenes();
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("新建场景…", "Ctrl+N")) _app.NewScene();
+                if (ImGuiNET.ImGui.MenuItem("打开场景…")) _app.OpenSceneDialog();
+                if (ImGuiNET.ImGui.MenuItem("保存场景", "Ctrl+S", false, _app.Document != null && !_app.IsPlaying)) _app.SaveScene();
+                if (ImGuiNET.ImGui.MenuItem("场景另存为…", "Ctrl+Shift+S", false, _app.Document != null && !_app.IsPlaying)) _app.SaveSceneAs();
+                ImGuiNET.ImGui.Separator();
+                // —— 场景标签（P0）——
+                if (ImGuiNET.ImGui.MenuItem("关闭当前标签", "Ctrl+W", false, _app.ActiveTab is { IsPinned: false }))
+                {
+                    _app.CloseTab(_app.ActiveTab!);
+                }
+                if (ImGuiNET.ImGui.MenuItem("关闭其它标签", "", false, _app.Tabs.Count(t => !t.IsPinned) > 1))
+                {
+                    if (_app.ActiveTab is { } keepTab) _app.CloseOtherTabs(keepTab);
+                }
+                if (ImGuiNET.ImGui.MenuItem("下一个标签", "Ctrl+Tab", false, _app.Tabs.Count > 1))
+                {
+                    var nextTab = _app.NextTab();
+                    if (nextTab != null) _app.ActivateTab(nextTab);
+                }
+                if (ImGuiNET.ImGui.MenuItem("回到入口场景", "Alt+1", false, _app.Tabs.Any(t => t.IsPinned)))
+                {
+                    var entryTab = _app.Tabs.FirstOrDefault(t => t.IsPinned);
+                    if (entryTab != null) _app.ActivateTab(entryTab);
+                }
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("新建子场景…", "", false, _app.Workspace != null)) _app.CreateAndAddSubScene();
+                if (ImGuiNET.ImGui.MenuItem("添加已有场景为子场景…", "", false, _app.Workspace != null)) _app.AddExistingSubScene();
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("退出")) { if (_app.ConfirmExit()) _app.Exit(); }
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        /// <summary>「编辑」：撤销/重做 + 当前编辑上下文的增删复制（GUI 控件优先于场景节点）。</summary>
+        private void DrawEditMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("编辑")) return;
+            try
+            {
+                var guiSession = _app.GuiEditMode ? _app.ActiveGuiSession : null;
+                // 运行期锁定撤销/重做：命令会直接改设计文档，绕过运行期"只写 live 节点"的保护。
+                bool canUndo = !_app.IsPlaying && (guiSession?.CanUndo ?? _app.Commands.CanUndo);
+                bool canRedo = !_app.IsPlaying && (guiSession?.CanRedo ?? _app.Commands.CanRedo);
+                // 标题区分作用域：GUI 编辑时撤销的是控件树，不是场景文档。
+                string undoLabel = guiSession != null ? "撤销（控件）" : "撤销";
+                string redoLabel = guiSession != null ? "重做（控件）" : "重做";
+                if (ImGuiNET.ImGui.MenuItem(undoLabel, "Ctrl+Z", false, canUndo))
+                {
+                    if (guiSession != null) guiSession.Undo(); else _app.Commands.Undo();
+                }
+                if (ImGuiNET.ImGui.MenuItem(redoLabel, "Ctrl+Y", false, canRedo))
+                {
+                    if (guiSession != null) guiSession.Redo(); else _app.Commands.Redo();
+                }
+                ImGuiNET.ImGui.Separator();
+                if (guiSession != null)
+                {
+                    if (ImGuiNET.ImGui.MenuItem("删除控件", "Del", false, guiSession.Selection.Count > 0))
+                        guiSession.DeleteSelected();
+                    if (ImGuiNET.ImGui.MenuItem("复制控件", "Ctrl+C", false, guiSession.Selection.Count > 0))
+                        guiSession.CopySelection();
+                    if (ImGuiNET.ImGui.MenuItem("粘贴控件", "Ctrl+V", false, guiSession.HasClipboard))
+                        guiSession.Paste();
+                    if (ImGuiNET.ImGui.MenuItem("全选控件", "Ctrl+A")) guiSession.SelectAll();
+                    ImGuiNET.ImGui.Separator();
+                    if (ImGuiNET.ImGui.MenuItem("保存 GUI 资产", "Ctrl+S", false, guiSession.Dirty))
+                        guiSession.Save();
+                }
+                else
+                {
+                    if (ImGuiNET.ImGui.MenuItem("删除节点", "Del", false, _app.SelectedNodeGuid != null)) _app.DeleteSelected();
+                }
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        /// <summary>
+        /// 「资产」：所有内容产物的新建 / 合并 / 修复 / 热重载。
+        /// <para>
+        /// 原「项目 → 新建」子菜单与散落的资产工具集中到此处 —— 它们都写 Content，与工程配置无关。
+        /// 旧版「新建 → 粒子发射器」与「粒子编辑器…」语义重叠，合并为单入口「粒子发射器…」
+        /// （面板内自带「+ 空白」新建按钮）。
+        /// </para>
+        /// </summary>
+        private void DrawAssetMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("资产")) return;
+            try
+            {
+                bool canNewProjectAsset = _app.Project != null;
+                bool hasNode = _app.SelectedNodeGuid != null;
+                if (ImGuiNET.ImGui.MenuItem("新建脚本…", "", false, canNewProjectAsset))
+                {
+                    _newScriptName = ""; // 重置类名缓冲
+                    _newScriptPopupRequested = true; // 菜单内 OpenPopup 会随菜单关闭被清，延到根作用域打开
+                }
+                if (ImGuiNET.ImGui.MenuItem("新建动画状态机…", "", false, canNewProjectAsset))
+                    RequestNewStateMachineAsset();
+                if (ImGuiNET.ImGui.MenuItem("新建动画…", "", false, canNewProjectAsset))
+                {
+                    _picker.Open("创建动画 - 选择源图集", _app.Catalog.Sepas,
+                        pick => OpenNewAnimFromSepa(pick.Uri), "导入区域为帧…",
+                        "（Content 内没有 .sepa——先用「资产 → 新建图集」分割一张纹理）");
+                }
+                if (ImGuiNET.ImGui.MenuItem("新建图集（分割纹理）…", "", false, canNewProjectAsset))
+                {
+                    _picker.Open("创建图集 - 选择源纹理", _app.Catalog.Textures,
+                        pick => OpenAtlasSplitter(pick.Uri), "分割该纹理…",
+                        "（Content 内没有纹理——先导入 png/jpg 或刷新资产目录）");
+                }
+                if (ImGuiNET.ImGui.MenuItem("新建 GUI 控件树…", "", false, canNewProjectAsset))
+                    NewGuiAsset();
+                if (ImGuiNET.ImGui.MenuItem("新建组合控件…", "", false, canNewProjectAsset))
+                    RequestCreateCompositeControlDialog();
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("粒子发射器…", "", false, hasNode))
+                    _particleEditor.Open();
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("合并图集（多图打包）…", "", false, canNewProjectAsset))
+                    _atlasMerge.IsOpen = true;
+                int compositeIssues = _app.CompositeReferenceIssueCount;
+                string repairLabel = compositeIssues > 0
+                    ? $"修复组合控件引用（{compositeIssues}）…"
+                    : "修复组合控件引用…";
+                if (ImGuiNET.ImGui.MenuItem(repairLabel, "", false, canNewProjectAsset))
+                    CompositeReferenceDialog.Request(_app);
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("重新加载脚本", "Ctrl+Shift+R", false, StoneEngine.Script.Scripts.IsInitialized))
+                    StoneEngine.Script.Scripts.Reload();
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        /// <summary>「视图」：面板显隐 / 视口叠加 / 网格 / 聚焦 —— 只改显示状态，不写资产。</summary>
+        private void DrawViewMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("视图")) return;
+            try
+            {
+                // 常用面板直接列（顺序按使用频率），调试/配置类面板集中在第二个分组。
+                ImGuiNET.ImGui.MenuItem("层级", "", ref _flags.ShowHierarchy);
+                ImGuiNET.ImGui.MenuItem("场景", "", ref _flags.ShowScenePanel);
+                ImGuiNET.ImGui.MenuItem("检查器", "", ref _flags.ShowInspector);
+                ImGuiNET.ImGui.MenuItem("内容", "", ref _flags.ShowContentView);
+                ImGuiNET.ImGui.MenuItem("项目文件", "", ref _flags.ShowProjectBrowser);
+                ImGuiNET.ImGui.MenuItem("控制台", "", ref _flags.ShowConsole);
+                ImGuiNET.ImGui.Separator();
+                ImGuiNET.ImGui.MenuItem("存档测试", "", ref _flags.ShowSavePanel);
+                ImGuiNET.ImGui.MenuItem("图层管理", "", ref _flags.ShowLayerManager);
+                ImGuiNET.ImGui.MenuItem("自定义枚举", "", ref _flags.ShowEnumOptions);
+                ImGuiNET.ImGui.MenuItem("后处理", "", ref _flags.ShowPostProcessing);
+                ImGuiNET.ImGui.MenuItem("主题编辑器", "", ref _flags.ShowThemeEditor);
+                ImGuiNET.ImGui.Separator();
+
+                if (ImGuiNET.ImGui.BeginMenu("网格"))
+                {
+                    // ★ 瓦片编辑模式会自动隐藏背景网格（避免与瓦片网格打架）。
+                    ImGuiNET.ImGui.MenuItem("背景网格", "", ref _flags.ShowGrid);
+                    ImGuiNET.ImGui.MenuItem("瓦片网格", "", ref _flags.ShowTileGrid);
+                    if (ImGuiNET.ImGui.BeginMenu("网格颜色"))
+                    {
+                        GridColorPreset("灰（默认）", 0xFFFFFF);
+                        GridColorPreset("蓝", 0x8FC7FF);
+                        GridColorPreset("绿", 0x9BE89B);
+                        GridColorPreset("红", 0xFF9B9B);
+                        GridColorPreset("紫", 0xC9A6FF);
+                        ImGuiNET.ImGui.Separator();
+                        var rgb = new System.Numerics.Vector4(
+                            ((_flags.GridColorRgb >> 16) & 0xFF) / 255f,
+                            ((_flags.GridColorRgb >> 8) & 0xFF) / 255f,
+                            (_flags.GridColorRgb & 0xFF) / 255f, 1f);
+                        if (ImGuiNET.ImGui.ColorEdit4("自定义", ref rgb,
+                                ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoInputs))
+                        {
+                            _flags.GridColorRgb = ((uint)(rgb.X * 255f) << 16)
+                                | ((uint)(rgb.Y * 255f) << 8) | (uint)(rgb.Z * 255f);
+                        }
+                        ImGuiNET.ImGui.EndMenu();
+                    }
+                    if (_app.TileEditMode && _flags.ShowGrid)
+                        ImGuiNET.ImGui.TextDisabled("（瓦片编辑模式：背景网格已自动隐藏）");
+                    ImGuiNET.ImGui.EndMenu();
+                }
+                if (ImGuiNET.ImGui.BeginMenu("视口叠加"))
+                {
+                    ImGuiNET.ImGui.MenuItem("碰撞体", "", ref _flags.ShowPhysicsDebug);
+                    ImGuiNET.ImGui.MenuItem("触发器范围", "", ref _flags.ShowTriggerOverlay);
+                    ImGuiNET.ImGui.MenuItem("光照范围", "", ref _flags.ShowLightOverlay);
+                    ImGuiNET.ImGui.MenuItem("粒子发射器边界", "", ref _flags.ShowParticleBounds);
+                    ImGuiNET.ImGui.MenuItem("相机视锥", "", ref _flags.ShowCameraFrustum);
+                    ImGuiNET.ImGui.MenuItem("音频监听器", "", ref _flags.ShowAudioListener);
+                    ImGuiNET.ImGui.Separator();
+                    ImGuiNET.ImGui.MenuItem("画布边界", "", ref _flags.ShowCanvasOverlay);
+                    ImGuiNET.ImGui.MenuItem("画布图元轮廓", "", ref _flags.ShowCanvasShapeOutlines);
+                    ImGuiNET.ImGui.Separator();
+                    ImGuiNET.ImGui.TextDisabled("叠加层仅编辑期可见，不进运行时/存档");
+                    ImGuiNET.ImGui.EndMenu();
+                }
+                if (ImGuiNET.ImGui.BeginMenu("GUI 编辑"))
+                {
+                    ImGuiNET.ImGui.MenuItem("未选中 GUIDesktop 时隐藏界面", "", ref _flags.GuiHideWhenNotSelected);
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("默认开启：避免全屏 UI 挡住场景编辑/调试；F6 预览始终显示。");
+                    ImGuiNET.ImGui.MenuItem("显示设计框", "", ref _flags.GuiShowDesignFrame);
+                    ImGuiNET.ImGui.MenuItem("显示控件轮廓", "", ref _flags.GuiShowControlOutlines);
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("默认关闭：只有选中/悬停的控件才画工作区轮廓，避免满屏框线压住预览。");
+                    ImGuiNET.ImGui.MenuItem("选中 GUIDesktop 时关闭背景网格", "", ref _flags.GuiHideGridOnGui);
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("默认开启：进入 GUI 编辑时隐藏背景网格，避免网格干扰界面排版（可随时关闭）。");
+                    ImGuiNET.ImGui.MenuItem("拖动/缩放吸附网格", "", ref _flags.GuiSnapEnabled);
+                    ImGuiNET.ImGui.MenuItem("控件列表（Toolbox）", "", ref _flags.ShowGuiToolbox);
+                    ImGuiNET.ImGui.TextDisabled("（Stretch 为唯一适配模式）");
+                    ImGuiNET.ImGui.EndMenu();
+                }
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("聚焦选中", "F", false, _app.SelectedNodeGuid != null)) _app.FocusSelected();
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        /// <summary>「项目」：工程级配置（运行/引擎设置）与外部工具打开。面板开关不在这里（见「视图」）。</summary>
+        private void DrawProjectMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("项目")) return;
+            try
+            {
+                bool hasProject = _app.Project != null;
+                if (ImGuiNET.ImGui.MenuItem("运行设置…", "", false, hasProject)) _flags.ShowProjectSettings = true;
+                if (ImGuiNET.ImGui.MenuItem("引擎设置…", "", false, hasProject)) _flags.ShowEngineSettings = true;
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("打开游戏输出目录", "", false, hasProject)) _app.OpenGameOutputDirectory();
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("在 Visual Studio Code 中打开", "", false, hasProject)) _app.OpenInVisualStudioCode();
+                if (ImGuiNET.ImGui.MenuItem("在 Visual Studio 中打开", "", false, hasProject)) _app.OpenInVisualStudio();
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        /// <summary>「运行」：F5 独立进程（构建+启动）/ F6 进程内视口预览 —— 两种模式互不替代。</summary>
+        private void DrawRunMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("运行")) return;
+            try
+            {
+                if (ImGuiNET.ImGui.MenuItem("运行游戏", "F5", false,
+                        _app.Project != null && !_app.IsPlayBuilding)) _app.RunGame();
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("构建当前工程并启动独立游戏进程（编辑器数据与运行时隔离）。");
+                if (ImGuiNET.ImGui.MenuItem("停止游戏", "Shift+F5", false,
+                        _app.IsGameRunning || _app.IsPlayBuilding)) _app.StopGame();
+                ImGuiNET.ImGui.Separator();
+                if (ImGuiNET.ImGui.MenuItem("视口预览", "F6", false,
+                        !_app.IsPlaying && _app.Document != null)) _app.TogglePlay();
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("在编辑器视口内直接运行场景（调参/存档测试用，不构建）。");
+                if (ImGuiNET.ImGui.MenuItem("停止视口预览", "Shift+F6", false, _app.IsPlaying)) _app.StopPlay();
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        /// <summary>「帮助」：欢迎/关于面板。</summary>
+        private void DrawHelpMenu()
+        {
+            if (!ImGuiNET.ImGui.BeginMenu("帮助")) return;
+            try
+            {
+                ImGuiNET.ImGui.MenuItem("欢迎/关于", "", ref _flags.ShowWelcome);
+            }
+            finally { ImGuiNET.ImGui.EndMenu(); }
+        }
+
+        private void DrawWelcome()
+        {
+            if (!_flags.ShowWelcome) return;
+            // ★ ImGui 铁律：Begin 无论返回 true/false 都必须配对 End——
+            //   停靠折叠成非活动 Tab 时 Begin 返回 false，若跳过 End 会导致
+            //   窗口栈损坏（TabBar 错乱 + "Missing EndChild()" 断言）
+            bool open = _flags.ShowWelcome;
+            if (!ImGuiNET.ImGui.Begin("StoneEngine Editor", ref open))
+            {
+                if (!open) _flags.ShowWelcome = false;
+                ImGuiNET.ImGui.End();
+                return;
+            }
+            ImGuiNET.ImGui.TextUnformatted("StoneEngine 场景编辑器（MVP）");
+            ImGuiNET.ImGui.Separator();
+            ImGuiNET.ImGui.TextUnformatted("操作提示：");
+            ImGuiNET.ImGui.BulletText("中键拖拽平移 · 滚轮缩放 · 左键点选（跨场景）");
+            ImGuiNET.ImGui.BulletText("层级面板增删节点 · 检查器改属性（自动撤销）");
+            ImGuiNET.ImGui.BulletText("场景面板管理组合场景：新建/添加子场景 · 排序 · 启用禁用 · 清屏色");
+            ImGuiNET.ImGui.BulletText("Ctrl+S 保存当前场景 · Ctrl+Alt+S 保存全部 · F5 构建并运行独立游戏 · F6 视口预览");
+            ImGuiNET.ImGui.Separator();
+
+            // 「不再提示」：勾选后写入当前工程（下次打开/创建该工程不再弹），无工程时仅本次会话关闭
+            if (_app.Project != null)
+            {
+                bool dontShow = !_app.Project.ShowWelcomeOnOpen;
+                if (ImGuiNET.ImGui.Checkbox("打开此工程时不再显示", ref dontShow))
+                {
+                    _app.Project.ShowWelcomeOnOpen = !dontShow;
+                    _app.Project.Save();
+                    if (dontShow) _flags.ShowWelcome = false;
+                }
+            }
+            ImGuiNET.ImGui.End();
+            if (!open) _flags.ShowWelcome = false;
+        }
+
+        /// <summary>「新建脚本」模态框：输入类名 → 创建 Scripts\&lt;类名&gt;.cs 并热重载。</summary>
+        private void DrawNewScriptModal()
+        {
+            if (!ImGuiNET.ImGui.BeginPopupModal("新建脚本", ImGuiWindowFlags.AlwaysAutoResize)) return;
+
+            ImGuiNET.ImGui.TextUnformatted("脚本类名（将创建 Scripts\\<类名>.cs）：");
+            ImGuiNET.ImGui.InputText("##new_script_name", ref _newScriptName, 64);
+            ImGuiNET.ImGui.Spacing();
+            ImGuiNET.ImGui.SetNextItemWidth(280f);
+            ImGuiNET.ImGui.Combo("脚本类型", ref _newScriptKindIndex, NewScriptKindLabels, NewScriptKindLabels.Length);
+            ImGuiNET.ImGui.TextWrapped(_newScriptKindIndex == 1
+                ? "全局脚本由 ScriptHost 自动实例化，可直接订阅 GUI 事件；不需要挂到节点。"
+                : "行为脚本需要用 ScriptComponent 挂到场景节点后才会实例化。");
+            ImGuiNET.ImGui.Spacing();
+
+            bool enter = ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Enter);
+            if (ImGuiNET.ImGui.Button("创建") || enter)
+            {
+                if (_app.CreateScriptFile(_newScriptName,
+                        (StoneEngine.Editor.EditorApp.ScriptCreationKind)_newScriptKindIndex))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _newScriptName = "";
+                }
+            }
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("取消") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+            {
+                ImGuiNET.ImGui.CloseCurrentPopup();
+                _newScriptName = "";
+            }
+            ImGuiNET.ImGui.EndPopup();
+        }
+
+        private void DrawStatusBar()
+        {
+            var vp = ImGuiNET.ImGui.GetMainViewport();
+            // 全宽底部条：紧贴 dockspace 下方，不与停靠面板重叠
+            var pos = new System.Numerics.Vector2(vp.WorkPos.X, vp.WorkPos.Y + vp.WorkSize.Y - StatusBarHeight);
+            var size = new System.Numerics.Vector2(vp.WorkSize.X, StatusBarHeight);
+
+            ImGuiNET.ImGui.SetNextWindowPos(pos);
+            ImGuiNET.ImGui.SetNextWindowSize(size);
+
+            const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings |ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoDocking;
+
+            if (ImGuiNET.ImGui.Begin("##status", flags))
+            {
+                string state = _app.IsPlayBuilding ? "• 构建中"
+                    : _app.IsGameRunning ? "• 游戏运行中"
+                    : _app.IsPlaying ? "• 视口预览"
+                    : "编辑";
+                // 场景显示为面包屑（组合场景下要能看出「当前在编辑哪一层子场景」）
+                string scene = _app.ViewDisplayLabel(_app.ActiveSceneNode);
+                if (scene.Length == 0) scene = "（无场景）";
+                if (_app.HasUnsavedChanges) scene += " *";
+                string project = _app.Project?.Name ?? "（无工程）";
+                string text = $"{state} | 工程：{project} | 场景：{scene} | 撤销/重做：{(_app.Commands.CanUndo ? "可用" : "—")}/{(_app.Commands.CanRedo ? "可用" : "—")} | 输入：{_app.InputRouteLabel}";
+
+                // 文字右对齐到右下角
+                float textWidth = ImGuiNET.ImGui.CalcTextSize(text).X;
+                float availX = ImGuiNET.ImGui.GetContentRegionAvail().X;
+                ImGuiNET.ImGui.SetCursorPosX(availX - textWidth);
+                // 垂直居中
+                float textHeight = ImGuiNET.ImGui.GetTextLineHeight();
+                ImGuiNET.ImGui.SetCursorPosY((StatusBarHeight - textHeight) * 0.5f);
+                ImGuiNET.ImGui.TextUnformatted(text);
+            }
+            ImGuiNET.ImGui.End();
+        }
+    }
+}

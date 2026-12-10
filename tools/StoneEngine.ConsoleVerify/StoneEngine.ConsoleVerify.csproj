@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    控制台等价验证工具（无窗口）——**优先验证手段**。
+    背景：编辑器 GUI 自检（selfcheck 模式）需要真实窗口与前台焦点，在受限环境下常被 SIGTERM 杀死，
+    反复重试成本高。本工具把「纯逻辑 / 无窗口可测」的断言搬到控制台执行：
+      · 数据层往返（.anim / .tracks / 图层配置）
+      · 纯函数（插值、缓动、时间映射、输入中立化、颜色打包、图层默认快照）
+      · 可脱离渲染的运行时链路（组件绑定、Animator 驱动、节点集合安全）
+    用法：source tools/stone-build-env.sh && dotnet run 加 project 指定本工程 tools/StoneEngine.ConsoleVerify
+    约定：断言输出 PASS/FAIL；全部通过时最后一行打印 *_ALL_PASS，便于脚本判定。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>StoneEngine.ConsoleVerify</RootNamespace>
+    <AssemblyName>StoneEngine.ConsoleVerify</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 引擎侧程序集（按需增减；新增模块验证时在此补引用） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.ImGui\StoneEngine.ImGui.csproj" />
+    <!-- 编辑器：用于验证编辑器内纯逻辑（图模块的坐标/命中/防环/序列化等） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Editor\StoneEngine.Editor\StoneEngine.Editor.csproj" />
+  </ItemGroup>
+
+</Project>

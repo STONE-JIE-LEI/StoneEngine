@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>StoneEngine.Player</RootNamespace>
+    <AssemblyName>StoneEngine.Player</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- Play 构建期需要 mgfxc 把工程 .fx 编译成 .mgfxo；Debug/Release 的 PlayerHost 都随包投放。 -->
+    <StoneEngineIncludeShaderCompiler>true</StoneEngineIncludeShaderCompiler>
+  </PropertyGroup>
+
+  <!-- 加密脚本包：构建期生成的密钥源通过 MSBuild 属性临时编入 Player（不落成品脚本目录）。 -->
+  <ItemGroup Condition="'$(STONE_SCRIPT_PACKAGE_KEY)' != ''">
+    <Compile Include="$(STONE_SCRIPT_PACKAGE_KEY)" Link="ScriptPackageKey.g.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 独立运行宿主：只依赖引擎侧项目，绝不引用 Editor / ImGui。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Runtime\StoneEngine.Runtime.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Utils\StoneEngine.Utils.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Save\StoneEngine.Save.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
+  </ItemGroup>
+
+  <Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.props" />
+  <PropertyGroup>
+    <StoneEngineShaderMode>Game</StoneEngineShaderMode>
+  </PropertyGroup>
+  <Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.targets" />
+
+</Project>

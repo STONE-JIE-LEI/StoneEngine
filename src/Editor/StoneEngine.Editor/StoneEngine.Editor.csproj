@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- ImGui 文本输入回调（选区感知的 BBCode 工具栏）需要指针签名 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>StoneEngine.Editor</RootNamespace>
+    <AssemblyName>StoneEngine.Editor</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Description>StoneEngine 场景编辑器：ImGui 界面 + 场景资产（.scene.json）编辑 + 视口预览。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.ImGui\StoneEngine.ImGui.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+    <!-- 组件接入地基：以下模块此前完全未被引用，导致其组件在编辑器里「既不能添加也不能编辑」。
+         引用它们只是让 Registry.ScanAssembly 能扫到类型，真正的属性/专用 UI 在后续阶段补。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Save\StoneEngine.Save.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Runtime\StoneEngine.Runtime.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Packaging\StoneEngine.Packaging.csproj" />
+    <!-- 独立运行宿主：只构建、不把 Player.exe 引用进编辑器程序集；输出由下方 target 复制到 PlayerHost/。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Player\StoneEngine.Player.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Launcher\StoneEngine.Launcher.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <!--
+    把 Player 的完整输出目录复制到编辑器输出下的 PlayerHost/。
+    编辑器 F5 时以它为模板复制到 bin/<Config>/Play/<项目名>/，因此编辑器自身是自包含的
+    （不需要在运行期回源码树找 Player.exe）。
+  -->
+  <Target Name="CopyPlayerHostToOutput" AfterTargets="Build">
+    <PropertyGroup>
+      <_PlayerHostSource>$(MSBuildThisFileDirectory)..\..\Engine\StoneEngine.Player\bin\$(Configuration)\net8.0-windows\</_PlayerHostSource>
+      <_PlayerHostTarget>$(OutDir)PlayerHost\</_PlayerHostTarget>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_PlayerHostSource)StoneEngine.Player.exe')"
+           Text="[Editor] 找不到 PlayerHost：$(_PlayerHostSource)StoneEngine.Player.exe。请先构建 StoneEngine.Player（Debug/Release 与编辑器一致）。" />
+    <RemoveDir Directories="$(_PlayerHostTarget)" />
+    <ItemGroup>
+      <_PlayerHostFiles Include="$(_PlayerHostSource)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PlayerHostFiles)"
+          DestinationFiles="@(_PlayerHostFiles->'$(_PlayerHostTarget)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Message Importance="High" Text="[Editor] PlayerHost → $(_PlayerHostTarget)" />
+  </Target>
+
+  <!-- 引擎包分发用的 Launcher（框架依赖，体积极小）复制到 LauncherHost/。 -->
+  <Target Name="CopyLauncherHostToOutput" AfterTargets="Build">
+    <PropertyGroup>
+      <_LauncherHostSource>$(MSBuildThisFileDirectory)..\..\Engine\StoneEngine.Launcher\bin\$(Configuration)\net8.0-windows\</_LauncherHostSource>
+      <_LauncherHostTarget>$(OutDir)LauncherHost\</_LauncherHostTarget>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_LauncherHostSource)StoneEngine.Launcher.exe')"
+           Text="[Editor] 找不到 Launcher：$(_LauncherHostSource)StoneEngine.Launcher.exe。请先构建 StoneEngine.Launcher。" />
+    <RemoveDir Directories="$(_LauncherHostTarget)" />
+    <ItemGroup>
+      <_LauncherHostFiles Include="$(_LauncherHostSource)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_LauncherHostFiles)"
+          DestinationFiles="@(_LauncherHostFiles->'$(_LauncherHostTarget)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Message Importance="High" Text="[Editor] LauncherHost → $(_LauncherHostTarget)" />
+  </Target>
+
+</Project>

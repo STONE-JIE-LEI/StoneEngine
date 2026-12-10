@@ -1,0 +1,59 @@
+<Project>
+  <!--
+    StoneEngine.Shaders = 共享 shader (.fx) 自动编译属性（唯一入口）
+    用法：引擎内置 shader 工程与游戏工程各自 Import 本文件与 .targets：
+      &lt;Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.props" /&gt;
+      &lt;Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.targets" /&gt;
+    引擎内置工程（src/Engine/StoneEngine.Rendering）需额外设置：
+      &lt;StoneEngineShaderMode&gt;EngineBuiltin&lt;/StoneEngineShaderMode&gt;
+  -->
+  <PropertyGroup>
+    <!-- 模式：Game（游戏工程默认）/ EngineBuiltin（引擎内置 shader 工程） -->
+    <StoneEngineShaderMode Condition="'$(StoneEngineShaderMode)' == ''">Game</StoneEngineShaderMode>
+
+    <!-- mgfxc 编译 profile（MonoGame WindowsDX 对应 DirectX_11，与 tools/recompile-shaders.sh 一致） -->
+    <StoneEngineShaderProfile Condition="'$(StoneEngineShaderProfile)' == ''">DirectX_11</StoneEngineShaderProfile>
+
+    <!--
+      编译失败策略：
+      true  = 失败即整体构建报错（CI 严格模式）
+      false = 失败仅打高亮警告、构建继续（默认，安全退回；运行时另有兜底警告）
+    -->
+    <StoneEngineShaderCompileFatal Condition="'$(StoneEngineShaderCompileFatal)' == ''">false</StoneEngineShaderCompileFatal>
+    <!-- 供 Exec.ContinueOnError 使用的布尔字符串（= 非致命即继续构建） -->
+    <StoneEngineShadersWarnOnly>$([System.String]::Equals('$(StoneEngineShaderCompileFatal)', 'false'))</StoneEngineShadersWarnOnly>
+    <!--
+      独立运行宿主（StoneEngine.Player）需要 mgfxc 在编辑器 F5 构建期编译工程 .fx。
+      普通游戏工程 Release 仍不投放编译器（玩家包零编译器）；只有显式置 true 的项目
+      （PlayerHost）在 Release 下也把 runkit 放到输出目录。
+    -->
+    <StoneEngineIncludeShaderCompiler Condition="'$(StoneEngineIncludeShaderCompiler)' == ''">false</StoneEngineIncludeShaderCompiler>
+  </PropertyGroup>
+
+  <!--
+    定位 mgfxc 运行包（MonoGame.Framework.Content.Pipeline）。
+    优先使用 NuGet restore 自动生成的包根属性 $(PkgMonoGame_Framework_Content_Pipeline)
+    （真实包结构见 C:\Users\STONE\.nuget\packages\monogame.framework.content.pipeline\3.8.4.1）：
+      contentFiles\any\net8.0\mgfxc.dll
+      lib\net8.0\CppNet.dll
+      lib\net8.0\MonoGame.Framework.Content.Pipeline.dll
+      runtimes\win-x64\native\libmojoshader_64.dll
+    不含 SharpDX / MonoGame.Framework（拼装时从 @(ReferencePath) 过滤拷贝）。
+  -->
+  <PropertyGroup>
+    <_MgfxcPackageRoot
+        Condition="'$(_MgfxcPackageRoot)' == '' and '$(PkgMonoGame_Framework_Content_Pipeline)' != ''">$(PkgMonoGame_Framework_Content_Pipeline)</_MgfxcPackageRoot>
+    <!-- 兜底：Pkg 属性缺失时回退到 NuGet 缓存固定版本路径（可被调用方显式覆盖） -->
+    <_MgfxcPackageRoot
+        Condition="'$(_MgfxcPackageRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)\monogame.framework.content.pipeline\3.8.4.1</_MgfxcPackageRoot>
+    <_MgfxcPackageRoot Condition="'$(_MgfxcPackageRoot)' == ''">$(USERPROFILE)\.nuget\packages\monogame.framework.content.pipeline\3.8.4.1</_MgfxcPackageRoot>
+
+    <_MgfxcDll>$(_MgfxcPackageRoot)\contentFiles\any\net8.0\mgfxc.dll</_MgfxcDll>
+    <_MgfxcContentPipelineDll>$(_MgfxcPackageRoot)\lib\net8.0\MonoGame.Framework.Content.Pipeline.dll</_MgfxcContentPipelineDll>
+    <_MgfxcCppNetDll>$(_MgfxcPackageRoot)\lib\net8.0\CppNet.dll</_MgfxcCppNetDll>
+    <_MgfxcMojoshaderDir>$(_MgfxcPackageRoot)\runtimes\win-x64\native</_MgfxcMojoshaderDir>
+    <!-- 注：_MgfxcRunDir / _MgfxcOutDir 依赖 IntermediateOutputPath / OutDir，
+         需在目标执行阶段（PrepareMgfxcRunkit / CopyMgfxcRunkitToOutput）内计算，
+         不能在 props 求值阶段绑定（此时二者尚未定值）。 -->
+  </PropertyGroup>
+</Project>

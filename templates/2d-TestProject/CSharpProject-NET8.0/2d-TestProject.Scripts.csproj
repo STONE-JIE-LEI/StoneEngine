@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>2d-TestProject.Scripts</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Scripts\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 与运行期 Roslyn 编译同源：脚本可直接使用真实引擎类型（Node / Scene / Component / …） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Utils\StoneEngine.Utils.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Save\StoneEngine.Save.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <!-- 门面程序集（SE / ScriptBehaviour 等兼容层） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" Condition="'$(STONE_ENGINE_ROOT)' != ''" />
+    <!-- 故意不引用：SceneAssets（编辑器装配，.Script 已依赖它，成环）/ Editor / ImGui / Runtime -->
+  </ItemGroup>
+
+</Project>

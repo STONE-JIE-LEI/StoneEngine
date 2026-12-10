@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>StoneEngine.ScriptPackager</RootNamespace>
+    <AssemblyName>StoneEngine.ScriptPackager</AssemblyName>
+    <Description>脚本打包器：把脚本源码加密打包为 .spak（Release 发布用），并生成混淆后的密钥常量源码</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 与 StoneEngine.Script 相同的包依赖（运行打包器自身需要 Roslyn/MonoGame 类型可解析）。 -->
+    <PackageReference Include="MonoGame.Framework.WindowsDX" Version="3.8.*" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 复用引擎侧同一份加解密实现与危险 API 扫描器，避免构建期/运行期算法或规则漂移。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+    <!-- ScriptCompileError（扫描结果类型）位于 StoneEngine.Core -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+  </ItemGroup>
+
+</Project>

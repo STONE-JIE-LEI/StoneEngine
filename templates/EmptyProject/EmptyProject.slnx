@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="EmptyProject.csproj" />
+  <Project Path="EmptyProject.Scripts\EmptyProject.Scripts.csproj" />
+</Solution>

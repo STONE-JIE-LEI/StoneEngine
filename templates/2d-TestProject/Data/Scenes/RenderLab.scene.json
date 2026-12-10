@@ -1,0 +1,431 @@
+{
+  "FormatVersion": 2,
+  "Name": "RenderLab",
+  "Guid": "bd51d302-0fdf-40f3-b251-59213aa0cfe4",
+  "UsePhysics": true,
+  "TimeScale": 1,
+  "SubScenes": [],
+  "Root": {
+    "Name": "Root",
+    "Guid": "a1604cf4-b183-46d0-9158-e1a0c337474c",
+    "Id": 0,
+    "Enabled": true,
+    "IsReadOnly": false,
+    "TimeScaleMode": "Multiply",
+    "TimeScale": 1,
+    "Properties": {},
+    "Components": [],
+    "Children": [
+      {
+        "Name": "MainCameraNode",
+        "Guid": "0908f792-82d2-4610-8ab2-7b6d3fcbefc0",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                0,
+                0,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Camera2D",
+            "Properties": {}
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "tabletop",
+        "NodeType": "StoneEngine.Nodes.Node",
+        "Guid": "1f28506c-797a-42c7-bb67-889613d336fc",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                0,
+                0,
+                0
+              ],
+              "Scale": [
+                1.5,
+                1.5,
+                1
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "Layer": "Default",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": false,
+              "Color": "#ffffffff",
+              "Depth": 0,
+              "Opacity": 1,
+              "Order": 1,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeMode": "None",
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": [],
+              "TextureName": "Assets/textures/wooden_tabletop",
+              "SizeAbsolute": [
+                700,
+                500
+              ]
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "point_light",
+        "NodeType": "StoneEngine.Nodes.Node",
+        "Guid": "56d51188-3cc6-4c41-b4db-5d57644cd5c1",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                -161.15268,
+                -100.62131,
+                0
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Lighting.PointLight",
+            "Properties": {
+              "Layer": "Lighting",
+              "CastsShadow": true,
+              "Color": "#ffffffff",
+              "ColorTemperature": 6500,
+              "Illumination": 500,
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                225,
+                225
+              ],
+              "Enabled": true,
+              "Name": "PointLight",
+              "UserTag": "",
+              "Depth": 0,
+              "Order": 2,
+              "Visible": true,
+              "ShadowStrength": 1,
+              "ShadowDensity": 1,
+              "ShadowSoftness": 0
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "dir_light",
+        "NodeType": "StoneEngine.Nodes.Node",
+        "Guid": "cfde9ab2-b059-4e29-9f03-7f12bc9e21e7",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                0,
+                0,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Lighting.DirectionalLight",
+            "Properties": {
+              "Layer": "Lighting",
+              "CastsShadow": false,
+              "Color": "#ffffffff",
+              "ColorTemperature": 6500,
+              "Illumination": 75,
+              "Enabled": true,
+              "Name": "DirectionalLight",
+              "UserTag": "",
+              "Depth": 0,
+              "Order": 3,
+              "Visible": true,
+              "Direction": [
+                0.45,
+                1
+              ],
+              "ShadowStrength": 1,
+              "ShadowDensity": 1,
+              "ShadowSoftness": 0.15
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "sp_light",
+        "NodeType": "StoneEngine.Nodes.Node",
+        "Guid": "6ab69901-d672-4065-82ec-a7e697e4220a",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                383.43475,
+                -196.66872,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0.9564243,
+                0.2919805
+              ],
+              "Scale": [
+                1.5101297,
+                1.0644208,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Lighting.SpotLight",
+            "Properties": {
+              "Layer": "Lighting",
+              "Order": 4,
+              "CastsShadow": true,
+              "Color": "#ffffffff",
+              "ColorTemperature": 6500,
+              "Illumination": 500,
+              "InnerAngle": 0.2617994,
+              "OuterAngle": 0.7853982,
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                400,
+                200
+              ],
+              "Enabled": true,
+              "Name": "SpotLight",
+              "UserTag": "",
+              "Depth": 0,
+              "Visible": true,
+              "ShadowStrength": 1,
+              "ShadowDensity": 1,
+              "ShadowSoftness": 0.15
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "ball",
+        "NodeType": "StoneEngine.Nodes.Node",
+        "Guid": "6b52208d-9e5e-41d5-b6f7-a5fd1861a055",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                117.12805,
+                1.3309937,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0.38268346,
+                0.9238795
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "Layer": "Default",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": true,
+              "Color": "#ffffffff",
+              "Depth": 0,
+              "Opacity": 1,
+              "Order": 5,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeMode": "None",
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": [],
+              "TextureName": "Assets/textures/ball",
+              "SizeAbsolute": [
+                108,
+                121
+              ]
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      }
+    ],
+    "IsTemplateRoot": false,
+    "TemplateRevision": 0
+  }
+}

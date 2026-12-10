@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      脚本子项目：不参与主项目的构建与输出。
+      存在目的：
+        1) 让 Rider / Visual Studio / VS Code 对 Scripts/*.cs 提供 IntelliSense；
+        2) 明确脚本可用的 API 边界（下方 Program 集的引用列表）。
+
+      ★ 2026-10-10 脚本架构重构：脚本已从「门面投影」升级为「引擎全量直连」——
+        可直接 using 并使用真实引擎类型（Node / Scene / Component / Transform / RigidBody2D …），
+        下方引用列表已同步为全部业务模块。
+
+      ★ 不参与部署：运行时由 ScriptManager 用 Roslyn 内存编译本目录下的 .cs 源文件，
+        引用集由 StoneEngine.Script.Sandbox.ScriptReferencePolicy 动态发现引擎程序集。
+      注意：请不要在 EmptyProject.csproj 中 <ProjectReference> 本项目，否则会出现双份脚本
+        （编译期嵌入 + 运行时 Roslyn 各一份），脚本行为也会与热重载不一致。
+    -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>EmptyProject.Scripts</RootNamespace>
+    <AssemblyName>EmptyProject.Scripts</AssemblyName>
+    <!-- 禁止生成输出：运行时由 ScriptManager 直接编译 Scripts/*.cs 源文件 -->
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);CS1591;CS0162;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      脚本可引用的引擎程序集（与运行期 ScriptReferencePolicy 的动态发现结果保持一致）。
+
+      ★ 唯一禁止项：底层调用级成员（渲染循环接管 / 更新驱动入口 / 组件表内核）。
+        它们标了 [EngineBottom]，IDE 里**看不到**（看起来像"方法不存在"），
+        真实原因会在运行时编译期以 SE1006 报出并给出替代方案说明。
+        IDE 不参与门禁 —— 门禁只在运行期 Roslyn 编译生效。
+    -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Utils\StoneEngine.Utils.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Save\StoneEngine.Save.csproj" />
+    <!-- 门面程序集（SE / ScriptBehaviour 等兼容层 API；新脚本可直接用引擎真实类型） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+
+    <!--
+      ★ 故意**不**引用的程序集（理由写在各自的 csproj 注释里更合适，这里只列原因）：
+        StoneEngine.SceneAssets —— 编辑器场景装配用；且 .Script 已依赖它，反向引用成环会让 IDE 索引异常。
+        StoneEngine.Editor     —— 编辑器本体（ImGui 面板/自检），游戏侧不应引用。
+        StoneEngine.ImGui      —— 编辑器 UI 底座。
+        StoneEngine.AI         —— 暂无源码（仅占位 csproj）。
+        StoneEngine.Runtime    —— 宿主基础设施（RuntimeHost），非游戏逻辑能力。
+    -->
+  </ItemGroup>
+
+</Project>

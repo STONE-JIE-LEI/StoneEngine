@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using StoneEngine.Nodes;
+
+namespace StoneEngine.Script.API
+{
+    /// <summary>
+    /// 脚本节点包装：把引擎 <see cref="Node"/> 包装为脚本可见的安全视图。
+    /// 引擎对象（Node / Transform / Component）绝不直接暴露给脚本；
+    /// 包装是「视图」语义：同一引擎节点多次取回的是不同包装实例，请按名称 / 路径查找定位。
+    /// </summary>
+    public sealed class ScriptNode
+    {
+        internal readonly Node _inner;
+
+        /// <summary>构造节点包装（内部由门面 / 宿主创建）。</summary>
+        internal ScriptNode(Node inner) => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+
+        /// <summary>节点名称。</summary>
+        public string Name
+        {
+            get => _inner.Name;
+            set => _inner.Name = value;
+        }
+
+        /// <summary>节点 Id（可由用户自定义，用于检索）。</summary>
+        public long Id
+        {
+            get => _inner.Id;
+            set => _inner.Id = value;
+        }
+
+        /// <summary>是否启用（禁用节点不更新其组件）。</summary>
+        public bool Enabled
+        {
+            get => _inner.Enabled;
+            set => _inner.Enabled = value;
+        }
+
+        /// <summary>节点 Transform 包装。</summary>
+        public ScriptTransform Transform => new ScriptTransform(_inner.Transform);
+
+        /// <summary>父节点包装（根节点为 null）。</summary>
+        public ScriptNode? Parent => _inner.Parent == null ? null : new ScriptNode(_inner.Parent);
+
+        /// <summary>子节点数量。</summary>
+        public int ChildCount => _inner.Children.Count;
+
+        /// <summary>子节点包装枚举。</summary>
+        public IEnumerable<ScriptNode> Children => _inner.Children.Select(c => new ScriptNode(c));
+
+        /// <summary>创建并添加一个子节点。</summary>
+        /// <param name="name">子节点名称。</param>
+        /// <returns>新子节点包装。</returns>
+        public ScriptNode AddChild(string name)
+        {
+            var child = new Node(name);
+            _inner.AddChild(child);
+            return new ScriptNode(child);
+        }
+
+        /// <summary>把已有节点添加为子节点。</summary>
+        public void AddChild(ScriptNode child) => _inner.AddChild(child._inner);
+
+        /// <summary>按路径查找后代节点（/ 分隔；未找到返回 null）。</summary>
+        public ScriptNode? Find(string path)
+        {
+            var node = _inner.FindChild(path);
+            return node == null || ReferenceEquals(node, _inner) ? null : new ScriptNode(node);
+        }
+
+        /// <summary>把本节点从父节点摘除。</summary>
+        public void RemoveSelf() => _inner.RemoveSelf();
+
+        /// <summary>返回本节点在树中的路径（/ 分隔；根节点为空字符串）。</summary>
+        public string GetPath() => _inner.GetPath();
+
+        // ===== 行为脚本 =====
+
+        /// <summary>
+        /// 挂载一个行为脚本（类型须派生自 <see cref="ScriptBehaviour"/> 且有无参构造）。
+        /// 行为生命周期跟随本节点：节点销毁时行为随之销毁。
+        /// </summary>
+        /// <typeparam name="T">行为脚本类型。</typeparam>
+        /// <returns>已挂载并初始化的行为实例。</returns>
+        public T AddBehaviour<T>() where T : ScriptBehaviour, new()
+        {
+            var host = ScriptHost.Ambient
+                ?? throw new InvalidOperationException("脚本宿主未就绪，无法挂载行为脚本。");
+            var instance = new T();
+            var bridge = host.CreateBridge(typeof(T), instance);
+            _inner.Components.Add(bridge);
+            return instance;
+        }
+
+        /// <summary>按类型挂载行为脚本（类型须在当前已加载脚本程序集中）。</summary>
+        /// <returns>已挂载的行为实例；失败返回 null。</returns>
+        public ScriptBehaviour? AddBehaviour(Type behaviourType)
+        {
+            if (behaviourType == null || !typeof(ScriptBehaviour).IsAssignableFrom(behaviourType)) return null;
+            var host = ScriptHost.Ambient;
+            if (host == null) return null;
+            try
+            {
+                var instance = (ScriptBehaviour)Activator.CreateInstance(behaviourType)!;
+                var bridge = host.CreateBridge(behaviourType, instance);
+                _inner.Components.Add(bridge);
+                return instance;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>按类型名挂载行为脚本（类型须在当前已加载脚本程序集中）。</summary>
+        public ScriptBehaviour? AddBehaviour(string scriptTypeFullName)
+        {
+            var host = ScriptHost.Ambient;
+            if (host == null || string.IsNullOrEmpty(scriptTypeFullName)) return null;
+            var type = host.Assembly?.GetType(scriptTypeFullName, throwOnError: false);
+            return type == null ? null : AddBehaviour(type);
+        }
+
+        /// <summary>获取本节点上第一个指定类型的行为脚本。</summary>
+        /// <typeparam name="T">行为脚本类型。</typeparam>
+        /// <returns>行为实例；不存在返回 null。</returns>
+        public T? GetBehaviour<T>() where T : ScriptBehaviour
+        {
+            foreach (var comp in _inner.Components)
+            {
+                if (comp is ScriptBehaviourBridge bridge && bridge.Current is T typed)
+                {
+                    return typed;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>移除本节点上指定类型的行为脚本（行为实例随之销毁）。</summary>
+        /// <typeparam name="T">行为脚本类型。</typeparam>
+        /// <returns>移除成功返回 true。</returns>
+        public bool RemoveBehaviour<T>() where T : ScriptBehaviour
+        {
+            foreach (var comp in _inner.Components.ToList())
+            {
+                if (comp is ScriptBehaviourBridge bridge && bridge.Current is T)
+                {
+                    _inner.RemoveComponent(bridge);
+                    bridge.Dispose();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // ===== 触发器（区域感应，独立于物理引擎）=====
+
+        /// <summary>
+        /// 在本节点上挂一个矩形触发器（中心对齐节点原点）。目标节点需挂 <c>TriggerTarget</c> 才能被检测。
+        /// 触发事件以 <see cref="TriggerFiredEvent"/> 经脚本事件分发器广播（热重载安全）。
+        /// </summary>
+        /// <param name="width">矩形宽（像素）。</param>
+        /// <param name="height">矩形高（像素）。</param>
+        /// <param name="layer">触发器所在层（默认 Default）。</param>
+        /// <param name="localOffsetX">判定框相对节点的本地中心 X 偏移。</param>
+        /// <param name="localOffsetY">判定框相对节点的本地中心 Y 偏移。</param>
+        /// <returns>已挂载的引擎侧触发器组件。</returns>
+        public StoneEngine.Triggers.Trigger AddTrigger(float width, float height,
+            StoneEngine.Triggers.TriggerLayer layer = StoneEngine.Triggers.TriggerLayer.Default,
+            float localOffsetX = 0f, float localOffsetY = 0f)
+            => SE.Triggers.AddRectangleTrigger(this, width, height, layer, localOffsetX, localOffsetY);
+
+        /// <summary>在本节点上挂一个圆形触发器（中心对齐节点原点）。</summary>
+        public StoneEngine.Triggers.Trigger AddTriggerCircle(float radius,
+            StoneEngine.Triggers.TriggerLayer layer = StoneEngine.Triggers.TriggerLayer.Default,
+            float localOffsetX = 0f, float localOffsetY = 0f)
+            => SE.Triggers.AddCircleTrigger(this, radius, layer, localOffsetX, localOffsetY);
+
+        /// <summary>在本节点上挂一个自定义形状的触发器。</summary>
+        public StoneEngine.Triggers.Trigger AddTrigger(StoneEngine.Triggers.ITriggerShape shape,
+            StoneEngine.Triggers.TriggerLayer layer = StoneEngine.Triggers.TriggerLayer.Default)
+            => SE.Triggers.AddTrigger(this, shape, layer);
+
+        /// <summary>获取本节点上第一个触发器组件（无则返回 null）。</summary>
+        /// <summary>
+        /// 取本节点的动画状态机门面（未挂状态机组件时返回 null）。
+        /// 与 <see cref="ScriptBehaviour.Animator"/> 等价；适用于非 ScriptBehaviour 场景（如从节点侧调用）。
+        /// </summary>
+        public ScriptAnimator? GetAnimator()
+            => new ScriptAnimator(_inner.GetComponent<StoneEngine.Animation.AnimationStateMachineComponent>());
+
+        public StoneEngine.Triggers.Trigger? GetTrigger()
+        {
+            foreach (var comp in _inner.Components)
+                if (comp is StoneEngine.Triggers.Trigger t) return t;
+            return null;
+        }
+
+        // ===== 脚本事件 =====
+        /// <typeparam name="T">事件类型（实现 <see cref="IEvent"/>）。</typeparam>
+        /// <param name="handler">处理器。</param>
+        /// <returns>退订句柄（Dispose 即退订）。</returns>
+        public IDisposable Subscribe<T>(Action<T> handler) where T : IEvent
+        {
+            var dispatcher = ScriptHost.Ambient?.CurrentCycle.Events
+                ?? throw new InvalidOperationException("脚本宿主未就绪，无法订阅事件。");
+            return dispatcher.Subscribe(handler);
+        }
+
+        /// <summary>发布脚本事件。</summary>
+        /// <typeparam name="T">事件类型。</typeparam>
+        /// <param name="e">事件实例。</param>
+        public void Fire<T>(T e) where T : IEvent
+        {
+            ScriptHost.Ambient?.CurrentCycle.Events.Fire(e);
+        }
+    }
+}

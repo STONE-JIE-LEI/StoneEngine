@@ -1,0 +1,79 @@
+using Microsoft.Xna.Framework;
+using StoneEngine.Components;
+
+namespace StoneEngine.Script.API
+{
+    /// <summary>
+    /// 脚本 Transform 包装：暴露 2D 友好的位置 / 缩放 / 旋转操作（包装引擎 <see cref="Transform"/>）。
+    /// 坐标单位为引擎世界单位（2D 游戏常用像素）。
+    /// </summary>
+    public sealed class ScriptTransform
+    {
+        private readonly Transform _inner;
+
+        /// <summary>构造 Transform 包装（内部由门面创建）。</summary>
+        internal ScriptTransform(Transform inner) => _inner = inner;
+
+        /// <summary>本地位置 X 分量。</summary>
+        public float X
+        {
+            get => _inner.X;
+            set => _inner.X = value;
+        }
+
+        /// <summary>本地位置 Y 分量。</summary>
+        public float Y
+        {
+            get => _inner.Y;
+            set => _inner.Y = value;
+        }
+
+        /// <summary>本地位置（2D）。</summary>
+        public Vector2 LocalPosition
+        {
+            get => _inner.GetPosition2D();
+            set => _inner.SetPosition2D(value);
+        }
+
+        /// <summary>世界位置（2D，含父级变换）。</summary>
+        public Vector2 WorldPosition => _inner.GetWorldPosition2D();
+
+        /// <summary>本地缩放（2D）。</summary>
+        public Vector2 LocalScale
+        {
+            get => _inner.GetScale2D();
+            set => _inner.SetScale2D(value);
+        }
+
+        /// <summary>本地旋转（弧度）。</summary>
+        public float Rotation2D
+        {
+            get => _inner.GetRotation2D();
+            set => _inner.SetRotation2D(value);
+        }
+
+        /// <summary>设置本地位置。</summary>
+        public void SetPosition(float x, float y) => _inner.SetPosition2D(x, y);
+
+        /// <summary>叠加本地位置。</summary>
+        public void AddPosition(float x, float y) => _inner.AddPosition2D(x, y);
+
+        /// <summary>叠加本地位置。</summary>
+        public void AddPosition(Vector2 offset) => _inner.AddPosition2D(offset);
+
+        /// <summary>设置本地缩放。</summary>
+        public void SetScale(float scaleX, float scaleY) => _inner.SetScale2D(scaleX, scaleY);
+
+        /// <summary>设置本地旋转（弧度）。</summary>
+        public void SetRotation(float radians) => _inner.SetRotation2D(radians);
+
+        /// <summary>叠加本地旋转（弧度）。</summary>
+        public void AddRotation(float radians) => _inner.AddRotation2D(radians);
+
+        /// <summary>本地坐标 → 世界坐标。</summary>
+        public Vector2 LocalToWorld(Vector2 localPoint) => _inner.Local2DToWorld2D(localPoint);
+
+        /// <summary>世界坐标 → 本地坐标。</summary>
+        public Vector2 WorldToLocal(Vector2 worldPoint) => _inner.World2DToLocal2D(worldPoint);
+    }
+}

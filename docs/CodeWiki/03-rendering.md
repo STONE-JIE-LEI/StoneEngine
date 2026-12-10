@@ -1,0 +1,109 @@
+# 03. 渲染管线
+
+模块：`StoneEngine.Rendering`（86+ 文件，红外功能：Sprite/Text/Canvas/灯光/后处理/
+DebugDraw/精灵图集）。
+
+## 概念：虚拟分辨率 + 视口适配
+
+- `GameStartConfig.VirtualResolution`（如 1280×720）：**设计分辨率**，世界按它渲染。
+- `AdapterMode`：`LetterBox`（信箱留黑边，不变形；默认）/ `Stretch`（拉伸铺满）。
+- 渲染器 / 相机均以 VirtualResolution 为基准计算，窗口可缩放不重排布局。
+
+## 主流程（RenderManager）
+
+```
+收集当前场景可渲染对象 → 按 RenderLayer 排序分桶 → 双缓冲 RenderTarget ping-pong
+→ 后处理链 → blit 到窗口（presentRect）→ 触发 Rendered 事件
+```
+
+- `RingBuffer`/双缓冲 RT 链式传递避免闪烁。
+- `RenderManager.Rendered`：**在 blit 之后触发**，批视口已是整块后备缓冲（窗口像素空间）
+  —— 在此绘制"屏幕空间叠层"时坐标=后备缓冲像素；画"世界空间叠层"要用
+  `Camera2D.GetViewToScreenMatrix()`（折叠视口变换），否则窗口≠虚拟分辨率（信箱黑边）
+  时几何错位。
+
+## 渲染对象模型
+
+- 大多数可渲染东西是 `Node` + 渲染组件：`Sprite` / `Text` / 灯光组件
+  （`PointLight/SpotLight/DirectionalLight/TextureLight`）。
+- **例外：画布走"节点即渲染项"**。`CanvasNode : Node, IRenderable<IRenderer>` 自己参与渲染收集，
+  画布内容由它绑定的 `Canvas`（绘制表面，**不是组件**）承载；`RenderManager.CollectOrdered`
+  先收节点自身、再收其组件，`EffectiveNodeOrder` 同样把节点自身计入叠放次序。
+- `RenderableComponent<T>` 泛型在存档序列化时不变 → Save 用非泛型接口
+  `IRenderableState` / `IPositionalLight2D`。
+- 排序：`RenderLayer`（Background/Environment/UI 等）→ `Order` → `Layer/Depth`；
+  `RenderLayer` 是 class 非 enum；`Visible` / `Enabled` 控制是否上屏。
+
+## 引擎相机：Camera2D
+
+- 直接设置 `Position/Zoom/Rotation/Origin`；`PixelSnap` 像素对齐（点采样防抖动）。
+- `Bounds` 固定为 **VirtualResolution**（不读窗口视口）。
+- `GetViewMatrix()`：世界 → 设计坐标；`GetViewToScreenMatrix()`：世界 → 窗口像素
+  （含信箱偏移），DebugDraw.World 与 `FillPolygon` CPU 预变换复用。
+- **矩阵顺序铁律（行向量约定）**：`Vector2.Transform(v, M) == v * M`（行向量，
+  左→右依次作用）。世界→窗口正确链 = `viewMatrix * Scale * Translation`
+  （先视图 → 再缩放 → 最后平移）。反序会画出对角斜线不贴实体。
+
+## Sprite / Text
+
+- `Sprite.CreateSolid/CreateCircle/FromTexture`；`SpriteSizeMode`（Absolute 等）、
+  `PivotPreset`、`SourceRectangle`、`SpriteEffects`；`Anchor` 锚定。
+- `Text`：`FontLoader.LoadBuiltinFont(px)`（内置思源黑体 16px，FontResolutionFactor=2）、
+  `TextHorizontal/VerAlignment`、`TextEffects`（描边/阴影/发光/渐变）。TextEffects 是
+  class 非 enum。
+
+## 2D 灯光与阴影
+
+- `LightRegistry` / `ShadowCasterRegistry`：注册光源与阴影投射者。
+- 灯光类型：`PointLight`（点光，半径衰减）、`SpotLight`（聚光）、`DirectionalLight`、
+  `TextureLight`（贴图光）；`LightAttenuationType`、`ShadowQuality`、
+  `OccluderShadowMode`、`AmbientOcclusionSettings`（环境光遮蔽）。
+- `AmbientVirtualLight`（环境光）不参与存档（派生）。
+- 法线/自发光烘焙：`NormalBakeRegistry` / `EmissiveBakeRegistry`（`INormalBakeable` /
+  `IEmissiveBakeable`）；`Tex2DMaterial` 材质。
+
+## 后处理
+
+- `PostProcessingEffect`（实现 `IPostProcessingEffect`）挂到 `PostProcessingEffectCollection`；
+  `PostProcessingQuality` 品质档。Shader 参数走 `ShaderParameterDefaults`。
+
+## 精灵图集 / 资源
+
+- `Atlas` / `AtlasRegion`：图集与区域；`TextureResolver` 运行时替换纹理
+  （程序化图集演示：Tilemap 压力场景用运行时 PNG 落盘 + resolver 双保险）。
+
+## DebugDraw（替换手写 Begin/End 样板）
+
+```csharp
+using var g = DebugDraw.World(sb, camera);   // 自动 sb.Begin(transformMatrix: 世界→屏幕)
+g.DrawLine(posA, posB, Color.Yellow, 1.5f);  // 坐标即世界空间
+// 或 DebugDraw.Screen(sb) 做屏幕空间准星/角落文本
+```
+
+- 支持线/折线/矩形/圆/弧/椭圆/多边形/曲线与文本（`DrawString(IFont,...)`）。
+- `World` 必须用 `GetViewToScreenMatrix()`（见上文"坐标对齐"），`FillPolygon` 内部
+  CPU 预变换顶点（上游 BasicEffect 三角形路径不读批级矩阵）。
+
+## 帧调试
+
+- `FrustumCulling2D` + `FrustumCullingOptions/Stats`：2D 视锥剔除。
+- HUD 常见：`Sprite.CreateSolid` + `Text` 挂 `RenderLayer.UI` + `Order 900+`。
+
+参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/` 下
+`PostProcessingDemoScene`（后处理链）、`ShadowDemoScene`（灯光阴影）、
+`TileMapDemoScene`（相机/图集）、`2DSideScrollingDemoScene`（相机跟随）。
+## 叠放次序（节点树顺序 = 渲染 / 拾取的次序，★ 2026-10-11）
+
+**问题**：`RenderableComponent<T>.Order` 默认全是 0，渲染排序在 (Layer.Order, Order, 渲染器类型) 全相等时
+用**对象引用哈希**兜底（`RuntimeHelpers.GetHashCode`）——排序确实确定了，但"谁盖谁"对人毫无意义，
+编辑器里也无法用层级面板调整。
+
+**现在**：
+- **数值越大越靠前**（覆盖在上面），与 `RenderableComponent<T>.Order` 同向；
+- 引擎收集可渲染对象时按**节点树前序**遍历：父先于子；同一节点的组件按组件顺序；**兄弟按 (可渲染次序, 原下标) 升序递归**
+  ⇒ 收集序号即叠放次序，排序比较器的第 4 键改用它（不再是对象哈希）。
+  于是"同层同类型 Order 相等"的常见情形，谁盖谁完全由**节点树顺序**决定，可复现、可预期；
+- **子树待在父节点的槽位内**：靠后的兄弟（及其整棵子树）画在前面，子节点不会盖过父节点更靠前的兄弟
+  （编辑器拾取用逐级字典序 `<c>NodeOrdering.ComparePaths</c>` 实现同一语义）；
+- 编辑器：**新节点自动拿"同级最大 + 1"**（越晚添加越靠前）；层级面板右键可「前移/后移/置于最前/置于最后」，
+  移动后同层「排序」规整成 `0..n-1`（列表越靠下越靠前，面板顺序就是次序值的唯一事实来源）。

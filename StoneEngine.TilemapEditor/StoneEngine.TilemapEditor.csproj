@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>StoneEngine.TilemapEditor</RootNamespace>
+    <AssemblyName>StoneEngine.TilemapEditor</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Description>StoneEngine 瓦片地图编辑器：编辑 .xml 源文件并导出 .setmx 运行时格式。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 引擎瓦片地图模块：复用 XmlMapLoader（XML→TileMapData）+ SetmxWriter（.setmx 导出） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内置瓦片纹理：复制到输出目录的 textures/ 文件夹 -->
+    <None Include="textures\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

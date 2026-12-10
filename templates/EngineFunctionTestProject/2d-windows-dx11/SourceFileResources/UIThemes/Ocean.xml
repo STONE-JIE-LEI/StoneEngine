@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  最小化自定义主题示例：只覆盖想改的颜色，其余自动回退默认值（Dark 基底）。
+  本例在 Dark 底色上换成青绿强调色（Ocean 风格），仅 7 行颜色定义即可完成定制。
+-->
+<UITheme name="Ocean" description="自定义示例：Dark 底 + 青绿强调（最小化覆盖演示）">
+  <BorderFocused r="45" g="212" b="191" a="255" />
+  <Accent r="45" g="212" b="191" a="255" />
+  <AccentHover r="94" g="234" b="212" a="255" />
+  <AccentSubtle r="36" g="62" b="58" a="255" />
+  <Danger r="244" g="108" b="128" a="255" />
+  <ScrollThumbDrag r="45" g="212" b="191" a="255" />
+</UITheme>

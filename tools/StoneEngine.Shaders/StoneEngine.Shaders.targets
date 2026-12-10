@@ -1,0 +1,129 @@
+<Project>
+  <!--
+    StoneEngine.Shaders = 共享 shader (.fx) 自动编译 targets（唯一入口）
+    PrepareMgfxcRunkit：拼装可独立运行的 mgfxc 目录（mgfxc.dll + 依赖 + runtimeconfig.json）。
+    CompileEngineBuiltinShaders：引擎内置 shaders_sources/*.fx 编译为同目录 .mgfxo
+      （产物与 StoneEngine.Rendering.csproj 的 EmbeddedResource 路径一致，嵌入前已生成）。
+    CompileGameShaders：游戏工程 Content/Shaders/**/*.fx 编译为 $(OutDir)Content/Shaders/ 同名 .mgfxo。
+    Debug 与 Release 一视同仁：编译 Target 均不依赖 Configuration。
+    mgfxc 命令行：dotnet &lt;mgfxc.dll&gt; &lt;input.fx&gt; &lt;output.mgfxo&gt; /Profile:DirectX_11
+  -->
+
+  <!-- ===================== 1. 拼装 mgfxc 可运行包 ===================== -->
+  <!-- mgfxc 运行时依赖的程序集文件名（从引用解析结果过滤拷贝；WindowsDX + SharpDX） -->
+  <PropertyGroup>
+    <_MgfxcRuntimeFileNames>MonoGame.Framework.dll;SharpDX.dll;SharpDX.D3DCompiler.dll;SharpDX.DXGI.dll;SharpDX.Direct3D11.dll;SharpDX.Mathematics.dll</_MgfxcRuntimeFileNames>
+  </PropertyGroup>
+
+  <Target Name="PrepareMgfxcRunkit"
+          AfterTargets="ResolveAssemblyReferences"
+          Condition="'$(_MgfxcDll)' != ''">
+    <PropertyGroup>
+      <!-- IntermediateOutputPath / OutDir 此时已定值；runkit 居中目录（供构建期 Exec + FileWrites） -->
+      <_MgfxcRunDir>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)StoneEngineBuildTools\mgfxc\</_MgfxcRunDir>
+    </PropertyGroup>
+    <PropertyGroup>
+      <!-- 运行时程序集：从引用解析结果按文件名白名单过滤（mgfxc 运行时反射需要与自身兼容的那份） -->
+      <_MgfxcHaveRuntimeCheck>true</_MgfxcHaveRuntimeCheck>
+    </PropertyGroup>
+    <ItemGroup>
+      <_MgfxcRuntimeFiles Include="@(ReferencePath)"
+                          Condition="'%(Filename)' == 'MonoGame.Framework'
+                                     or '%(Filename)' == 'SharpDX'
+                                     or '%(Filename)' == 'SharpDX.D3DCompiler'
+                                     or '%(Filename)' == 'SharpDX.DXGI'
+                                     or '%(Filename)' == 'SharpDX.Direct3D11'
+                                     or '%(Filename)' == 'SharpDX.Mathematics'" />
+    </ItemGroup>
+    <MakeDir Directories="$(_MgfxcRunDir)" />
+    <Error Condition="!Exists('$(_MgfxcDll)')"
+           Text="[StoneEngine.Shaders] 找不到 mgfxc.dll：$(_MgfxcDll)。请确认已还原 MonoGame.Framework.Content.Pipeline 包（NuGet restore 后存在 $(PkgMonoGame_Framework_Content_Pipeline)）。" />
+
+    <!-- 包内自带文件 -->
+    <Copy SourceFiles="$(_MgfxcDll);$(_MgfxcContentPipelineDll);$(_MgfxcCppNetDll)"
+          DestinationFolder="$(_MgfxcRunDir)" />
+    <ItemGroup>
+      <_MgfxcMojoshaderFiles Include="$(_MgfxcMojoshaderDir)\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_MgfxcMojoshaderFiles)"
+          DestinationFolder="$(_MgfxcRunDir)" />
+    <!-- 运行时程序集（MonoGame.Framework/SharpDX，来自引用解析） -->
+    <Copy SourceFiles="@(_MgfxcRuntimeFiles)"
+          DestinationFolder="$(_MgfxcRunDir)" />
+
+    <!-- mgfxc.dll 是 .NET 应用，需 runtimeconfig.json 才能被 dotnet 启动 -->
+    <WriteLinesToFile File="$(_MgfxcRunDir)mgfxc.runtimeconfig.json"
+                      Overwrite="true"
+                      Lines='{"runtimeOptions":{"tfm":"net8.0","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}' />
+
+    <!-- 防止 IncrementalClean 清理中间产物 -->
+    <ItemGroup>
+      <FileWrites Include="$(_MgfxcRunDir)**\*" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    游戏工程（Game 模式）Debug 下把 runkit 放出到输出目录，供运行时兜底编译使用。
+    Release 默认不放（玩家包零编译器）；独立运行宿主通过 StoneEngineIncludeShaderCompiler=true
+    在 Release 也投放，供编辑器 F5 构建期编译工程 .fx。
+  -->
+  <Target Name="CopyMgfxcRunkitToOutput"
+          DependsOnTargets="PrepareMgfxcRunkit"
+          Condition="'$(StoneEngineShaderMode)' == 'Game' and ('$(Configuration)' == 'Debug' or '$(StoneEngineIncludeShaderCompiler)' == 'true')">
+    <PropertyGroup>
+      <!-- OutDir 执行阶段已定值；Debug 下随游戏包提供给运行时兜底编译 -->
+      <_MgfxcOutDir>$(MSBuildProjectDirectory)\$(OutDir)StoneEngineBuildTools\mgfxc\</_MgfxcOutDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_MgfxcOutFiles Include="$(_MgfxcRunDir)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_MgfxcOutFiles)"
+          DestinationFiles="@(_MgfxcOutFiles->'$(_MgfxcOutDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ItemGroup>
+      <FileWrites Include="$(_MgfxcOutDir)**\*" />
+    </ItemGroup>
+  </Target>
+
+  <!-- ===================== 2. 引擎内置 shader（EngineBuiltin 模式） ===================== -->
+  <Target Name="CompileEngineBuiltinShaders"
+          DependsOnTargets="PrepareMgfxcRunkit;CopyMgfxcRunkitToOutput"
+          Condition="'$(StoneEngineShaderMode)' == 'EngineBuiltin'"
+          BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_EngineShaderFx Include="shaders_sources\*.fx" />
+    </ItemGroup>
+    <!-- 增量门控：任一 .fx 新于同名 .mgfxo（或 .mgfxo 缺失）时重编译。
+         ContinueOnError = !StoneEngineShaderCompileFatal：非致命模式下编译失败仅警告继续 -->
+    <Exec Condition="@(_EngineShaderFx) != ''"
+          WorkingDirectory="$(MSBuildProjectDirectory)\shaders_sources"
+          Command="dotnet &quot;$(_MgfxcRunDir)mgfxc.dll&quot; &quot;%(_EngineShaderFx.Filename).fx&quot; &quot;%(_EngineShaderFx.Filename).mgfxo&quot; &quot;/Profile:$(StoneEngineShaderProfile)&quot;"
+          ContinueOnError="$(StoneEngineShadersWarnOnly)" />
+    <OnError ExecuteTargets="StoneEngineShadersWarn" />
+  </Target>
+
+  <!-- ===================== 3. 游戏工程内容 shader（Game 模式） ===================== -->
+  <Target Name="CompileGameShaders"
+          DependsOnTargets="PrepareMgfxcRunkit;CopyMgfxcRunkitToOutput"
+          Condition="'$(StoneEngineShaderMode)' == 'Game'"
+          BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <!-- 自定义 item 类型：不受模板 <None Remove="Content\**" /> 影响 -->
+      <_ShaderFx Include="Content\Shaders\**\*.fx" />
+    </ItemGroup>
+
+    <!-- 确保输出子目录存在（%(_ShaderFx.RecursiveDir) = Content\Shaders\ 起的相对子路径） -->
+    <MakeDir Directories="$(OutDir)Content\Shaders\%(_ShaderFx.RecursiveDir)" />
+
+    <!-- 编译到 $(OutDir)Content\Shaders\... 同名 .mgfxo（与运行时 RunningDirectory/Content/Shaders 对齐） -->
+    <Exec Condition="@(_ShaderFx) != ''"
+          Command="dotnet &quot;$(_MgfxcRunDir)mgfxc.dll&quot; &quot;$(MSBuildProjectDirectory)\Content\Shaders\%(_ShaderFx.RecursiveDir)%(_ShaderFx.Filename).fx&quot; &quot;$(MSBuildProjectDirectory)\$(OutDir)Content\Shaders\%(_ShaderFx.RecursiveDir)%(_ShaderFx.Filename).mgfxo&quot; &quot;/Profile:$(StoneEngineShaderProfile)&quot;"
+          ContinueOnError="$(StoneEngineShadersWarnOnly)" />
+    <OnError ExecuteTargets="StoneEngineShadersWarn" />
+  </Target>
+
+  <!-- 编译失败提示（StoneEngineShaderCompileFatal=false 时构建继续） -->
+  <Target Name="StoneEngineShadersWarn">
+    <Message Importance="High"
+             Text="[StoneEngine.Shaders] .fx 编译失败（已跳过；运行时将按“资源异常”警告并安全回退）。排查：dotnet &quot;$(_MgfxcRunDir)mgfxc.dll&quot; &lt;fx&gt; &lt;mgfxo&gt; /Profile:$(StoneEngineShaderProfile)" />
+  </Target>
+</Project>

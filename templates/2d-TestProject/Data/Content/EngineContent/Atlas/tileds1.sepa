@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "texture": "Assets/tileds/tileds1",
+  "regions": [
+    { "name": "region_0", "rect": [977, 697, 108, 121] }
+  ]
+}

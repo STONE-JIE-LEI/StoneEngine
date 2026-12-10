@@ -1,0 +1,103 @@
+using StoneEngine.Animation;
+
+namespace StoneEngine.Script.API
+{
+    /// <summary>
+    /// <b>动画状态机脚本门面</b>：脚本通过它驱动态机参数与状态。
+    /// <para>
+    /// 用法（脚本内）：
+    /// <code>
+    /// public sealed class Player : ScriptBehaviour
+    /// {
+    ///     public override void OnUpdate(float dt)
+    ///     {
+    ///         Animator?.SetFloat("speed", 3.2f);
+    ///         if (SE.Input.Pressed(Key.Space)) Animator?.SetTrigger("jump");
+    ///     }
+    /// }
+    /// </code>
+    /// </para>
+    /// <para>
+    /// <b>约束（务必遵守）</b>：本类的<b>公共签名只使用基元类型与 string</b>。
+    /// 脚本编译期只白名单了 <c>StoneEngine.Script</c> / <c>StoneEngine.Core</c> 等程序集，
+    /// 若签名里出现 <c>StoneEngine.Animation.*</c> 类型，脚本会因程序集不在引用白名单而报 CS0012。
+    /// 内部持有的状态机组件是 <c>private</c> 字段，不暴露给脚本。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="ScriptTransform"/> 同款：节点级包装门面（<c>sealed</c> + <c>internal</c> 构造，
+    /// 由 <see cref="ScriptBehaviour.Animator"/> 按需创建）。
+    /// </para>
+    /// </summary>
+    public sealed class ScriptAnimator
+    {
+        private readonly AnimationStateMachineComponent? _machine;
+
+        /// <summary>包装本节点的状态机组件（由门面侧创建；组件为空表示该节点没有状态机）。</summary>
+        internal ScriptAnimator(AnimationStateMachineComponent? machine)
+        {
+            _machine = machine;
+        }
+
+        /// <summary>该节点是否挂了状态机组件（且已装载资产）。</summary>
+        public bool IsValid => _machine?.Machine != null;
+
+        /// <summary>当前状态名；未启动时为 null。</summary>
+        public string? CurrentState => _machine?.CurrentStateName;
+
+        /// <summary>是否处于过渡中（交叉淡化进行中）。</summary>
+        public bool IsTransitioning => _machine?.IsTransitioning ?? false;
+
+        /// <summary>当前过渡权重（0 = 源状态，1 = 目标状态）。</summary>
+        public float TransitionWeight => _machine?.TransitionWeight ?? 0f;
+
+        /// <summary>设置 Float 参数（不存在同名参数时无效果，不报错）。</summary>
+        public void SetFloat(string name, float value) => _machine?.SetFloat(name, value);
+
+        /// <summary>设置 Int 参数。</summary>
+        public void SetInt(string name, int value) => _machine?.SetInt(name, value);
+
+        /// <summary>设置 Bool 参数。</summary>
+        public void SetBool(string name, bool value) => _machine?.SetBool(name, value);
+
+        /// <summary>置位触发器（一次性参数：被过渡条件命中后自动清除）。</summary>
+        public void SetTrigger(string name) => _machine?.SetTrigger(name);
+
+        /// <summary>设置 String 参数（供 String 类型的过渡条件比较）。</summary>
+        public void SetString(string name, string value) => _machine?.SetString(name, value);
+
+        /// <summary>设置 Vector2 参数（供 Vector2 类型的过渡条件比较，如方向、输入轴）。</summary>
+        public void SetVector2(string name, float x, float y) => _machine?.SetVector2(name, x, y);
+
+        /// <summary>设置 Vector3 参数。</summary>
+        public void SetVector3(string name, float x, float y, float z) => _machine?.SetVector3(name, x, y, z);
+
+        /// <summary>设置 Vector4 参数。</summary>
+        public void SetVector4(string name, float x, float y, float z, float w)
+            => _machine?.SetVector4(name, x, y, z, w);
+
+        /// <summary>读取 Float 参数当前值（参数不存在返回 0）。</summary>
+        public float GetFloat(string name) => _machine?.Blackboard?.GetFloat(name) ?? 0f;
+
+        /// <summary>读取 Int 参数当前值（参数不存在返回 0）。</summary>
+        public int GetInt(string name) => _machine?.Blackboard?.GetInt(name) ?? 0;
+
+        /// <summary>读取 Bool 参数当前值（参数不存在返回 false）。</summary>
+        public bool GetBool(string name) => _machine?.Blackboard?.GetBool(name) ?? false;
+
+        /// <summary>
+        /// 立即切换到指定状态（<paramref name="fadeDuration"/> &gt; 0 时用交叉淡化过渡；
+        /// 状态不存在时无效果）。与"由条件触发的过渡"并行可用，适合脚本强控的播片/受击类切换。
+        /// </summary>
+        public void SetState(string stateName, float fadeDuration = 0f)
+            => _machine?.SetState(stateName, fadeDuration);
+
+        /// <summary>开始驱动状态机（进入初始状态并播放其剪辑）。</summary>
+        public void Play() => _machine?.Play();
+
+        /// <summary>停止驱动（保留当前状态与参数值）。</summary>
+        public void Stop() => _machine?.Stop();
+
+        /// <summary>重置到初始状态并清空参数黑板（重新写入参数默认值）。</summary>
+        public void ResetState() => _machine?.ResetState();
+    }
+}

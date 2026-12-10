@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>StoneEngine.ScriptApiDocGen</RootNamespace>
+    <AssemblyName>ScriptApiDocGen</AssemblyName>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      反射脚本模块公共 API：
+      ① ProjectReference 使 Script（及传递依赖 MonoGame/Roslyn/Core/StoneEngine/Audio）
+         自动构建并复制到生成器输出目录，进程内 typeof().Assembly 反射即可解析依赖；
+      ② StoneEngine.Script.xml / StoneEngine.Core.xml（GenerateDocumentationFile 产物）
+         随 ProjectReference 复制到输出目录，生成器按 member name 查中文说明。
+    -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+  </ItemGroup>
+
+</Project>

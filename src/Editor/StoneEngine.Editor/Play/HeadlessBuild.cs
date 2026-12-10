@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using StoneEngine.Animation;
+using StoneEngine.Audio;
+using StoneEngine.Components;
+using StoneEngine.Core;
+using StoneEngine.Editor.Data;
+using StoneEngine.Nodes;
+using StoneEngine.Particles;
+using StoneEngine.Physics;
+using StoneEngine.Rendering;
+using StoneEngine.Rendering.Sprites;
+using StoneEngine.Runtime;
+using StoneEngine.Script.API;
+using StoneEngine.SceneAssets;
+using StoneEngine.Tilemap.Functional;
+using StoneEngine.Triggers;
+
+namespace StoneEngine.Editor.Play
+{
+    /// <summary>
+    /// 无头构建入口：<c>StoneEngine.Editor.exe --build &lt;工程&gt; [--config Debug|Release] [--profile 名称]</c>。
+    /// <para>
+    /// 与 F5 共用 <see cref="PlayBuildService"/>，但不启动编辑器窗口/游戏循环：适合 CI、命令行复验、
+    /// 以及“构建成功后再用 Player --validate/--smoke”这种外部脚本。
+    /// </para>
+    /// <para>输出约定：逐行 <c>[构建] …</c>；最后一行 <c>HEADLESS_BUILD_PASS</c> 或 <c>HEADLESS_BUILD_FAIL</c>；
+    /// 退出码 0 = 成功、1 = 构建失败、2 = 参数/异常。</para>
+    /// </summary>
+    public static class HeadlessBuild
+    {
+        /// <summary>解析参数并执行构建，返回进程退出码。</summary>
+        /// <param name="target">工程目录或 <c>.smgproj</c> 路径。</param>
+        /// <param name="configuration">Debug / Release（空 = 编辑器构建配置）。</param>
+        /// <param name="profileName">构建配置名（空 = 工程当前激活配置）。</param>
+        public static int Run(string? target, string? configuration = null, string? profileName = null)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(target))
+                {
+                    Console.Error.WriteLine("[构建] 缺少工程路径。用法：--build <工程目录或 .smgproj> [--config Debug|Release] [--profile 名称]");
+                    Console.WriteLine("HEADLESS_BUILD_FAIL");
+                    return 2;
+                }
+
+                string projectFile = ResolveProjectFile(target!);
+                EditorProject project;
+                try
+                {
+                    project = EditorProject.Load(projectFile);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[构建] 工程读取失败：{ex.GetType().Name}: {ex.Message}");
+                    Console.WriteLine("HEADLESS_BUILD_FAIL");
+                    return 2;
+                }
+
+                string entryRelative = PlayBuildPlanner.ResolveEntrySceneRelative(project, out string entryError);
+                if (!string.IsNullOrEmpty(entryError))
+                {
+                    Console.Error.WriteLine("[构建] 入口场景解析失败：" + entryError);
+                    Console.WriteLine("HEADLESS_BUILD_FAIL");
+                    return 1;
+                }
+                if (string.IsNullOrWhiteSpace(project.EntryScene)) project.EntryScene = entryRelative;
+
+                string config = string.IsNullOrWhiteSpace(configuration)
+                    ? PlayBuildPaths.ConfigurationName
+                    : string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase) ? "Release" : "Debug";
+
+                BuildProfile profile = ResolveProfile(project, profileName);
+                GameProjectManifest manifest = PlayBuildPlanner.CreateManifest(project, entryRelative);
+
+                var request = new PlayBuildRequest
+                {
+                    ProjectName = project.Name,
+                    SourceProjectPath = projectFile,
+                    ContentDirectory = project.ContentDir,
+                    ScenesDirectory = project.ScenesDir,
+                    ScriptsDirectory = project.ScriptsDir,
+                    Manifest = manifest,
+                    PlayRoot = PlayBuildPaths.ResolvePlayRoot(project.RootPath, config),
+                    PlayerHostDirectory = PlayBuildPaths.PlayerHostDirectory,
+                    ConfigurationName = config,
+                    Profile = profile.Clone(),
+                    Registry = CreateRegistry(),
+                    PlayerProjectPath = PlayBuildPaths.ResolvePlayerProjectPath(),
+                    LauncherHostDirectory = Path.Combine(PlayBuildPaths.EditorBaseDirectory, "LauncherHost"),
+                };
+
+                Console.WriteLine($"[构建] 工程：{project.Name}（{project.RootPath}）");
+                Console.WriteLine($"[构建] 入口场景：{entryRelative} · 配置：{config} · 构建配置：{profile.Name}");
+                Console.WriteLine($"[构建] 输出目录：{PlayBuildPaths.ResolveOutputDirectory(project.RootPath, project.Name, config)}");
+
+                PlayBuildResult result = PlayBuildService.Build(request);
+                foreach (string line in result.Log) Console.WriteLine("[构建] " + line);
+                foreach (string warning in result.Warnings) Console.WriteLine("[构建][警告] " + warning);
+                if (!result.Success)
+                {
+                    foreach (string error in result.Errors) Console.Error.WriteLine("[构建][错误] " + error);
+                    Console.WriteLine("HEADLESS_BUILD_FAIL");
+                    return 1;
+                }
+                Console.WriteLine($"[构建] 完成：{result.OutputDirectory}");
+                if (!string.IsNullOrEmpty(result.ExecutablePath))
+                    Console.WriteLine($"[构建] 可执行：{result.ExecutablePath}");
+                Console.WriteLine("HEADLESS_BUILD_PASS");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[构建] 未处理异常：{ex.GetType().Name}: {ex.Message}");
+                Console.Error.WriteLine(ex.StackTrace);
+                Console.WriteLine("HEADLESS_BUILD_FAIL");
+                return 2;
+            }
+        }
+
+        /// <summary>目标可以是 .smgproj 文件，也可以是含唯一 .smgproj 的工程目录。</summary>
+        public static string ResolveProjectFile(string target)
+        {
+            string full = Path.GetFullPath(target);
+            if (File.Exists(full))
+            {
+                if (!full.EndsWith(EditorProject.FileExtension, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("工程文件必须以 .smgproj 结尾：" + full);
+                return full;
+            }
+            if (!Directory.Exists(full))
+                throw new FileNotFoundException("找不到工程文件或目录：" + full);
+            string[] candidates = Directory.GetFiles(full, "*" + EditorProject.FileExtension,
+                SearchOption.TopDirectoryOnly);
+            if (candidates.Length == 0)
+                throw new FileNotFoundException("目录里没有 .smgproj：" + full);
+            if (candidates.Length > 1)
+                throw new InvalidOperationException(
+                    "目录里有多个 .smgproj，请显式指定：" + string.Join("；", candidates.Select(Path.GetFileName)));
+            return candidates[0];
+        }
+
+        /// <summary>按名称取构建配置；名称空 = 工程当前激活配置。</summary>
+        public static BuildProfile ResolveProfile(EditorProject project, string? profileName)
+        {
+            project.BuildProfiles ??= new List<BuildProfile>();
+            if (string.IsNullOrWhiteSpace(profileName)) return project.GetActiveBuildProfile().Clone();
+
+            BuildProfile? matched = project.BuildProfiles.FirstOrDefault(p =>
+                string.Equals(p.Name, profileName, StringComparison.OrdinalIgnoreCase));
+            if (matched == null)
+            {
+                throw new InvalidOperationException(
+                    $"工程里没有构建配置「{profileName}」（可用：{string.Join("、", project.BuildProfiles.Select(p => p.Name))}）");
+            }
+            matched.Normalize();
+            return matched.Clone();
+        }
+
+        /// <summary>扫描与编辑器相同的程序集，供预检识别组件资产引用（否则裁剪可能误删资产）。</summary>
+        public static SceneComponentRegistry CreateRegistry()
+        {
+            var registry = new SceneComponentRegistry();
+            foreach (Assembly assembly in new[]
+                     {
+                         typeof(EngineGame).Assembly,
+                         typeof(Camera2D).Assembly,
+                         typeof(AudioSource).Assembly,
+                         typeof(RigidBody2D).Assembly,
+                         typeof(ScriptComponent).Assembly,
+                         typeof(Animator).Assembly,
+                         typeof(ParticleSystem).Assembly,
+                         typeof(TileMapCollision2D).Assembly,
+                         typeof(Trigger).Assembly,
+                         typeof(StoneEngine.GUI.UIDesktop).Assembly,
+                     }.Distinct())
+            {
+                registry.ScanAssembly(assembly, out _);
+            }
+            return registry;
+        }
+    }
+}

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 共享 shader 自动编译：EngineBuiltin = 构建时自动编译 shaders_sources/*.fx → .mgfxo（嵌入用） -->
+  <Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+	  <GenerateDependencyFile>false</GenerateDependencyFile>
+    <StoneEngineShaderMode>EngineBuiltin</StoneEngineShaderMode>
+  </PropertyGroup>
+	<ItemGroup>
+		<EmbeddedResource Include="shaders_sources\light.mgfxo"></EmbeddedResource>
+		<!-- 后处理着色器（Bloom / Color Grading） -->
+		<EmbeddedResource Include="shaders_sources\colorgrade.mgfxo"></EmbeddedResource>
+		<EmbeddedResource Include="shaders_sources\bloom.mgfxo"></EmbeddedResource>
+		<!-- 内置文本基础着色器（描边/阴影/发光，TextRenderer 默认叠加，不可移除） -->
+		<EmbeddedResource Include="shaders_sources\text.mgfxo"></EmbeddedResource>
+		<!-- 输出变换着色器（HDR → tonemap → sRGB 编码；仅线性工作流使用） -->
+		<EmbeddedResource Include="shaders_sources\tonemap.mgfxo"></EmbeddedResource>
+		<EmbeddedResource Include= "font_sources\source_han_sans_16px_regular.spritefont"></EmbeddedResource>
+		<!-- 内置思源黑体 .otf 字体文件（FontStashSharp 运行时加载） -->
+		<EmbeddedResource Include="font_sources\SourceHanSansSC-Regular-2.otf"></EmbeddedResource>
+	</ItemGroup>
+	<ItemGroup>
+	  <PackageReference Include="FontStashSharp.MonoGame" Version="1.5.6" />
+	</ItemGroup>
+	<ItemGroup>
+	  <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+	  <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+	</ItemGroup>
+
+  <Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.targets" />
+</Project>

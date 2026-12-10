@@ -1,0 +1,46 @@
+# ======================================================================
+# StoneEngine .gitignore
+# 原则：只上传关键项目文件（源码/工程/资产/设计文档），排除调试产物与构建产物。
+# ======================================================================
+
+# ---- 调试日志与临时文本（根目录 310 个 .log + 若干 err_*.txt）----
+*.log
+err_*.txt
+build_log.txt
+gui_build.txt
+
+# ---- 调试截图（根目录 33 个临时 png；资产目录下的 png 保留）----
+/*.png
+
+# ---- 构建产物 ----
+**/bin/
+**/obj/
+**/Builds/
+**/verify-out/
+**/verifyout/
+**/publish/
+*.user
+*.suo
+*.cache
+*.pdb
+*.exe
+
+# ---- 编辑器/IDE 本地状态 ----
+.vs/
+.vscode/
+.idea/
+*.userprefs
+*.DotSettings.user
+imgui.ini
+
+# ---- AI 工具项目数据（记忆/计划/临时脚本，非源码）----
+.workbuddy/
+.trae/
+
+# ---- 一次性工具脚本（保留 tools/ 下的正式构建脚本）----
+/extract_shader.ps1
+
+# ---- 系统文件 ----
+Thumbs.db
+desktop.ini
+.DS_Store
