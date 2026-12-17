@@ -45,6 +45,9 @@
 
 - 移除 `TextSupersample` 热路径里的无条件 `Console.WriteLine`：`[TSS] scale=... alpha=...` 诊断日志
   之前每帧多次刷控制台，现仅在 `STONE_TSS_TRACE=1` 时输出；文本超采样本身不变。
+- 修复相机取景框重叠：不再在“仅选中相机节点”时绘制一套额外的 `DrawCameraFrustumOverlay`；
+  现在以选中 `Camera2D` 组件时 `CameraGizmo` 的带四角手柄取景框为唯一最终样式。
+  “所有相机视锥”调试开关仍保留，并跳过由 CameraGizmo 绘制的那台，避免再次叠框。
 
 ### 变更
 

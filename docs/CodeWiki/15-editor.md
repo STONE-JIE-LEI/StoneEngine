@@ -54,7 +54,11 @@ src/Editor/StoneEngine.Editor/
   形状参数是 Body 局部像素，**不乘节点 Transform.Scale**（物理不应用节点缩放）；
   拖动节点时轮廓即时跟随，不依赖物理 Step。选中节点橙色、其余青色。
 - 光照叠加画点光圆/聚光锥（内/外角），粒子叠加画发射形状（Rect/Ellipse/Ring/Cone），
-  相机叠加画其他 Camera2D 的视口四边形，监听器画位置与 Forward 箭头。
+  监听器画位置与 Forward 箭头。
+- **相机取景框只有一套**：仅当选中节点的 `Camera2D` 组件时，由 `CameraGizmo` 绘制
+  视口四边形 + 四角手柄 + 中心点 + 构图中线（最终样式）；只选中相机节点时不再额外叠加
+  另一套 `DrawCameraFrustumOverlay`，否则两者会重叠。菜单「所有相机视锥」调试开关仍可强制
+  显示其它相机的视锥，并跳过当前 CameraGizmo 正在绘制的那台。
 - `Canvas` **不再是组件**：它由 `CanvasNode` 在构造期创建并绑定（`node.Canvas`），不进组件注册表、
   不出现在「添加组件」列表、不写进场景文档的组件表。画布配置是 `CanvasNode` 的 `[SceneProperty]`
   （画布空间 / 烘焙宽度 / 烘焙高度 / 图层 / 排序 / 深度 / 可见），在检查器「节点属性」区编辑，
