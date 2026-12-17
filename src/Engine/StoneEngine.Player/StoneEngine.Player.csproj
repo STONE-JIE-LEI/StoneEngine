@@ -8,6 +8,7 @@
     <RootNamespace>StoneEngine.Player</RootNamespace>
     <AssemblyName>StoneEngine.Player</AssemblyName>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>$(STONE_ENGINE_ROOT)\src\Editor\Resources\stone_engine_logo_icon.ico</ApplicationIcon>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- Play 构建期需要 mgfxc 把工程 .fx 编译成 .mgfxo；Debug/Release 的 PlayerHost 都随包投放。 -->

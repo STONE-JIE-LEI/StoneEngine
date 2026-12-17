@@ -1309,3 +1309,46 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 
 > `tools/StoneEngine.Scaffold` **不在** `src/Engine/StoneEngine.sln` 内（有独立 `.slnx`），
 > 同理 `StoneEngine.Editor` / `StoneEngine.TilemapEditor` —— 主解决方案 0 错误**不代表**它们能编译。
+
+## 文件/内容资源管理器与图标（2026-12-17）
+
+「内容」与「项目文件」两个面板现在都是真正的资源管理器式 **树状层级**：
+
+- 共用 `UI/FileTreeView.cs`：懒加载目录（不递归全工程）、文件夹展开/折叠、图标 + 名称、整行选择高亮、
+  双击文件夹切换展开、双击文件打开（场景→场景标签页；Content 资产→对应编辑器；其它→系统默认程序）、
+  右键菜单、纹理/模板/场景拖拽源、悬停完整路径/类型提示、目录不存在或枚举失败的安全降级。
+- `ContentPanel`：树根为工程 `Content/`；显示全部实际文件（不只资源清单里的资产），
+  右侧详情显示图标、类型、大小、路径、资源键；纹理保留大图预览并可拖到视口创建 Sprite。
+  工具栏：导入资源 / 刷新 / 在资源管理器中打开 / 删除选中（仅文件）/ 折叠全部。
+- `ProjectExplorerPanel`：树根为工程根目录；默认隐藏 `.git`/`.vs` 等隐藏项与 `bin`/`obj`/`Builds` 等生成目录，
+  工具栏「显示隐藏/生成目录」可切换；右侧详情显示路径、类型、大小、修改时间；场景可双击/右键在标签页打开。
+- 默认布局下「内容」「项目文件」首次显示会自动并入底部 tabs；默认底部高度从 24% 调为 **34%**，
+  给树视图/详情足够空间（已有 `imgui.ini` 的用户布局不受影响）。
+
+### 图标映射（`Data/EditorFileIconCatalog.cs`）
+
+| 类别 | 资源文件 | 规则 |
+|---|---|---|
+| 文件夹 | `folder_icon.png` | 任意目录 |
+| 文本 | `text_file_icon.png` | `.txt/.text/.md/.markdown/.log/.ini/.cfg/.conf/.csv/.tsv/.yaml/.yml/.toml/.nfo/.properties/.env` |
+| C# 脚本 | `csharp_script_file_icon.png` | `.cs` |
+| JSON | `json_file_icon.png` | 通用 `.json`（如 `assets.json`、`data.json`） |
+| XML | `xml_file_icon.png` | 通用 `.xml` |
+| FX 着色器 | `fx_file_icon.png` | `.fx`（MonoGame 可解析的 `.fx` 源文件） |
+| 回退 | `stone_engine_logo.png` | 其余未知格式 + 全部引擎特殊格式 |
+
+**匹配顺序**：引擎特殊格式先于通用扩展名。`Main.scene.json`、`X.gui.json`、`.uith`（主题 XML）、
+`.smgproj`、`.csproj/.sln/.slnx/.props/.targets`、`.anim/.asm/.aifsm/.ainav/.sepa/.setmx/.uith/.comc/.cvsh/
+.ppef/.sntpl/.lvlset/.gui`、`.mgfxo/.fxb`、`.spak/.gpkg/.sepkg/.segpkg`、常见纹理/字体/音频/二进制格式
+等一律返回**引擎 Logo**，不会误用 JSON/XML/FX 专属图标。
+
+### 应用/窗口图标
+
+- `src/Editor/Resources/stone_engine_logo_icon.ico` 通过 `ApplicationIcon` 嵌入 **Editor、Editor SelfCheck、
+  Launcher（及自解压游戏 exe）、Player** 的 exe → 资源管理器、桌面/任务栏快捷方式、Alt+Tab 默认继承该图标。
+- 编辑器启动时 `EditorWindowIcon.Apply(Window.Handle)` 用 Win32 `LoadImage`（32/16）+ `WM_SETICON`
+  给运行中的窗口设置同一 Logo 图标（优先输出 `Resources/stone_engine_logo_icon.ico`，缺失回退 exe 内嵌图标）。
+- `src/Editor/Resources/*.png` 与 `.ico` 由 Editor/SelfCheck csproj 复制到输出 `Resources/`；
+  `EditorIconRegistry` 懒加载 7 类 PNG 并注册到 ImGui，纹理随 `EditorApp.Dispose` 释放。
+- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI10 覆盖映射/优先级/文件名/路径）；
+  实际窗口截帧已验证树展开、选中、详情与 `hero.png` 预览；真实启动输出 `[图标] 已应用编辑器窗口图标`。

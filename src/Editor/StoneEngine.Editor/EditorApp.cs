@@ -799,6 +799,8 @@ public sealed partial class EditorApp : EngineGame
 	protected internal override void OnInitialize()
 	{
 		base.OnInitialize();
+		// 编辑器窗口标题栏/任务栏图标：StoneEngine Logo（exe 图标由 csproj ApplicationIcon 嵌入）。
+		StoneEngine.Editor.UI.EditorWindowIcon.Apply(Window.Handle);
 		// 启动入口主页：无 --project 时先停在主页，选择/新建工程后再进入常规编辑器。
 		InitializeHomePage();
 		// 外部文件拖放（资源管理器 → 视口）：与 IME 共用窗口子类截获 WM_DROPFILES。

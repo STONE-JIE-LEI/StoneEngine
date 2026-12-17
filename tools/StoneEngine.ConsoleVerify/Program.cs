@@ -18,6 +18,8 @@ using XnaKeys = Microsoft.Xna.Framework.Input.Keys;
 using AssetEditorRegistry = StoneEngine.Editor.Data.AssetEditorRegistry;
 using AssetKind = StoneEngine.Editor.Data.AssetCatalog.AssetKind;
 using EditorProject = StoneEngine.Editor.Data.EditorProject;
+using EditorFileIconCatalog = StoneEngine.Editor.Data.EditorFileIconCatalog;
+using EditorFileIconKind = StoneEngine.Editor.Data.EditorFileIconKind;
 using ScenePropertyAssetType = StoneEngine.Core.ScenePropertyAssetType;
 // ★ M1 碰撞体生成器验证用别名：显式钉到 MonoGame 类型，避免与 System.Drawing 同名类型歧义
 using XnaVector2 = Microsoft.Xna.Framework.Vector2;
@@ -16687,6 +16689,77 @@ catch (Exception ex)
     Check(false, "RR 渲染分辨率测试块异常", ex.ToString());
 }
 Console.WriteLine(fail == renderResBase ? "RENDERRES_ALL_PASS" : $"RENDERRES_FAILED={fail - renderResBase}");
+
+// ===== 编辑器文件树图标映射（FILEICONS；纯规则）=====
+int fileIconBase = fail;
+Console.WriteLine("--- editor file icons ---");
+try
+{
+    Check(EditorFileIconCatalog.Resolve(null, isDirectory: true) == EditorFileIconKind.Folder
+          && EditorFileIconCatalog.Resolve("任意目录", isDirectory: true) == EditorFileIconKind.Folder,
+        "FI01 文件夹 → Folder", EditorFileIconCatalog.Resolve(null, true).ToString());
+    Check(EditorFileIconCatalog.ResolveFileName("readme.txt", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("README.MD", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("build.log", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("settings.ini", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("notes.md", false) == EditorFileIconKind.Text,
+        "FI02 文本文件（txt/md/log/ini）→ Text", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("PlayerController.cs", false) == EditorFileIconKind.CSharp
+          && EditorFileIconCatalog.ResolveFileName("PLAYER.CS", false) == EditorFileIconKind.CSharp,
+        "FI03 .cs（大小写不敏感）→ CSharp", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("assets.json", false) == EditorFileIconKind.Json
+          && EditorFileIconCatalog.ResolveFileName("level-data.JSON", false) == EditorFileIconKind.Json,
+        "FI04 通用 .json → Json", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("theme.xml", false) == EditorFileIconKind.Xml
+          && EditorFileIconCatalog.ResolveFileName("layout.XML", false) == EditorFileIconKind.Xml,
+        "FI05 通用 .xml → Xml", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("grayscale.fx", false) == EditorFileIconKind.Fx
+          && EditorFileIconCatalog.ResolveFileName("SHADOW.FX", false) == EditorFileIconKind.Fx,
+        "FI06 MonoGame .fx → Fx", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("Main.scene.json", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("Main.gui.json", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("theme.uith", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("Game.smgproj", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("grayscale.mgfxo", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("scripts.spak", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("Game.csproj", false) == EditorFileIconKind.EngineLogo,
+        "FI07 引擎特殊格式优先回退 Logo（.scene.json/.gui.json/.uith/.smgproj/.mgfxo/.spak/.csproj）", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("hero.png", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("font.ttf", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("sound.wav", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("unknown.xyz", false) == EditorFileIconKind.EngineLogo
+          && EditorFileIconCatalog.ResolveFileName("noextension", false) == EditorFileIconKind.EngineLogo,
+        "FI08 未知格式 + 纹理/字体/音频等非专属格式 → 默认引擎 Logo", "-");
+    Check(EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Folder) == "folder_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Text) == "text_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.CSharp) == "csharp_script_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Json) == "json_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Xml) == "xml_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Fx) == "fx_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.EngineLogo) == "stone_engine_logo.png"
+          && EditorFileIconCatalog.AppIconFile == "stone_engine_logo_icon.ico",
+        "FI09 各类别文件名映射与资源图标命名一致", "-");
+    Check(!string.IsNullOrEmpty(EditorFileIconCatalog.AppIconPath)
+          && EditorFileIconCatalog.AppIconPath.Replace('\\', '/').EndsWith("/Resources/stone_engine_logo_icon.ico", StringComparison.OrdinalIgnoreCase)
+          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Folder).Replace('\\', '/').EndsWith("/Resources/folder_icon.png", StringComparison.OrdinalIgnoreCase),
+        "FI10 图标路径统一指向输出目录 Resources/", EditorFileIconCatalog.AppIconPath);
+    string iconDir = Path.Combine(repoRoot, "src", "Editor", "Resources");
+    string[] expectedIcons =
+    {
+        "folder_icon.png", "text_file_icon.png", "csharp_script_file_icon.png", "json_file_icon.png",
+        "xml_file_icon.png", "fx_file_icon.png", "stone_engine_logo.png", "stone_engine_logo_icon.ico",
+    };
+    string[] missingIcons = expectedIcons
+        .Where(name => !File.Exists(Path.Combine(iconDir, name)) || new FileInfo(Path.Combine(iconDir, name)).Length < 1000)
+        .ToArray();
+    Check(missingIcons.Length == 0, "FI11 编辑器 Resources 图标文件齐全（含 .ico 与默认 Logo）",
+        missingIcons.Length == 0 ? iconDir : "缺: " + string.Join(",", missingIcons));
+}
+catch (Exception ex)
+{
+    Check(false, "FILEICONS 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == fileIconBase ? "FILEICONS_ALL_PASS" : $"FILEICONS_FAILED={fail - fileIconBase}");
 
 internal sealed class GuiEventProbeDispatcher : StoneEngine.GUI.IGuiEventDispatcher
 {

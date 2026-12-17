@@ -1,31 +1,29 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using ImGuiNET;
 using StoneEngine.Core;
+using StoneEngine.Editor.Data;
 
 namespace StoneEngine.Editor.UI
 {
     /// <summary>
-    /// 项目文件面板：浏览工程根目录下的全部文件夹与文件（与「内容」面板只管 Content 资产互补）。
-    /// 三栏：目录树 | 文件列表 | 基本信息；右键任意文件/文件夹弹出「在文件资源管理器中打开」。
-    /// 所有条目用 PushID(完整路径) 保证稳定 ID，避免同名项冲突。
+    /// 项目文件面板：真正的资源管理器式单树视图，浏览工程根目录下的全部文件夹与文件。
+    /// 树中每个条目显示“展开三角 + 图标 + 名称”；懒加载目录、可折叠、右键菜单、拖拽场景/纹理、详情窗格。
+    /// 与「内容」面板（Content 专用资源管理器）互补；两者共享 <see cref="FileTreeView"/> 与图标系统。
     /// </summary>
     public sealed class ProjectExplorerPanel
     {
         private readonly EditorApp _app;
+        private readonly EditorIconRegistry? _icons;
+        private FileTreeView? _tree;
+        private string _treeRoot = string.Empty;
+        private string? _selected;      // 选中项完整路径（文件或文件夹）
+        private bool _showHidden;
 
-        private string? _selected;    // 选中项完整路径（文件或文件夹）
-        private string _currentDir = "";
-        private string _treeRoot = "";
-        private bool _treeDirty = true;
-        private readonly List<string> _folderPaths = new(); // 工程根下全部目录（相对路径；""=工程根）
-        private float _treeRatio = 0.24f;  // 目录树占比
-        private float _listRatio = 0.55f;  // 文件列表 | 详情
-
-        public ProjectExplorerPanel(EditorApp app)
+        public ProjectExplorerPanel(EditorApp app, EditorIconRegistry? icons = null)
         {
             _app = app;
+            _icons = icons;
         }
 
         public void Draw()
@@ -51,32 +49,27 @@ namespace StoneEngine.Editor.UI
             try
             {
                 EnsureTree();
+                DrawToolbar();
+                ImGuiNET.ImGui.Separator();
+
                 float availX = MathF.Max(0f, ImGuiNET.ImGui.GetContentRegionAvail().X);
                 float availH = MathF.Max(0f, ImGuiNET.ImGui.GetContentRegionAvail().Y);
 
-                float minTree = MathF.Min(130f, availX);
-                float treeW = MathF.Max(1f, Math.Clamp(availX * _treeRatio, minTree, MathF.Max(minTree, availX * 0.5f)));
-                BeginChildPane("##proj_tree", new System.Numerics.Vector2(treeW, -1), DrawFolderTree);
+                float treeRatio = 0.58f;
+                float minTree = MathF.Min(180f, availX);
+                float minDetail = MathF.Min(180f, availX);
+                float treeW = MathF.Max(1f, Math.Clamp(availX * treeRatio, minTree, MathF.Max(minTree, availX - minDetail)));
+                if (availX < 360f) treeW = availX * 0.5f;
+                treeW = MathF.Max(1f, treeW);
+                BeginChildPane("##proj_tree", new System.Numerics.Vector2(treeW, -1), DrawTreePane);
 
-                DrawSplitter(ref _treeRatio, availX, availH);
-                ImGuiNET.ImGui.SameLine();
-
-                float restX = MathF.Max(0f, availX - treeW);
-                float minList = MathF.Min(110f, restX);
-                float minDetail = MathF.Min(150f, restX);
-                float listW = MathF.Max(1f, Math.Clamp(restX * _listRatio, minList, MathF.Max(minList, restX - minDetail)));
-                if (restX < 260f) listW = restX * 0.5f;
-                listW = MathF.Max(1f, listW); // BeginChild 尺寸必须非零
-                BeginChildPane("##proj_files", new System.Numerics.Vector2(listW, -1), DrawFileList);
-
-                DrawSplitter(ref _listRatio, restX, availH);
+                DrawSplitter(ref treeRatio, availX, availH);
                 ImGuiNET.ImGui.SameLine();
 
                 BeginChildPane("##proj_detail", System.Numerics.Vector2.Zero, DrawDetail);
             }
             finally
             {
-                // 异常安全：无论正文是否抛异常都配对 End（防止 cimgui "Missing End()" 断言崩溃）
                 ImGuiNET.ImGui.End();
                 if (!open) _app.Flags.ShowProjectBrowser = false;
             }
@@ -89,119 +82,171 @@ namespace StoneEngine.Editor.UI
             finally { ImGuiNET.ImGui.EndChild(); }
         }
 
-        // ==================== 目录树 / 文件列表 ====================
-
         private void EnsureTree()
         {
             var project = _app.Project;
             if (project == null) return;
             string root = project.RootPath;
-            if (root != _treeRoot)
+            if (_tree == null || !string.Equals(_treeRoot, root, StringComparison.OrdinalIgnoreCase))
             {
                 _treeRoot = root;
-                _treeDirty = true;
-                _currentDir = root;
                 _selected = null;
+                _tree = new FileTreeView(_icons)
+                {
+                    AutoExpandDepth = 0,
+                    OnSelected = e => _selected = e.FullPath,
+                    OnActivated = OnTreeActivated,
+                    ContextMenuContent = OnTreeContextMenu,
+                    DragSource = OnTreeDragSource,
+                    Tooltip = TreeTooltip,
+                };
+                _tree.Configure(root, project.Name, 0);
             }
-            if (!_treeDirty) return;
-            _treeDirty = false;
-
-            _folderPaths.Clear();
-            _folderPaths.Add("");
-            if (Directory.Exists(root))
-            {
-                foreach (var d in Directory.GetDirectories(root, "*", SearchOption.AllDirectories))
-                    _folderPaths.Add(Path.GetRelativePath(root, d).Replace('\\', '/'));
-            }
-            _folderPaths.Sort(StringComparer.Ordinal);
+            _tree.Filter = IsVisible;
         }
 
-        private void DrawFolderTree()
+        private bool IsVisible(FileTreeEntry entry)
         {
-            string root = _app.Project!.RootPath;
-            foreach (var rel in _folderPaths)
-            {
-                int depth = rel.Length == 0 ? 0 : rel.Split('/').Length;
-                string full = rel.Length == 0 ? root : Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
-                bool cur = string.Equals(_currentDir, full, StringComparison.OrdinalIgnoreCase);
-
-                ImGuiNET.ImGui.PushID("T" + rel);
-                string label = (depth == 0 ? "[工程根]" : Path.GetFileName(rel)) + (cur ? "（当前）" : "");
-                if (ImGuiNET.ImGui.Selectable(new string(' ', depth * 2) + label, cur))
-                    _currentDir = Directory.Exists(full) ? full : root;
-                if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                    _ctxPath = full;
-                EntryContextMenu(full);
-                ImGuiNET.ImGui.PopID();
-            }
+            if (_showHidden) return true;
+            if (entry.Name.StartsWith(".", StringComparison.Ordinal)) return false;
+            if (entry.IsDirectory
+                && (entry.Name.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                    || entry.Name.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                    || entry.Name.Equals("Builds", StringComparison.OrdinalIgnoreCase)
+                    || entry.Name.Equals("node_modules", StringComparison.OrdinalIgnoreCase)))
+                return false;
+            return true;
         }
 
-        private void DrawFileList()
+        private void DrawToolbar()
         {
-            if (string.IsNullOrEmpty(_currentDir) || !Directory.Exists(_currentDir))
+            if (ImGuiNET.ImGui.Button("刷新"))
+                _tree?.Refresh();
+            ImGuiNET.ImGui.SameLine();
+            bool hasSelection = _selected != null && (Directory.Exists(_selected) || File.Exists(_selected));
+            if (!hasSelection) ImGuiNET.ImGui.BeginDisabled();
+            if (ImGuiNET.ImGui.Button("在资源管理器中打开") && hasSelection)
             {
-                ImGuiNET.ImGui.TextDisabled("（目录不存在）");
+                if (Directory.Exists(_selected!)) OpenFolder(_selected!);
+                else RevealInExplorer(_selected!);
+            }
+            if (!hasSelection) ImGuiNET.ImGui.EndDisabled();
+            ImGuiNET.ImGui.SameLine();
+            bool showHidden = _showHidden;
+            if (ImGuiNET.ImGui.Checkbox("显示隐藏/生成目录", ref showHidden))
+            {
+                _showHidden = showHidden;
+                _tree?.Refresh();   // 过滤条件变化：清缓存，保留已有展开状态
+            }
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("折叠全部"))
+                _tree?.CollapseAll();
+
+            ImGuiNET.ImGui.SameLine();
+            ImGuiNET.ImGui.TextDisabled(_app.Project!.RootPath);
+        }
+
+        private void DrawTreePane()
+        {
+            if (_app.Project == null) return;
+            if (!Directory.Exists(_app.Project.RootPath))
+            {
+                ImGuiNET.ImGui.TextDisabled("（工程目录不存在）");
+                return;
+            }
+            _tree?.Draw();
+        }
+
+        // ==================== 树事件 ====================
+
+        private void OnTreeActivated(FileTreeEntry entry)
+        {
+            if (entry.IsDirectory) return;
+            if (entry.Name.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase))
+            {
+                _app.OpenSceneTab(entry.FullPath, focus: true);
+                return;
+            }
+            OpenWithDefaultApplication(entry.FullPath);
+        }
+
+        private void OnTreeDragSource(FileTreeEntry entry)
+        {
+            if (entry.IsDirectory || !File.Exists(entry.FullPath)) return;
+
+            // 场景文件 → 场景标签栏（Reload 只在标签栏松手时发生）。
+            if (entry.Name.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ImGuiNET.ImGui.BeginDragDropSource())
+                {
+                    StoneEngine.Editor.Scenes.SceneTabDragDrop.SetSource(entry.FullPath);
+                    ImGuiNET.ImGui.EndDragDropSource();
+                }
                 return;
             }
 
-            ImGuiNET.ImGui.TextDisabled(Path.GetRelativePath(_app.Project!.RootPath, _currentDir).Replace('\\', '/'));
-            ImGuiNET.ImGui.Separator();
-
-            foreach (var dir in new DirectoryInfo(_currentDir).GetDirectories())
+            // 纹理文件 → 视口创建 Sprite 节点（与「内容」面板同一条资产拖拽通道）。
+            string? textureAssetName = TryTextureAssetName(entry.FullPath);
+            if (textureAssetName != null && ImGuiNET.ImGui.BeginDragDropSource())
             {
-                ImGuiNET.ImGui.PushID("D" + dir.FullName);
-                bool selected = string.Equals(_selected, dir.FullName, StringComparison.OrdinalIgnoreCase);
-                ImGuiNET.ImGui.Selectable(dir.Name + "/", selected);
-                if (ImGuiNET.ImGui.IsItemClicked())
-                {
-                    _selected = dir.FullName;
-                    _currentDir = dir.FullName;
-                }
-                if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                    _ctxPath = dir.FullName;
-                EntryContextMenu(dir.FullName);
-                ImGuiNET.ImGui.PopID();
-            }
-
-            foreach (var file in new DirectoryInfo(_currentDir).GetFiles())
-            {
-                ImGuiNET.ImGui.PushID("F" + file.FullName);
-                bool selected = string.Equals(_selected, file.FullName, StringComparison.OrdinalIgnoreCase);
-                ImGuiNET.ImGui.Selectable("  " + file.Name, selected);
-                bool isSceneFile = file.Name.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase);
-                if (ImGuiNET.ImGui.IsItemClicked())
-                    _selected = file.FullName;
-                // 双击场景文件 = 在标签页打开（P0 新增入口；拖拽是另一条路）
-                if (isSceneFile && ImGuiNET.ImGui.IsItemHovered()
-                    && ImGuiNET.ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
-                {
-                    _app.OpenSceneTab(file.FullName, focus: true);
-                }
-                // 拖拽场景文件 → 场景标签栏（Reload 只在标签栏松手时发生）
-                if (isSceneFile && ImGuiNET.ImGui.BeginDragDropSource())
-                {
-                    StoneEngine.Editor.Scenes.SceneTabDragDrop.SetSource(file.FullName);
-                    ImGuiNET.ImGui.EndDragDropSource();
-                }
-                // 纹理文件 → 视口创建 Sprite 节点（与「内容」面板同一条资产拖拽通道）。
-                string? textureAssetName = TryTextureAssetName(file.FullName);
-                if (textureAssetName != null && ImGuiNET.ImGui.BeginDragDropSource())
-                {
-                    StoneEngine.Editor.Scenes.AssetDragDrop.SetSource(textureAssetName);
-                    ImGuiNET.ImGui.EndDragDropSource();
-                }
-                if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                    _ctxPath = file.FullName;
-                if (ImGuiNET.ImGui.IsItemHovered())
-                    ImGuiNET.ImGui.SetTooltip($"{file.FullName} · {SizeLabel(file.FullName)}"
-                        + (isSceneFile ? "\n双击 = 在标签页打开 · 可拖到视口标签栏"
-                           : textureAssetName != null ? "\n可拖到视口创建 Sprite 节点" : ""));
-                EntryContextMenu(file.FullName);
-                ImGuiNET.ImGui.PopID();
+                StoneEngine.Editor.Scenes.AssetDragDrop.SetSource(textureAssetName);
+                ImGuiNET.ImGui.EndDragDropSource();
             }
         }
 
-        private string _ctxPath = "";
+        private string? TreeTooltip(FileTreeEntry entry)
+        {
+            if (entry.IsDirectory)
+            {
+                return entry.RelativePath.Length == 0
+                    ? $"工程根目录\n{entry.FullPath}"
+                    : $"文件夹 · 双击展开/折叠\n{entry.FullPath}";
+            }
+
+            string hint = string.Empty;
+            if (entry.Name.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase))
+                hint = "\n双击 = 在标签页打开 · 可拖到场景标签栏";
+            else if (TryTextureAssetName(entry.FullPath) != null)
+                hint = "\n可拖到视口创建 Sprite 节点";
+
+            string size = string.Empty;
+            try { size = $" · {SizeLabel(entry.FullPath)}"; } catch { }
+            return $"{entry.FullPath}{size}" + hint;
+        }
+
+        private void OnTreeContextMenu(FileTreeEntry entry)
+        {
+            string target = entry.FullPath;
+            bool isDir = entry.IsDirectory;
+
+            if (!isDir && target.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase)
+                && ImGuiNET.ImGui.MenuItem("在标签页打开"))
+            {
+                _app.OpenSceneTab(target, focus: true);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            if (!isDir && ImGuiNET.ImGui.MenuItem("用默认应用打开"))
+            {
+                OpenWithDefaultApplication(target);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            if (ImGuiNET.ImGui.MenuItem(isDir ? "打开文件夹" : "打开所在文件夹"))
+            {
+                string folder = isDir ? target : Path.GetDirectoryName(target) ?? target;
+                OpenFolder(folder);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            if (ImGuiNET.ImGui.MenuItem("在文件资源管理器中打开"))
+            {
+                RevealInExplorer(target);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            if (ImGuiNET.ImGui.MenuItem("复制路径"))
+            {
+                ImGuiNET.ImGui.SetClipboardText(target);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+        }
 
         /// <summary>
         /// 把 Content 目录内的纹理文件换算成资源管理器键名（相对 Content 去扩展名，'/' 分隔）。
@@ -221,32 +266,6 @@ namespace StoneEngine.Editor.UI
             return rel[..^ext.Length];
         }
 
-        /// <summary>条目右键菜单（BeginPopupContextItem：跟随上一可见条目，右键即弹出）。</summary>
-        private void EntryContextMenu(string path)
-        {
-            if (!ImGuiNET.ImGui.BeginPopupContextItem("proj_item_ctx")) return;
-            string target = string.IsNullOrEmpty(_ctxPath) ? path : _ctxPath;
-            // 场景文件：标签页打开（与双击/拖拽同一 API）
-            if (target.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase)
-                && ImGuiNET.ImGui.MenuItem("在标签页打开"))
-            {
-                _app.OpenSceneTab(target, focus: true);
-                ImGuiNET.ImGui.CloseCurrentPopup();
-            }
-            if (ImGuiNET.ImGui.MenuItem("在文件资源管理器中打开"))
-            {
-                RevealInExplorer(target);
-                ImGuiNET.ImGui.CloseCurrentPopup();
-            }
-            if (ImGuiNET.ImGui.MenuItem("打开文件夹"))
-            {
-                string folder = Directory.Exists(target) ? target : Path.GetDirectoryName(target) ?? target;
-                OpenFolder(folder);
-                ImGuiNET.ImGui.CloseCurrentPopup();
-            }
-            ImGuiNET.ImGui.EndPopup();
-        }
-
         // ==================== 详情 ====================
 
         private void DrawDetail()
@@ -258,8 +277,17 @@ namespace StoneEngine.Editor.UI
             }
             if (Directory.Exists(_selected))
             {
+                DrawDetailIcon(_selected, true);
                 ImGuiNET.ImGui.Text(Path.GetFileName(_selected));
-                ImGuiNET.ImGui.TextDisabled($"目录：{_selected}");
+                ImGuiNET.ImGui.TextDisabled("文件夹");
+                ImGuiNET.ImGui.TextDisabled($"路径：{_selected}");
+                try
+                {
+                    int dirs = Directory.GetDirectories(_selected).Length;
+                    int files = Directory.GetFiles(_selected).Length;
+                    ImGuiNET.ImGui.TextDisabled($"包含：{dirs} 个子目录 · {files} 个文件");
+                }
+                catch { }
                 ImGuiNET.ImGui.TextDisabled($"修改：{Directory.GetLastWriteTime(_selected):yyyy-MM-dd HH:mm}");
                 return;
             }
@@ -269,10 +297,24 @@ namespace StoneEngine.Editor.UI
                 return;
             }
 
+            DrawDetailIcon(_selected, false);
             ImGuiNET.ImGui.Text(Path.GetFileName(_selected));
+            ImGuiNET.ImGui.TextDisabled($"类型：{AssetKind(Path.GetFileName(_selected))} · {SizeLabel(_selected)}");
             ImGuiNET.ImGui.TextDisabled($"路径：{_selected}");
-            ImGuiNET.ImGui.TextDisabled($"类型：{AssetKind(Path.GetExtension(_selected))} · {SizeLabel(_selected)}");
             ImGuiNET.ImGui.TextDisabled($"修改：{File.GetLastWriteTime(_selected):yyyy-MM-dd HH:mm}");
+            if (Path.GetFileName(_selected).EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase)
+                && ImGuiNET.ImGui.Button("在标签页打开"))
+            {
+                _app.OpenSceneTab(_selected, focus: true);
+            }
+        }
+
+        private void DrawDetailIcon(string path, bool isDir)
+        {
+            nint icon = _icons?.Get(EditorFileIconCatalog.Resolve(path, isDir)) ?? 0;
+            if (icon == 0) return;
+            ImGuiNET.ImGui.Image(icon, new System.Numerics.Vector2(32f, 32f));
+            ImGuiNET.ImGui.SameLine();
         }
 
         // ==================== 工具 ====================
@@ -306,8 +348,8 @@ namespace StoneEngine.Editor.UI
             if (active)
             {
                 var io = ImGuiNET.ImGui.GetIO();
-                float minRatio = MathF.Min(110f, safeX) / safeX;
-                float maxRatio = MathF.Max(minRatio, (safeX - MathF.Min(120f, safeX)) / safeX);
+                float minRatio = MathF.Min(140f, safeX) / safeX;
+                float maxRatio = MathF.Max(minRatio, (safeX - MathF.Min(160f, safeX)) / safeX);
                 ratio = Math.Clamp(ratio + io.MouseDelta.X / safeX, minRatio, maxRatio);
             }
         }
@@ -342,17 +384,46 @@ namespace StoneEngine.Editor.UI
             }
         }
 
-        private static string AssetKind(string ext) => ext switch
+        private static void OpenWithDefaultApplication(string path)
         {
-            ".png" or ".jpg" or ".jpeg" => "纹理",
-            ".json" => "JSON",
-            ".wav" => "音频",
-            ".ttf" or ".otf" => "字体",
-            ".cs" => "C# 脚本",
-            ".scene" => "场景",
-            ".smgproj" => "工程文件",
-            _ => "文件",
-        };
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Warn($"[项目文件] 用默认程序打开失败：{path}（{ex.GetType().Name}: {ex.Message}）");
+            }
+        }
+
+        private static string AssetKind(string fileName)
+        {
+            string lower = (fileName ?? string.Empty).ToLowerInvariant();
+            if (lower.EndsWith(".scene.json", StringComparison.Ordinal)) return "场景";
+            if (lower.EndsWith(".gui.json", StringComparison.Ordinal)) return "GUI 控件树";
+            return Path.GetExtension(lower) switch
+            {
+                ".png" or ".jpg" or ".jpeg" => "纹理",
+                ".json" => "JSON",
+                ".xml" => "XML",
+                ".uith" => "主题 XML",
+                ".wav" or ".ogg" or ".mp3" or ".flac" => "音频",
+                ".ttf" or ".otf" => "字体",
+                ".cs" => "C# 脚本",
+                ".fx" => "MonoGame 着色器",
+                ".smgproj" => "工程文件",
+                ".asm" or ".aifsm" => "状态机",
+                ".anim" => "动画剪辑",
+                ".sepa" => "图集分割",
+                ".setmx" => "瓦片地图",
+                ".comc" => "组合控件",
+                ".ainav" => "AI 导航网格",
+                ".cvsh" => "矢量画布",
+                ".txt" or ".md" or ".log" => "文本",
+                _ => "文件",
+            };
+        }
 
         private static string SizeLabel(string path)
         {

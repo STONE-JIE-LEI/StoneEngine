@@ -18,6 +18,7 @@
     <RootNamespace>StoneEngine.Editor</RootNamespace>
     <AssemblyName>StoneEngine.Editor</AssemblyName>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>$(STONE_ENGINE_ROOT)\src\Editor\Resources\stone_engine_logo_icon.ico</ApplicationIcon>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DefineConstants>$(DefineConstants);STONE_EDITOR_SELFCHECK</DefineConstants>
     <Description>StoneEngine 编辑器自检专用构建（整套编辑器源码 + *SelfCheck.cs；产品 Editor 不含自检代码）。</Description>
@@ -26,6 +27,16 @@
   <ItemGroup>
     <Compile Include="..\StoneEngine.Editor\**\*.cs"
              Exclude="..\StoneEngine.Editor\bin\**;..\StoneEngine.Editor\obj\**;..\StoneEngine.Editor\EditorApp.SelfCheckStubs.cs" />
+  </ItemGroup>
+
+  <!-- 自检编辑器与产品编辑器共用文件树图标/窗口 .ico（自检截图/真实帧也会加载图标）。 -->
+  <ItemGroup>
+    <Content Include="$(STONE_ENGINE_ROOT)\src\Editor\Resources\*.png"
+             Link="Resources\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(STONE_ENGINE_ROOT)\src\Editor\Resources\stone_engine_logo_icon.ico"
+             Link="Resources\stone_engine_logo_icon.ico"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

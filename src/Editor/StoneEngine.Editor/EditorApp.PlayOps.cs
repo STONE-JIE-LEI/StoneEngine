@@ -1065,6 +1065,8 @@ public sealed partial class EditorApp : EngineGame
 				// 缩略图是 GPU 资源（RT + ImGui 纹理注册），必须先于设备释放。
 				_compositeThumbnails?.Dispose();
 				_compositeThumbnails = null;
+				// 文件树/图标纹理同样必须在 ImGui/设备释放前注销并释放。
+				_ui?.DisposeFileIcons();
 				foreach (nint handle in _textureHandles.Values) ImGui?.UnregisterTexture(handle);
 				_textureHandles.Clear();
 			}

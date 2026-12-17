@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <RootNamespace>StoneEngine.Launcher</RootNamespace>
     <AssemblyName>StoneEngine.Launcher</AssemblyName>
+    <!-- 自解压引擎包 exe 的默认图标：StoneEngine Logo（工程自定义图标仍由 game.ico 在运行期设置窗口图标）。 -->
+    <ApplicationIcon>$(STONE_ENGINE_ROOT)\src\Editor\Resources\stone_engine_logo_icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Packaging\StoneEngine.Packaging.csproj" />

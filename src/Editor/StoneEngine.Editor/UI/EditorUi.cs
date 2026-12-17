@@ -145,6 +145,7 @@ namespace StoneEngine.Editor.UI
         private readonly InspectorPanel _inspector;
         private readonly PostProcessingPanel _postProcessingPanel;
         private readonly ContentPanel _content;
+        private EditorIconRegistry? _fileIcons;
         /// <summary>纹理大图查看器实例集（每文件一个，可同时打开多个；关闭即从列表移除）。</summary>
         private readonly List<TextureViewerPanel> _texViewers = new();
 
@@ -188,6 +189,7 @@ namespace StoneEngine.Editor.UI
         private uint _defaultDockBottomNodeId;
         private bool _defaultDockContentDockRequested;
         private bool _defaultDockWelcomeDockRequested;
+        private bool _defaultDockProjectDockRequested;
         private string _defaultDockLayoutSummary = "";
         private int _dockDebugDrawCount;
         /// <summary>自检冒烟：待打开的动画编辑面板 uri（在真实帧内打开并绘制若干帧后自动关闭）。</summary>
@@ -1147,8 +1149,10 @@ namespace StoneEngine.Editor.UI
             _home = new HomePanel(app);
             _hierarchy = new HierarchyPanel(app);            _inspector = new InspectorPanel(app);
             _postProcessingPanel = new PostProcessingPanel(app);
+            _fileIcons = new EditorIconRegistry(app);
             _content = new ContentPanel(app, OpenTextureViewer, OpenAtlasSplitter, OpenAnimEditor, OpenNewAnimFromSepa,
-                OpenStateMachineEditor, OpenGuiEditor, OpenCompositeControlEditorFromUri, OpenThemeEditorFromUri);
+                OpenStateMachineEditor, OpenGuiEditor, OpenCompositeControlEditorFromUri, OpenThemeEditorFromUri,
+                _fileIcons);
 
             // ★ 资源下拉「编辑」按钮的路由注册（能力表见 AssetEditorRegistry）：
             //   只有"编辑器内可打开且能保存"的资源种类才注册 ⇒ 检查器/节点图按同一判据决定是否显示按钮。
@@ -1189,7 +1193,7 @@ namespace StoneEngine.Editor.UI
         NodeInspectorSections.Register(new CanvasEdit.CanvasNodeInspectorSection());
 
             // 注：TileMap 的「瓦片编辑模式」不再注册成 [SceneAction]（地图数据旁边已有「编辑」按钮 ⇒ 重复入口）。
-            _projectFiles = new ProjectExplorerPanel(app);
+            _projectFiles = new ProjectExplorerPanel(app, _fileIcons);
             _console = new ConsolePanel(app);
             _layerManager = new LayerManagerPanel(app);
             _enumOptions = new EnumOptionsPanel(app);
@@ -1431,6 +1435,13 @@ namespace StoneEngine.Editor.UI
                 StoneEngine.Core.DebugLog.Warn($"[瓦片地图] 进入编辑模式失败：{why}");
         }
 
+        /// <summary>释放文件树/图标纹理（由 EditorApp.Dispose 在设备释放前调用）。</summary>
+        public void DisposeFileIcons()
+        {
+            _fileIcons?.Dispose();
+            _fileIcons = null;
+        }
+
         /// <summary>每帧在 ImGui 帧内调用（IImGuiSystem.OnFrame）。</summary>
         public void Draw()
         {
@@ -1544,7 +1555,16 @@ namespace StoneEngine.Editor.UI
                 }
                 _content.Draw();
             }
-            if (_flags.ShowProjectBrowser) _projectFiles.Draw();
+            if (_flags.ShowProjectBrowser)
+            {
+                // 默认布局下，项目文件首次显示时也并入底部 tabs（与内容/控制台同组），避免浮窗盖住视口。
+                if (!_defaultDockProjectDockRequested)
+                {
+                    _defaultDockProjectDockRequested = true;
+                    TryDockIntoDefaultBottom();
+                }
+                _projectFiles.Draw();
+            }
             if (_flags.ShowConsole) _console.Draw();
             if (_flags.ShowLayerManager) _layerManager.Draw();
             if (_flags.ShowEnumOptions) _enumOptions.Draw();
@@ -1900,6 +1920,7 @@ namespace StoneEngine.Editor.UI
             _defaultDockBottomNodeId = 0;
             _defaultDockContentDockRequested = false;
             _defaultDockWelcomeDockRequested = false;
+            _defaultDockProjectDockRequested = false;
             _defaultDockLayoutSummary = string.Empty;
             StoneEngine.Core.DebugLog.Info(
                 $"[停靠] 布局加载 serial={imgui.LayoutLoadSerial} fileExisted={imgui.LastIniFileExisted} " +
@@ -1908,7 +1929,7 @@ namespace StoneEngine.Editor.UI
 
         /// <summary>
         /// 用真实 cimgui DockBuilder 重建默认布局（仅一次）。
-        /// 比例参照既有手工布局：左 18%（层级全高）、右 26%（检查器全高）、中上视口、中下 24% 为 tabs。
+        /// 比例参照既有手工布局：左 18%（层级全高）、右 26%（检查器全高）、中上视口、中下 34% 为 tabs（内容/项目文件需足够高度）。
         /// 节点 ID 由 DockBuilder 生成，不跨会话硬编码；布局随保存写进工程目录 imgui.ini。
         /// </summary>
         private void ApplyDefaultDockLayout(uint dockspaceId, System.Numerics.Vector2 size)
@@ -1928,7 +1949,7 @@ namespace StoneEngine.Editor.UI
                 StoneEngine.ImGui.ImGuiDockBuilder.SplitNode(main, StoneEngine.ImGui.ImGuiDockBuilder.DockDir.Right,
                     0.26f, out rightId, out main);
                 StoneEngine.ImGui.ImGuiDockBuilder.SplitNode(main, StoneEngine.ImGui.ImGuiDockBuilder.DockDir.Down,
-                    0.24f, out bottomId, out centerId);
+                    0.34f, out bottomId, out centerId);
                 _defaultDockLeftNodeId = leftId;
                 _defaultDockCenterNodeId = centerId;
                 _defaultDockRightNodeId = rightId;

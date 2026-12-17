@@ -10,8 +10,20 @@
     <RootNamespace>StoneEngine.Editor</RootNamespace>
     <AssemblyName>StoneEngine.Editor</AssemblyName>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- 引擎 Logo：exe 图标（资源管理器/快捷方式继承）；窗口图标在启动时用 WM_SETICON 设置。 -->
+    <ApplicationIcon>$(STONE_ENGINE_ROOT)\src\Editor\Resources\stone_engine_logo_icon.ico</ApplicationIcon>
     <Description>StoneEngine 场景编辑器：ImGui 界面 + 场景资产（.scene.json）编辑 + 视口预览。</Description>
   </PropertyGroup>
+
+  <!-- 文件树与内容面板图标 + 窗口 .ico：随 Editor 输出复制到 Resources/。 -->
+  <ItemGroup>
+    <Content Include="$(STONE_ENGINE_ROOT)\src\Editor\Resources\*.png"
+             Link="Resources\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(STONE_ENGINE_ROOT)\src\Editor\Resources\stone_engine_logo_icon.ico"
+             Link="Resources\stone_engine_logo_icon.ico"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <!--
     自检代码已迁至独立工程 StoneEngine.Editor.SelfCheck（2026-12-15，Tier 3 自检外移）：
