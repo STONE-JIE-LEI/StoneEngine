@@ -32,6 +32,11 @@ namespace StoneEngine.Rendering.Text
         private const float MaxRequestSize = 220f;
 
         private const int CacheCapacity = 256;
+        /// <summary>
+        /// 仅在显式诊断时输出 TSS 命中日志（<c>STONE_TSS_TRACE=1</c>）；默认关闭，避免每帧刷控制台。
+        /// </summary>
+        private static readonly bool TraceEnabled =
+            string.Equals(Environment.GetEnvironmentVariable("STONE_TSS_TRACE"), "1", StringComparison.Ordinal);
         private static readonly Dictionary<(IFont Font, int Key), IFont?> Cache = new();
         private static readonly List<(IFont Font, int Key)> Order = new();
 
@@ -64,9 +69,12 @@ namespace StoneEngine.Rendering.Text
             float requestSize = font.FontSize * k;
             if (requestSize <= 0f || requestSize > MaxRequestSize) return null;
 
-            Console.WriteLine("[TSS] scale=" + scale.ToString("0.##") + " alpha=" + alpha.ToString("0.##")
-                + " raster=" + raster.ToString("0.##") + " k=" + k.ToString("0.##")
-                + " req=" + requestSize.ToString("0.#") + " factory=" + (font.FontFactory != null));
+            if (TraceEnabled)
+            {
+                Console.WriteLine("[TSS] scale=" + scale.ToString("0.##") + " alpha=" + alpha.ToString("0.##")
+                    + " raster=" + raster.ToString("0.##") + " k=" + k.ToString("0.##")
+                    + " req=" + requestSize.ToString("0.#") + " factory=" + (font.FontFactory != null));
+            }
 
             int key = (int)MathF.Round(k * 100f);                          // 量化到 0.01，缓存有界
             var cacheKey = (font, key);

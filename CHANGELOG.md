@@ -27,13 +27,18 @@
 - **新建工程默认停靠布局**：无 `imgui.ini` 的工程首次进入编辑器时用原生 DockBuilder 建立
   左「层级」、中「视口」、右「检查器」、底「场景/内容/控制台/欢迎」tabs 的游戏编辑布局；已有 `imgui.ini` 不覆盖。
 - 编辑器创建管线补齐 `Directory.Build.props`；新工程首次打开即有可用的默认布局。
-- **图标化文件/内容资源管理器**：重写「内容」与「项目文件」面板为 Unity 风格三栏（左栏只显示文件夹
-  层级展开/折叠；右栏显示当前文件夹内容的树状层级；最右为详情/纹理预览），支持懒加载、图标+名称、
-  选中、双击打开/展开、右键、拖拽；默认底部 tabs 高度调为 34%。
+- **图标化文件/内容资源管理器**：重写「内容」与「项目文件」面板为 Unity 风格两栏（左栏只显示文件夹
+  层级展开/折叠；右栏只以“大图标 + 图标下方名称”的网格显示当前文件夹下的文件，不显示子文件夹），
+  支持懒加载、选中、双击打开、右键、拖拽；详情/纹理预览栏已删除；默认底部 tabs 高度调为 34%。
 - 编辑器图标系统：`src/Editor/Resources` 的文件夹/文本/C#/JSON/XML/FX 图标映射，未知格式与引擎特殊格式
   回退 `stone_engine_logo.png`；`stone_engine_logo_icon.ico` 嵌入 Editor/SelfCheck/Launcher/Player exe，
   并在编辑器启动时通过 `WM_SETICON` 设置窗口/任务栏图标（快捷方式继承 exe 图标）。
 - 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI10）。
+
+### 修复
+
+- 移除 `TextSupersample` 热路径里的无条件 `Console.WriteLine`：`[TSS] scale=... alpha=...` 诊断日志
+  之前每帧多次刷控制台，现仅在 `STONE_TSS_TRACE=1` 时输出；文本超采样本身不变。
 
 ### 变更
 

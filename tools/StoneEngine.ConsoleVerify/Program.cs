@@ -3760,7 +3760,14 @@ Console.WriteLine(fail == 0 ? "SCRIPTGATE_ALL_PASS" : $"SCRIPTGATE_FAILED={fail}
 
 // ===== 脚本模块架构重构 · 阶段 3 模板与文档（SCRIPTDOC）=====
 Console.WriteLine("--- script template & doc (P3) ---");
-var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+// 从输出目录向上找仓库根：兼容 bin\Debug 与 bin\<自定义输出>\Debug 两种构建布局。
+string repoRoot = AppContext.BaseDirectory;
+while (repoRoot.Length > 0 && !Directory.Exists(Path.Combine(repoRoot, "src", "Editor", "Resources")))
+{
+    string? parent = Path.GetDirectoryName(repoRoot);
+    if (string.IsNullOrEmpty(parent) || string.Equals(parent, repoRoot, StringComparison.OrdinalIgnoreCase)) break;
+    repoRoot = parent;
+}
 
 string ReadTextOr(string rel) { try { return File.ReadAllText(Path.Combine(repoRoot, rel)); } catch { return ""; } }
 
