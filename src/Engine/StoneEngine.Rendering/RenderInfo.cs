@@ -1,10 +1,6 @@
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Core;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace StoneEngine.Rendering
 {
@@ -25,17 +21,42 @@ namespace StoneEngine.Rendering
         /// <summary>当前相机。</summary>
         public ICamera2D Camera { get; }
 
-        /// <summary>构造渲染信息。</summary>
-        /// <param name="graphicsDevice">图形设备。</param>
-        /// <param name="inputTexutre">输入纹理。</param>
-        /// <param name="renderTarget">输出目标。</param>
-        /// <param name="camera">相机（可空）。</param>
-        public RenderInfo(GraphicsDevice graphicsDevice, Texture2D inputTexutre, RenderTarget2D renderTarget, ICamera2D camera = null)
+        /// <inheritdoc/>
+        public Matrix ViewMatrix { get; }
+
+        /// <inheritdoc/>
+        public Matrix ProjectionMatrix { get; }
+
+        /// <inheritdoc/>
+        public int FrameIndex { get; }
+
+        /// <summary>
+        /// 构造渲染信息（兼容重载）：从相机派生矩阵、FrameIndex=0。
+        /// <para>
+        /// ★ 供不感知帧序号的调用点（TextRenderer/GridRenderer/ParticleRenderer 的 3 参构造）使用；
+        /// 主链每相机会走下面的显式重载填入真实矩阵与帧序号。
+        /// </para>
+        /// </summary>
+        public RenderInfo(GraphicsDevice graphicsDevice, Texture2D inputTexture, RenderTarget2D renderTarget, ICamera2D camera = null)
+            : this(graphicsDevice, inputTexture, renderTarget, camera,
+                   camera?.GetViewMatrix() ?? Matrix.Identity,
+                   camera?.GetProjectionMatrix() ?? Matrix.Identity, 0)
+        {
+        }
+
+        /// <summary>
+        /// 构造渲染信息（阶段 3 相机栈）：矩阵与帧序号由渲染主链显式提供。
+        /// </summary>
+        public RenderInfo(GraphicsDevice graphicsDevice, Texture2D inputTexture, RenderTarget2D renderTarget,
+            ICamera2D camera, Matrix viewMatrix, Matrix projectionMatrix, int frameIndex)
         {
             GraphicsDevice = graphicsDevice;
-            InputTexture = inputTexutre;
+            InputTexture = inputTexture;
             OutputTarget = renderTarget;
             Camera = camera;
+            ViewMatrix = viewMatrix;
+            ProjectionMatrix = projectionMatrix;
+            FrameIndex = frameIndex;
         }
     }
 }

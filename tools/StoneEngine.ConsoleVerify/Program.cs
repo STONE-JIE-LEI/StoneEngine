@@ -2263,6 +2263,79 @@ try
     catch (Exception ex) { tmProjErr = ex.GetType().Name + ": " + ex.Message; }
     Check(tmProjErr == null, "TM14 自定义色板随 .smgproj 保存/加载往返", tmProjErr ?? "-");
 
+    // ⑧b .smgproj 格式版本：新文件写当前版本；无版本旧文件按当前版本兼容；未来版本明确拒绝。
+    string fmtRoot = System.IO.Path.Combine(tmVerifyRoot, "proj_format");
+    System.IO.Directory.CreateDirectory(fmtRoot);
+    string fmtPath = System.IO.Path.Combine(fmtRoot, "FormatProbe" + EditorProject.FileExtension);
+    bool fmtWroteVersion = false;
+    bool fmtOldAccepted = false;
+    bool fmtFutureRejected = false;
+    string? fmtErr = null;
+    try
+    {
+        var fmtProj = new EditorProject { Name = "FormatProbe", RootPath = fmtRoot };
+        fmtProj.Save();
+        string fmtJson = File.ReadAllText(fmtPath);
+        fmtWroteVersion = fmtJson.Contains("\"FormatVersion\": " + EditorProject.CurrentFormatVersion, StringComparison.Ordinal);
+        File.WriteAllText(fmtPath, fmtJson.Replace("\"FormatVersion\": " + EditorProject.CurrentFormatVersion + ",", string.Empty));
+        fmtOldAccepted = EditorProject.Load(fmtPath).FormatVersion == EditorProject.CurrentFormatVersion;
+        File.WriteAllText(fmtPath, fmtJson.Replace("\"FormatVersion\": " + EditorProject.CurrentFormatVersion,
+            "\"FormatVersion\": " + (EditorProject.CurrentFormatVersion + 1)));
+        try { EditorProject.Load(fmtPath); }
+        catch (InvalidOperationException) { fmtFutureRejected = true; }
+    }
+    catch (Exception ex) { fmtErr = ex.GetType().Name + ": " + ex.Message; }
+    Check(fmtErr == null && fmtWroteVersion && fmtOldAccepted && fmtFutureRejected,
+        "TM15 .smgproj 格式版本：新文件写入当前版本 + 无版本旧文件兼容 + 未来版本拒绝",
+        fmtErr ?? $"wrote={fmtWroteVersion} old={fmtOldAccepted} futureRejected={fmtFutureRejected}");
+
+    // ⑧c 新工程自动生成 Directory.Build.props：不依赖 STONE_ENGINE_ROOT 环境变量即可定位引擎源码。
+    string propsRoot = System.IO.Path.Combine(tmVerifyRoot, "props_probe");
+    System.IO.Directory.CreateDirectory(propsRoot);
+    string propsPath = System.IO.Path.Combine(propsRoot, StoneEngine.Editor.Data.ProjectBuildProps.FileName);
+    bool propsCreated = false, propsIdempotent = false;
+    string? propsErr = null;
+    try
+    {
+        string? engineRoot = StoneEngine.Editor.Data.EngineRootLocator.Find();
+        propsCreated = StoneEngine.Editor.Data.ProjectBuildProps.Ensure(propsRoot);
+        string propsText = File.ReadAllText(propsPath);
+        propsIdempotent = !StoneEngine.Editor.Data.ProjectBuildProps.Ensure(propsRoot);
+        if (engineRoot == null
+            || !propsText.Contains("<STONE_ENGINE_ROOT", StringComparison.Ordinal)
+            || !propsText.Contains(engineRoot.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            propsErr = "生成的 props 缺少引擎根目录";
+    }
+    catch (Exception ex) { propsErr = ex.GetType().Name + ": " + ex.Message; }
+    Check(propsErr == null && propsCreated && propsIdempotent,
+        "TM16 新工程 Directory.Build.props 自动生成且不重复覆盖",
+        propsErr ?? $"created={propsCreated} idempotent={propsIdempotent}");
+
+    // ⑧d 纹理拖入视口创建 Sprite：节点数据构造（纹理名/世界坐标/绘制顺序）+ 根级重名规避。
+    var dropSiblings = new List<SceneNodeData>
+    {
+        new SceneNodeData { Name = "hero" },
+        new SceneNodeData { Name = "hero 2" },
+    };
+    string dropName = StoneEngine.Editor.EditorApp.NextSpriteNodeName(dropSiblings, "hero");
+    Guid dropGuid = Guid.NewGuid();
+    SceneNodeData dropNode = StoneEngine.Editor.EditorApp.BuildSpriteNodeData(
+        dropGuid, dropName, "sprites/hero", new XnaVector3(123.5f, -45.25f, 0f), 7);
+    string dropTransformKey = SceneComponentRegistry.DefaultKey(typeof(StoneEngine.Components.Transform));
+    string dropSpriteKey = SceneComponentRegistry.DefaultKey(typeof(StoneEngine.Rendering.Sprites.Sprite));
+    SceneComponentData? dropTransform = dropNode.Components.FirstOrDefault(c => c.Type == dropTransformKey);
+    SceneComponentData? dropSprite = dropNode.Components.FirstOrDefault(c => c.Type == dropSpriteKey);
+    XnaVector3 dropPos = dropTransform != null && dropTransform.Properties.TryGetValue("Position", out var dropPosJson)
+        && SceneAssetSerializer.ValueToClr(dropPosJson, typeof(XnaVector3)) is XnaVector3 p ? p : new XnaVector3(float.NaN);
+    string? dropTexture = dropSprite != null && dropSprite.Properties.TryGetValue("TextureName", out var dropTexJson)
+        && SceneAssetSerializer.ValueToClr(dropTexJson, typeof(string)) is string s ? s : null;
+    int dropOrder = dropSprite != null && dropSprite.Properties.TryGetValue("Order", out var dropOrderJson)
+        && SceneAssetSerializer.ValueToClr(dropOrderJson, typeof(int)) is int o ? o : -1;
+    Check(dropName == "hero 3" && dropNode.Guid == dropGuid && dropNode.Name == dropName
+          && dropPos == new XnaVector3(123.5f, -45.25f, 0f) && dropTexture == "sprites/hero" && dropOrder == 7,
+        "TM17 拖入纹理创建 Sprite：节点构造（Transform 落点 + TextureName + Order）+ 重名回避",
+        $"name={dropName} pos={dropPos} tex={dropTexture ?? "null"} order={dropOrder}");
+
     // ⑨ 场景重建回填：光源 Illumination/ColorTemperature 是"只读属性 + SetterMethod"。
     //   旧 SceneBuilder.ApplyProperties 直接 Property.SetValue ⇒ 抛异常 ⇒ 组件退回构造默认 350/6500，
     //   表现为"一操作场景（ReloadScene），光源数值下一刻被改回去"。
@@ -3152,6 +3225,14 @@ Check(rmType.GetMethod("GetRenderers")?.IsPublic == true
       && rmType.GetMethods().Any(m => m.Name == "GetRenderer" && m.IsGenericMethodDefinition && m.IsPublic),
     "SG43b RenderManager 公开 GetRenderers / GetRenderLayers / GetRenderer<T> / GetRendererFor", "-");
 
+// ★ SG43c：可选渲染器探测必须"未注册 ⇒ false/null"，不能抛 KeyNotFoundException
+//   （历史缺陷：GetRenderer<T>() 声明可空、实现却走字典索引器，面板查可选能力直接崩）
+var probeRenderers = new StoneEngine.Rendering.RendererCollection();
+bool probeHasLight = probeRenderers.TryGet<StoneEngine.Rendering.Lighting.Light2DRenderer>(out var probeLight);
+Check(!probeHasLight && probeLight == null,
+    "SG43c 可选渲染器探测：TryGet 未注册返回 false/null（GetRenderer<T> 不再抛 KeyNotFoundException）",
+    $"has={probeHasLight} renderer={(probeLight == null ? "null" : probeLight.GetType().Name)}");
+
 // ★ SG44 两个渲染集合已继承 EngineCollection<T>（获得变更事件）
 Check(typeof(StoneEngine.Core.EngineCollection<StoneEngine.Rendering.IRenderer>)
           .IsAssignableFrom(typeof(StoneEngine.Rendering.RendererCollection))
@@ -3691,7 +3772,8 @@ string[] expectedEngineRefs =
 };
 var emptyProj = ReadTextOr("templates/EmptyProject/EmptyProject.Scripts/EmptyProject.Scripts.csproj");
 var demoProj = ReadTextOr("templates/EngineFunctionTestProject/GameDemo.Scripts/GameDemo.Scripts.csproj");
-string editorSrc = ReadTextOr("src/Editor/StoneEngine.Editor/EditorApp.cs");
+// 2026-12-15：BuildScriptProjectTemplate 随 EditorApp 拆分迁入 EditorApp.ScriptAssets.cs（原 EditorApp.cs）
+string editorSrc = ReadTextOr("src/Editor/StoneEngine.Editor/EditorApp.ScriptAssets.cs");
 
 var missingEmpty = expectedEngineRefs.Where(r => !emptyProj.Contains($"src\\Engine\\{r}\\{r}.csproj")).ToList();
 Check(emptyProj.Length > 0 && missingEmpty.Count == 0,
@@ -5402,7 +5484,7 @@ Check(scaledResult.Kind == StoneEngine.Editor.UI.ColliderShape.ColliderShapeKind
 Console.WriteLine(fail == colliderFailBase ? "COLLIDER_ALL_PASS" : $"COLLIDER_FAILED={fail - colliderFailBase}");
 
 // ===== 图层 ↔ 瓦片集 显式绑定（方案 A：取代"全局 GID 查找"）=====
-// 用户实测场景（D:\STEG_PROJ\Content\tilemaps\...\new_map.xml）：两层各自一个瓦片集、局部 GID 相同
+// 用户实测场景（<工程>\Content\tilemaps\...\new_map.xml）：两层各自一个瓦片集、局部 GID 相同
 //   Surface = 1,2（树/叶）        Ground = 1,2,4（泥土/草块/石头）
 // 两层瓦片集的 FirstGid 都是 1 ⇒ "GID → 瓦片集"是**多义**的，全局查找必然错配
 // （用户现象：Ground 的 1/2 被画成 Surface 的树/叶）。本段把该场景钉死。
@@ -8115,9 +8197,9 @@ try
         AdapterMode = "Stretch", TargetFrameRate = 30,
     }.ToStartConfig("Probe");
     Check(cfg.BackBufferWidth == 640 && cfg.BackBufferHeight == 360
-          && cfg.VirtualResolution.Width == 320 && cfg.AdapterMode == StoneEngine.ViewportAdapterMode.Stretch
+          && cfg.VirtualResolution.Width == 640 && cfg.VirtualResolution.Height == 360 && cfg.AdapterMode == StoneEngine.ViewportAdapterMode.Stretch
           && cfg.TargetFrameRate == 30 && cfg.WindowTitle == "Probe",
-        "PLAYBUILD 窗口设置 → GameStartConfig 映射", $"{cfg.BackBufferWidth}x{cfg.BackBufferHeight}");
+        "PLAYBUILD 窗口设置 → GameStartConfig 映射（虚拟分辨率随窗口 640x360；2026-12-13 统一口径后的既有陈旧断言修正，非 AI 回归）", $"{cfg.BackBufferWidth}x{cfg.BackBufferHeight} vr={cfg.VirtualResolution.Width}x{cfg.VirtualResolution.Height}");
 }
 catch (Exception ex)
 {
@@ -11328,20 +11410,27 @@ try
                             "\"children\":[{\"type\":\"Button\",\"name\":\"B\",\"x\":1,\"y\":2,\"width\":3," +
                             "\"height\":4,\"anchor\":\"Bottom\"}]}}";
     var gaV2 = GuiTreeSerializer.FromJson(gaV2Json);
-    Check(gaV2 != null && gaV2.Version == 2 && gaV2.ScaleMode == "Stretch"
+    // ★ 唯一模式 = GuiDesignTransform.RuntimeMode（当前 None = 1:1）。FormatMode 对 None 返回空串，
+    //   序列化时归一成 null（不往资产里写空字段）⇒ 断言必须按「空 ≡ null」比较。
+    string canonicalGuiScale = GuiDesignTransform.FormatMode(GuiDesignTransform.RuntimeMode);
+    Check(gaV2 != null && gaV2.Version == 2 && (gaV2.ScaleMode ?? string.Empty) == canonicalGuiScale
           && gaV2.Root != null && gaV2.Root.Anchor == null
           && gaV2.Root.Children[0].Anchor == "Bottom"
           && GuiTreeSerializer.ToJson(gaV2).Contains($"\"version\": {GuiTreeAsset.CurrentVersion}"),
-        $"GUIADAPT v2 旧档兼容：无 scaleMode 迁移 Stretch、保存升级 v{GuiTreeAsset.CurrentVersion}",
+        $"GUIADAPT v2 旧档兼容：无 scaleMode 迁移 {canonicalGuiScale}、保存升级 v{GuiTreeAsset.CurrentVersion}",
         $"version={gaV2?.Version} mode={gaV2?.ScaleMode}");
 
     string gaV3Json = GuiTreeSerializer.ToJson(gaAsset);
     var gaV3 = GuiTreeSerializer.FromJson(gaV3Json);
-    Check(gaV3Json.Contains("\"scaleMode\": \"Stretch\"") && gaV3Json.Contains("\"anchor\": \"Right\"")
-          && gaV3 != null && gaV3.ScaleMode == "Stretch"
+    // None 模式不写 scaleMode 字段（归一为 null）；非 None 时必须写出唯一模式。
+    bool gaV3ModeOk = canonicalGuiScale.Length == 0
+        ? !gaV3Json.Contains("\"scaleMode\"") && gaV3?.ScaleMode == null
+        : gaV3Json.Contains($"\"scaleMode\": \"{canonicalGuiScale}\"") && gaV3?.ScaleMode == canonicalGuiScale;
+    Check(gaV3ModeOk && gaV3Json.Contains("\"anchor\": \"Right\"")
+          && gaV3 != null
           && gaV3.Root?.Children[1].Anchor == "Right"
           && gaV3.Root.Children[1].FontSize == 16f,
-        "GUIADAPT v5 往返：Stretch 唯一化 / anchor / fontSize 保留", "v5");
+        $"GUIADAPT v5 往返：{(canonicalGuiScale.Length == 0 ? "None（不写 scaleMode）" : canonicalGuiScale)} 唯一化 / anchor / fontSize 保留", "v5");
 
     // —— ④ 多选布局纯函数：外接框/对齐/等间距/整体缩放 ——
     var gaR1 = new Microsoft.Xna.Framework.Rectangle(10, 10, 50, 20);
@@ -11422,7 +11511,7 @@ try
     var gaGuiBom = GuiTreeSerializer.FromJson("\uFEFF" + GuiTreeSerializer.ToJson(gaAsset));
     Check(gaParsedBom != null && gaParsedBom.Count == 1 && gaParsedBom["a"] == 1
           && gaBomText == "{\"a\":1}"
-          && gaGuiBom != null && gaGuiBom.ScaleMode == "Stretch",
+          && gaGuiBom != null && (gaGuiBom.ScaleMode ?? string.Empty) == canonicalGuiScale,
         "GUIADAPT BOM 容错：StringLoader / JsonLoader / .gui 文本都跳过 UTF-8 BOM",
         $"text='{gaBomText}'");
 }
@@ -11797,18 +11886,54 @@ Console.WriteLine(fail == headlessBase ? "HEADLESS_ALL_PASS" : $"HEADLESS_FAILED
 int guiHostBase = fail;
 try
 {
-    // —— ① Stretch 唯一模式：旧 Fit/None 资产加载即迁移 + 保存写 Stretch ——
+    // —— ① 唯一模式：旧 scaleMode 资产加载即迁移 + 保存写唯一模式 ——
+    //   ★ 当前唯一模式 = None（1:1）：FormatMode 返回空串，序列化归一为 null（字段省略）。
+    string ghCanonical = GuiDesignTransform.FormatMode(GuiDesignTransform.RuntimeMode);
+    string ghCanonicalLabel = ghCanonical.Length == 0 ? "None（1:1）" : ghCanonical;
     const string ghFitJson = "{\"version\":3,\"name\":\"FitAsset\",\"designWidth\":1280,\"designHeight\":720," +
-                             "\"scaleMode\":\"Fit\",\"root\":{\"type\":\"Panel\",\"name\":\"R\",\"x\":0,\"y\":0," +
+                             "\"scaleMode\":\"Stretch\",\"root\":{\"type\":\"Panel\",\"name\":\"R\",\"x\":0,\"y\":0," +
                              "\"width\":1280,\"height\":720,\"children\":[]}}";
     var ghWarnings = new List<string>();
     var ghFit = GuiTreeSerializer.FromJson(ghFitJson, ghWarnings);
     string ghFitSaved = GuiTreeSerializer.ToJson(ghFit!);
-    Check(ghFit != null && ghFit.ScaleMode == "Stretch"
-          && ghWarnings.Any(w => w.Contains("Stretch"))
-          && ghFitSaved.Contains("\"scaleMode\": \"Stretch\""),
-        "GUIHOST Stretch 唯一化：旧 Fit 加载迁移 + 保存写 Stretch",
+    bool ghSavedModeOk = ghCanonical.Length == 0
+        ? !ghFitSaved.Contains("\"scaleMode\"") && ghFit?.ScaleMode == null
+        : ghFitSaved.Contains($"\"scaleMode\": \"{ghCanonical}\"") && ghFit?.ScaleMode == ghCanonical;
+    Check(ghFit != null && (ghFit.ScaleMode ?? string.Empty) == ghCanonical
+          && ghWarnings.Any(w => w.Contains("scaleMode"))
+          && ghSavedModeOk,
+        $"GUIHOST {ghCanonicalLabel} 唯一化：旧 scaleMode 加载迁移 + 保存写唯一模式",
         $"mode={ghFit?.ScaleMode} warn={ghWarnings.Count}");
+
+    // —— ①b 唯一模式下根面板 = 铺满目标表面（设计画布尺寸 == 窗口尺寸）——
+    //   这是"UI 恒等于窗口像素"的核心契约：根面板矩形必须由同一份变换算出并铺满表面；
+    //   子控件仍按设计像素 1:1 落位（不缩放），随动交给锚定。
+    var ghFitAsset = new GuiTreeAsset
+    {
+        Name = "FitRoot", DesignWidth = 1024, DesignHeight = 576,
+        Root = GuiNodeData.Create("Panel", 0, 0, 1024, 576),
+    };
+    var ghFitT = GuiDesignTransform.Compute(1024, 576, 1484, 732, GuiDesignTransform.RuntimeMode);
+    var ghFitRect = new Microsoft.Xna.Framework.Rectangle(0, 0,
+        ghFitT.RootSize(1024, 576).X, ghFitT.RootSize(1024, 576).Y);
+    StoneEngine.GUI.Control? ghBuiltRoot = GuiTreeBuilder.BuildNode(ghFitAsset.Root, null, isRoot: true,
+        textureResolver: null, map: null, transform: ghFitT);
+    bool ghRootMatches = ghBuiltRoot != null
+        && Math.Abs(ghBuiltRoot.Location.X - ghFitRect.X) <= 1
+        && Math.Abs(ghBuiltRoot.Location.Y - ghFitRect.Y) <= 1
+        && Math.Abs(ghBuiltRoot.Size.X - ghFitRect.Width) <= 1
+        && Math.Abs(ghBuiltRoot.Size.Y - ghFitRect.Height) <= 1;
+    // 1:1 模式下根面板必须铺满表面（1484×732），而不是设计画布尺寸（1024×576）。
+    bool ghFills = ghBuiltRoot != null && ghBuiltRoot.Size.X == 1484 && ghBuiltRoot.Size.Y == 732;
+    // 子控件保持设计像素（不随根面板放大而缩放）。
+    var ghChildProbe = GuiTreeBuilder.BuildNode(GuiNodeData.Create("Button", 40, 30, 160, 44), null,
+        isRoot: false, textureResolver: null, map: null, transform: ghFitT);
+    bool ghChildOneToOne = ghChildProbe != null
+        && ghChildProbe.Location == new Microsoft.Xna.Framework.Point(40, 30)
+        && ghChildProbe.Size == new Microsoft.Xna.Framework.Point(160, 44);
+    Check(ghRootMatches && ghFills && ghChildOneToOne,
+        $"GUIHOST 根面板按 {ghCanonicalLabel} 铺满表面、子控件保持设计像素：1484x732 表面上 1024x576 设计 → 根 {ghFitRect}",
+        $"root={ghBuiltRoot?.Location}/{ghBuiltRoot?.Size} child={ghChildProbe?.Location}/{ghChildProbe?.Size}");
 
     // —— ② 根面板归一：位置/大小/穿透/透明/可见/启用/锚定 ——
     const string ghStaleRootJson = "{\"version\":4,\"name\":\"StaleRoot\",\"designWidth\":800,\"designHeight\":600," +
@@ -11867,6 +11992,374 @@ catch (Exception ex)
     Check(false, "GUIHOST 断言异常", $"{ex.GetType().Name}: {ex.Message}");
 }
 Console.WriteLine(fail == guiHostBase ? "GUIHOST_ALL_PASS" : $"GUIHOST_FAILED={fail - guiHostBase}");
+
+// ============================================================================
+// GUI 锚定（2026-12-12）：表面尺寸变化时，带 anchor 的控件必须保持边距
+// —— 这是「窗口缩放 UI 不跟着走」的核心契约（WinForms 语义：锚定 = 相对父级边距不变）
+// ============================================================================
+int guiAnchorBase = fail;
+try
+{
+    // 场景：设计画布 1280×720；右对齐按钮（右间距 32）；底部版权（下间距 36）。
+    var anAsset = new GuiTreeAsset
+    {
+        Name = "AnchorProbe", DesignWidth = 1280, DesignHeight = 720,
+        Root = GuiNodeData.Create("Panel", 0, 0, 1280, 720),
+    };
+    var anRight = GuiNodeData.Create("Button", 1008, 328, 240, 64);
+    anRight.Name = "RightBtn";
+    anRight.Anchor = "Right";
+    var anBottom = GuiNodeData.Create("Label", 993, 656, 200, 28);
+    anBottom.Name = "BottomLabel";
+    anBottom.Anchor = "Bottom";
+    var anFree = GuiNodeData.Create("Button", 1000, 300, 120, 40);
+    anFree.Name = "FreeBtn";       // 无锚定：位置固定
+    anAsset.Root!.Children.Add(anRight);
+    anAsset.Root.Children.Add(anBottom);
+    anAsset.Root.Children.Add(anFree);
+
+    // ① 设计画布尺寸下构建：位置 == 设计坐标
+    var anMap = new Dictionary<GuiNodeData, Control>();
+    var anT0 = GuiDesignTransform.Compute(1280, 720, 1280, 720, GuiDesignTransform.RuntimeMode);
+    Control? anRoot = GuiTreeBuilder.BuildNode(anAsset.Root, null, isRoot: true, textureResolver: null,
+        map: anMap, transform: anT0);
+    anMap.TryGetValue(anRight, out Control? anRightC);
+    anMap.TryGetValue(anBottom, out Control? anBottomC);
+    bool anDesignOk = anRoot != null && anRightC != null
+        && anRightC.Location == new Microsoft.Xna.Framework.Point(1008, 328)
+        && anBottomC != null && anBottomC.Location == new Microsoft.Xna.Framework.Point(993, 656);
+
+    // ② 表面放大到 1600×900（模拟最大化窗口）后重适配
+    var anT1 = GuiDesignTransform.Compute(1280, 720, 1600, 900, GuiDesignTransform.RuntimeMode);
+    GuiTreeBuilder.ApplyTree(anMap, anAsset, anT1, textureResolver: null, recaptureAnchors: true,
+        layoutOnly: true);
+    // 右锚定：右边缘贴住新表面右边缘（右边距仍 32）→ x = 1600-32-240 = 1328
+    bool anRightOk = anRightC != null && anRightC.Location.X == 1328 && anRightC.Location.Y == 328;
+    // 下锚定：下边缘贴住新表面下边缘（下边距仍 36）→ y = 900-36-28 = 836
+    bool anBottomOk = anBottomC != null && anBottomC.Location.Y == 836 && anBottomC.Location.X == 993;
+    // 无锚定：位置保持设计像素（不随窗口漂移、也不被缩放）
+    anMap.TryGetValue(anFree, out Control? anFreeC);
+    bool anFreeOk = anFreeC != null && anFreeC.Location == new Microsoft.Xna.Framework.Point(1000, 300)
+                    && anFreeC.Size == new Microsoft.Xna.Framework.Point(120, 40);
+    Check(anDesignOk && anRightOk && anBottomOk && anFreeOk,
+        "GUIANCHOR 表面 1280x720 → 1600x900：Right 保持右边距 / Bottom 保持下边距 / 无锚定保持设计像素",
+        $"Right={anRightC?.Location} Bottom={anBottomC?.Location} Free={anFreeC?.Location}/{anFreeC?.Size}");
+
+    // ③ 表面缩小到 1000×600（模拟窗口缩小）：右锚定仍然贴右，不会"掉出屏幕"
+    var anT2 = GuiDesignTransform.Compute(1280, 720, 1000, 600, GuiDesignTransform.RuntimeMode);
+    GuiTreeBuilder.ApplyTree(anMap, anAsset, anT2, textureResolver: null, recaptureAnchors: true,
+        layoutOnly: true);
+    bool anShrinkOk = anRightC != null && anRightC.Location.X == 1000 - 32 - 240
+                      && anBottomC != null && anBottomC.Location.Y == 600 - 36 - 28;
+    Check(anShrinkOk,
+        "GUIANCHOR 表面缩到 1000x600：Right/Bottom 仍保持边距（不会掉出画面）",
+        $"Right={anRightC?.Location} Bottom={anBottomC?.Location}");
+
+    // ④ 锚点纯函数：All 保边距铺满（设计满幅时 = 铺满目标）/ Left+Right 横向拉伸纵向不动 / Center 居中
+    var anParent = new Microsoft.Xna.Framework.Rectangle(0, 0, 1600, 900);
+    var anDesign = new Microsoft.Xna.Framework.Point(1280, 720);
+    var anFill = GuiTreeBuilder.MapAnchor(new Microsoft.Xna.Framework.Rectangle(0, 0, 1280, 720),
+        anDesign, anParent.Size, StoneEngine.GUI.AnchorStyles.All);
+    var anWant = new Microsoft.Xna.Framework.Rectangle(100, 80, 200, 40);
+    var anCenter = GuiTreeBuilder.MapAnchor(anWant, anDesign, anParent.Size,
+        StoneEngine.GUI.AnchorStyles.Center);
+    // Left|Right：左边距 100 保留、右边距 1280-(100+200)=980 保留 ⇒ 宽 = 1600-100-980 = 520，纵向不动
+    var anStretchX = GuiTreeBuilder.MapAnchor(anWant, anDesign, anParent.Size,
+        StoneEngine.GUI.AnchorStyles.Left | StoneEngine.GUI.AnchorStyles.Right);
+    // None：原样返回（位置固定，不随窗口）
+    var anNone = GuiTreeBuilder.MapAnchor(anWant, anDesign, anParent.Size, StoneEngine.GUI.AnchorStyles.None);
+    bool anMathOk = anFill.Width == 1600 && anFill.Height == 900 && anFill.X == 0 && anFill.Y == 0
+                    && anCenter.X == (1600 - 200) / 2 && anCenter.Y == (900 - 40) / 2
+                    && anStretchX.X == 100 && anStretchX.Width == 520
+                    && anStretchX.Y == 80 && anStretchX.Height == 40
+                    && anNone == anWant;
+    Check(anMathOk,
+        "GUIANCHOR 纯函数：All 保边距铺满 / Left+Right 横向拉伸纵向不动 / Center 居中 / None 原样",
+        $"Fill={anFill} Center={anCenter} StretchX={anStretchX} None={anNone}");
+}
+catch (Exception ex)
+{
+    Check(false, "GUIANCHOR 断言异常", $"{ex.GetType().Name}: {ex.Message}");
+}
+Console.WriteLine(fail == guiAnchorBase ? "GUIANCHOR_ALL_PASS" : $"GUIANCHOR_FAILED={fail - guiAnchorBase}");
+
+// ============================================================================
+// 相机取景框（2026-12-12）：四角必须只由 Bounds × 视图矩阵决定，**不受呈现变换影响**
+// —— 旧实现把 Bounds（设计空间）喂给 ScreenToWorld（收窗口像素）⇒ 又除了一次呈现缩放，
+//    视口比设计分辨率小时取景框会被放大近 2 倍（用户报障「相机取景范围与实际不符」）。
+// ============================================================================
+int camFrameBase = fail;
+try
+{
+    var cfCam = new StoneEngine.Rendering.Camera2D();
+    cfCam.Position = Microsoft.Xna.Framework.Vector2.Zero;
+    cfCam.Zoom = 1f;
+    var cfBounds = cfCam.Bounds;
+    Microsoft.Xna.Framework.Vector2[] cfBase =
+        StoneEngine.Editor.SceneViewport.CameraGizmo.ComputeViewportCorners(cfCam);
+    // 施加一个"呈现到更小窗口"的变换（scale 0.5）：正确实现下四角**必须不变**。
+    cfCam.SetPresentTransform(0.5f, 0.5f, 0f, 0f);
+    Microsoft.Xna.Framework.Vector2[] cfScaled =
+        StoneEngine.Editor.SceneViewport.CameraGizmo.ComputeViewportCorners(cfCam);
+    float cfW = Microsoft.Xna.Framework.Vector2.Distance(cfBase[0], cfBase[1]);
+    float cfH = Microsoft.Xna.Framework.Vector2.Distance(cfBase[0], cfBase[3]);
+    bool cfSpanOk = Math.Abs(cfW - cfBounds.Width) < 1f && Math.Abs(cfH - cfBounds.Height) < 1f;
+    bool cfStable = Math.Abs(cfW - Microsoft.Xna.Framework.Vector2.Distance(cfScaled[0], cfScaled[1])) < 1f
+                    && Math.Abs(cfH - Microsoft.Xna.Framework.Vector2.Distance(cfScaled[0], cfScaled[3])) < 1f;
+    Check(cfSpanOk && cfStable,
+        "CAMFRAME 取景框四角 = Bounds 世界尺寸（1280x720 @Zoom1），且不受呈现变换影响",
+        $"Bounds={cfBounds.Width}x{cfBounds.Height} 跨度={cfW:0.#}x{cfH:0.#} 施加0.5呈现后={Microsoft.Xna.Framework.Vector2.Distance(cfScaled[0], cfScaled[1]):0.#}");
+
+    // ★ 2026-12-12 晚：叠加层画出来的取景框**必须落在呈现矩形上**（用户报障"视锥比画面大数倍"）。
+    //   保持不变式：ComputeViewportCorners → WorldToScreen 的四角 == 呈现矩形的四角。
+    //   旧实现的病根是相机 present 变换由"最后一次绘制"写入，未经视口 RT 校正（窗口尺寸），
+    //   取景框按 窗口/RT 的倍率画出来 ⇒ 明显大于实际画面。
+    var cfRectCam = new StoneEngine.Rendering.Camera2D { Zoom = 1f };
+    cfRectCam.Position = new Microsoft.Xna.Framework.Vector2(100f, -40f);
+    var cfRect = new Microsoft.Xna.Framework.Rectangle(66, 0, 1408, 726);   // 呈现矩形（视口 RT 内）
+    float cfRectSx = cfRect.Width / (float)cfRectCam.Bounds.Width;
+    float cfRectSy = cfRect.Height / (float)cfRectCam.Bounds.Height;
+    cfRectCam.SetPresentTransform(cfRectSx, cfRectSy, cfRect.X, cfRect.Y);
+    Microsoft.Xna.Framework.Vector2[] cfRectCorners =
+        StoneEngine.Editor.SceneViewport.CameraGizmo.ComputeViewportCorners(cfRectCam);
+    Microsoft.Xna.Framework.Vector2 cfTL = cfRectCam.WorldToScreen(cfRectCorners[0]);
+    Microsoft.Xna.Framework.Vector2 cfBR = cfRectCam.WorldToScreen(cfRectCorners[2]);
+    bool cfOnRect = Math.Abs(cfTL.X - cfRect.Left) < 1f && Math.Abs(cfTL.Y - cfRect.Top) < 1f
+                    && Math.Abs(cfBR.X - cfRect.Right) < 1f && Math.Abs(cfBR.Y - cfRect.Bottom) < 1f;
+    // 反向：把窗口尺寸当呈现尺寸（旧 bug 的写法）时四角**必然**更大 —— 记录差值，防止回退
+    var cfWrongCam = new StoneEngine.Rendering.Camera2D { Zoom = 1f };
+    cfWrongCam.Position = new Microsoft.Xna.Framework.Vector2(100f, -40f);
+    cfWrongCam.SetPresentTransform(1439f / 1280f, 818f / 720f, 0f, 0f);
+    Microsoft.Xna.Framework.Vector2 cfWrongBR = cfWrongCam.WorldToScreen(
+        StoneEngine.Editor.SceneViewport.CameraGizmo.ComputeViewportCorners(cfWrongCam)[2]);
+    bool cfWrongBigger = cfWrongBR.X > cfRect.Right + 1f;
+    Check(cfOnRect && cfWrongBigger,
+        "CAMFRAME2 取景框四角 == 呈现矩形四角（叠加层与画面同一变换）；用窗口尺寸当呈现尺度会更大",
+        $"四角屏幕={cfTL}..{cfBR} 期望={cfRect.Left},{cfRect.Top}..{cfRect.Right},{cfRect.Bottom} " +
+        $"（窗口尺度下右下={cfWrongBR.X:0}）");
+}
+catch (Exception ex)
+{
+    Check(false, "CAMFRAME 断言异常", $"{ex.GetType().Name}: {ex.Message}");
+}
+Console.WriteLine(fail == camFrameBase ? "CAMFRAME_ALL_PASS" : $"CAMFRAME_FAILED={fail - camFrameBase}");
+
+// ============================================================================
+// 阶段 5 ①：层内 Y 排序（YSORT）
+// —— 排序规则<b>只有一份</b> = RenderManager.CompareRenderablesForSort；
+//    生产比较器 RenderableOrderComparer 直接转调它 ⇒ 这里断言的就是实机规则。
+// 键序：层序 → 层内 Order →（Y 排序层）世界 Y → 渲染器类型指纹 → 收集前序。
+// ============================================================================
+int ySortBase = fail;
+try
+{
+    // 用三个同层序（950）的自定义层：yLayer 开 Y 排序、flatLayer 不开、otherYLayer 另开一个实例，
+    // 这样"层开关门控"与"跨层不比较"两件事可以用同一份数据对照证明。
+    var yLayer = StoneEngine.Rendering.RenderLayer.RegisterCustom("ysort_probe", 950);
+    var flatLayer = StoneEngine.Rendering.RenderLayer.RegisterCustom("ysort_flat", 950);
+    var otherYLayer = StoneEngine.Rendering.RenderLayer.RegisterCustom("ysort_other", 950);
+    yLayer.YSortEnabled = true;
+    otherYLayer.YSortEnabled = true;
+
+    static int YCmp(
+        StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer> p,
+        StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer> q,
+        Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, float> wy,
+        Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, int> co)
+        => StoneEngine.Rendering.RenderManager.CompareRenderablesForSort(p, q, wy, co);
+
+    var lowY = new SortProbe { Layer = yLayer, Name = "lowY" };    // 世界 Y = 10（屏幕靠上 = 远）
+    var highY = new SortProbe { Layer = yLayer, Name = "highY" };  // 世界 Y = 90（屏幕靠下 = 近）
+    var worldY = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, float>
+    {
+        [lowY] = 10f,
+        [highY] = 90f
+    };
+    // ★ 收集序故意与 Y 相反（highY 先收集）：比较器若没真用 Y，结果就会反过来 —— 反向断言靠它。
+    var collect = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, int>
+    {
+        [highY] = 0,
+        [lowY] = 1
+    };
+
+    int cLowFirst = YCmp(lowY, highY, worldY, collect);
+    int cSymmetry = YCmp(highY, lowY, worldY, collect);
+    Check(cLowFirst < 0 && cSymmetry > 0,
+        "YSORT ① 开启：同 Order 下世界 Y 小的先画（10 < 90，且压过相反的收集序）",
+        $"lowVsHigh={cLowFirst} highVsLow={cSymmetry}（收集序 highY=0/lowY=1）");
+
+    // ② 关闭 Y 排序：同一份数据必须回到收集前序 ⇒ 证明 Y 键被层开关门控
+    lowY.Layer = flatLayer; highY.Layer = flatLayer;
+    int flatHighFirst = YCmp(highY, lowY, worldY, collect);
+    Check(flatHighFirst < 0,
+        "YSORT ② 关闭：忽略世界 Y，回落收集前序（highY 收集序 0 先画）",
+        $"highVsLow={flatHighFirst}（若仍按 Y 会 > 0）");
+    lowY.Layer = yLayer; highY.Layer = yLayer;
+
+    // ③ 层内显式 Order 优先于 Y（用户在检查器里设的叠放不能被 Y 打乱）
+    lowY.Order = 5;
+    int orderFirst = YCmp(highY, lowY, worldY, collect);
+    Check(orderFirst < 0,
+        "YSORT ③ 显式 Order 优先：highY(Order=0) 先于 lowY(Order=5)，不看 Y",
+        $"highVsLow={orderFirst}（若 Y 抢先会 > 0）");
+    lowY.Order = 0;
+
+    // ④ 任一侧没有世界 Y（非 ITransform2DRenderable / 未登记）⇒ 跳过 Y 键，不抛异常
+    var emptyY = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, float>();
+    int missA = YCmp(lowY, highY, emptyY, collect);
+    int missB = YCmp(highY, lowY, emptyY, collect);
+    Check(missA > 0 && missB < 0,
+        "YSORT ④ 缺 Y 值：跳过 Y 键回落收集前序（不抛异常）",
+        $"lowVsHigh={missA} highVsLow={missB}");
+
+    // ⑤ 两个都开 Y 排序的**不同层实例**（层序相同）不互相按 Y 比较 —— 否则跨层错排
+    var crossA = new SortProbe { Layer = yLayer, Name = "crossA" };
+    var crossB = new SortProbe { Layer = otherYLayer, Name = "crossB" };
+    var crossY = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, float>
+    {
+        [crossA] = 100f,
+        [crossB] = 0f
+    };
+    var crossCollect = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, int>
+    {
+        [crossA] = 0,
+        [crossB] = 1
+    };
+    int cross = YCmp(crossA, crossB, crossY, crossCollect);
+    Check(cross < 0,
+        "YSORT ⑤ 跨层不按 Y 比较（不同层实例 + 同层序 ⇒ 回落收集前序）",
+        $"cmp={cross}（若按 Y 会 > 0）");
+
+    // ⑥ 用同一函数做 List.Sort（模拟实机排序路径）：3 项必须按世界 Y 升序
+    var yA = new SortProbe { Layer = yLayer, Name = "A_y50" };
+    var yB = new SortProbe { Layer = yLayer, Name = "B_y5" };
+    var yD = new SortProbe { Layer = yLayer, Name = "D_y500" };
+    var sortY = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, float>
+    {
+        [yA] = 50f,
+        [yB] = 5f,
+        [yD] = 500f
+    };
+    var sortC = new Dictionary<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>, int>
+    {
+        [yA] = 0,
+        [yB] = 1,
+        [yD] = 2
+    };
+    var sortList = new List<StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>> { yA, yD, yB };
+    sortList.Sort((p, q) => YCmp(p, q, sortY, sortC));
+    var sortedNames = string.Join(",", sortList.Select(p => ((SortProbe)p).Name));
+    Check(sortedNames == "B_y5,A_y50,D_y500",
+        "YSORT ⑥ List.Sort 实机路径：结果按世界 Y 升序（5 → 50 → 500）",
+        sortedNames);
+
+    // ⑦ 默认关闭 + 「还原默认」复位（内置层不得被默认打开）
+    var builtinDefault = StoneEngine.Rendering.RenderLayer.Default;
+    builtinDefault.YSortEnabled = true;
+    builtinDefault.RestoreDefaults();
+    bool anyBuiltinOn = StoneEngine.Rendering.RenderLayer.AllLayers.Any(l => !l.IsCustom && l.YSortEnabled);
+    Check(!builtinDefault.YSortEnabled && !anyBuiltinOn,
+        "YSORT ⑦ 内置层默认关闭 + RestoreDefaults 能把 Y 排序复位",
+        $"default={builtinDefault.YSortEnabled} anyBuiltinOn={anyBuiltinOn}");
+
+    StoneEngine.Rendering.RenderLayer.UnregisterCustom("ysort_probe");
+    StoneEngine.Rendering.RenderLayer.UnregisterCustom("ysort_flat");
+    StoneEngine.Rendering.RenderLayer.UnregisterCustom("ysort_other");
+}
+catch (Exception ex)
+{
+    Check(false, "YSORT 断言异常", $"{ex.GetType().Name}: {ex.Message}");
+}
+Console.WriteLine(fail == ySortBase ? "YSORT_ALL_PASS" : $"YSORT_FAILED={fail - ySortBase}");
+
+// ============================================================================
+// 阶段 5-2：视差（PARALLAX）
+// —— 规则唯一实现 = RenderManager.ComputeLayerViewMatrix（生产主链逐层调用）；
+//    剔除换算 = RenderManager.ToParallaxCullSpace，两者必须**互为逆运算**（见 ④）。
+// 语义：视差系数 p = 本层跟随相机的比例（1 = 普通世界；0.5 = 半速远景；0 = 钉在相机上）。
+// ============================================================================
+int parallaxBase = fail;
+try
+{
+    static StoneEngine.Rendering.Camera2D MakeCam(float x, float y)
+    {
+        var c = new StoneEngine.Rendering.Camera2D { Zoom = 1f };
+        c.Position = new Microsoft.Xna.Framework.Vector2(x, y);
+        return c;
+    }
+
+    var camA = MakeCam(100f, -40f);
+    XnaMatrix baseView = camA.GetViewMatrix();
+
+    // ① 默认 (1,1) 必须与历史**逐字节一致**（默认关闭 ⇒ 零行为变化）
+    XnaMatrix same = StoneEngine.Rendering.RenderManager.ComputeLayerViewMatrix(camA, Microsoft.Xna.Framework.Vector2.One);
+    Check(same == baseView, "PARALLAX ① 系数 (1,1) ⇒ 视图矩阵与相机视图完全相同（默认零行为变化）",
+        $"equal={same == baseView}");
+
+    // ② 「半速滚动」= 相机位移翻倍时，视差层在屏幕上的位移只有一半。
+    //    这是视差语义的核心，直接量"跟速率"而不是量矩阵元素（后者容易自我证明）。
+    var camB = MakeCam(0f, 0f);
+    var worldPoint = new Microsoft.Xna.Framework.Vector2(200f, 30f);
+    Microsoft.Xna.Framework.Vector2 ScreenOf(XnaMatrix m) => Microsoft.Xna.Framework.Vector2.Transform(worldPoint, m);
+    Microsoft.Xna.Framework.Vector2 baseDelta = ScreenOf(camA.GetViewMatrix()) - ScreenOf(camB.GetViewMatrix());
+    XnaMatrix half = StoneEngine.Rendering.RenderManager.ComputeLayerViewMatrix(
+        camA, new Microsoft.Xna.Framework.Vector2(0.5f, 0.5f));
+    XnaMatrix halfAtOrigin = StoneEngine.Rendering.RenderManager.ComputeLayerViewMatrix(
+        camB, new Microsoft.Xna.Framework.Vector2(0.5f, 0.5f));
+    Microsoft.Xna.Framework.Vector2 halfDelta = ScreenOf(half) - ScreenOf(halfAtOrigin);
+    Check(Math.Abs(halfDelta.X - baseDelta.X * 0.5f) < 0.01f
+          && Math.Abs(halfDelta.Y - baseDelta.Y * 0.5f) < 0.01f,
+        "PARALLAX ② 系数 0.5 ⇒ 相机位移时屏幕位移只有普通层的一半（远景语义）",
+        $"普通层Δ=({baseDelta.X:0.#},{baseDelta.Y:0.#}) 视差层Δ=({halfDelta.X:0.#},{halfDelta.Y:0.#})");
+
+    // ③ 系数 0 ⇒ 内容钉在相机上（相机移动，屏幕坐标不变）
+    XnaMatrix pinned = StoneEngine.Rendering.RenderManager.ComputeLayerViewMatrix(
+        camA, Microsoft.Xna.Framework.Vector2.Zero);
+    XnaMatrix pinnedAtOrigin = StoneEngine.Rendering.RenderManager.ComputeLayerViewMatrix(
+        camB, Microsoft.Xna.Framework.Vector2.Zero);
+    Microsoft.Xna.Framework.Vector2 pinnedDelta = ScreenOf(pinned) - ScreenOf(pinnedAtOrigin);
+    Check(pinnedDelta.Length() < 0.01f,
+        "PARALLAX ③ 系数 0 ⇒ 相机移动时内容屏幕位置不变（钉住）",
+        $"Δ=({pinnedDelta.X:0.##},{pinnedDelta.Y:0.##})");
+
+    // ④ 剔除换算与绘制矩阵必须一致：把世界点换到"等价世界坐标"再用**普通相机**投影，
+    //    结果必须等于用视差视图矩阵直接投影同一个点（两边改一处就会立刻 FAIL）。
+    var pTest = new Microsoft.Xna.Framework.Vector2(0.3f, 0.8f);
+    XnaMatrix pView = StoneEngine.Rendering.RenderManager.ComputeLayerViewMatrix(camA, pTest);
+    var cullWorld = StoneEngine.Rendering.RenderManager.ToParallaxCullSpace(worldPoint, pTest, camA);
+    var viaCull = Microsoft.Xna.Framework.Vector2.Transform(cullWorld, baseView);
+    var viaView = ScreenOf(pView);
+    Check(Microsoft.Xna.Framework.Vector2.Distance(viaCull, viaView) < 0.01f,
+        "PARALLAX ④ 剔除换算 = 视差视图矩阵的逆运算（同一世界点两种算法结果一致）",
+        $"剔除路径=({viaCull.X:0.##},{viaCull.Y:0.##}) 视图路径=({viaView.X:0.##},{viaView.Y:0.##})");
+
+    // ⑤ 剔除换算的快速路径：系数 (1,1) 必须原样返回（不得引入浮点漂移）
+    var unchanged = StoneEngine.Rendering.RenderManager.ToParallaxCullSpace(
+        worldPoint, Microsoft.Xna.Framework.Vector2.One, camA);
+    Check(unchanged == worldPoint, "PARALLAX ⑤ 系数 (1,1) 的剔除换算原样返回（无额外运算）",
+        $"unchanged={unchanged == worldPoint}");
+
+    // ⑥ 层默认值：内置层全是 (1,1)；「还原」能复位
+    var lay = StoneEngine.Rendering.RenderLayer.Default;
+    lay.ParallaxFactor = new Microsoft.Xna.Framework.Vector2(0.25f, 0.25f);
+    bool hasBefore = lay.HasParallax;
+    lay.RestoreDefaults();
+    bool anyBuiltin = StoneEngine.Rendering.RenderLayer.AllLayers
+        .Any(l => !l.IsCustom && l.HasParallax);
+    Check(hasBefore && lay.ParallaxFactor == Microsoft.Xna.Framework.Vector2.One && !anyBuiltin,
+        "PARALLAX ⑥ 内置层默认 (1,1) + RestoreDefaults 复位 + HasParallax 语义",
+        $"hasBefore={hasBefore} now={lay.ParallaxFactor} anyBuiltin={anyBuiltin}");
+
+    // ⑦ UI 层 / 全屏层即便设了视差也不该有相机矩阵（ApplyCameraTransform=false 的既有契约）
+    Check(!StoneEngine.Rendering.RenderLayer.UI.ApplyCameraTransform,
+        "PARALLAX ⑦ UI 层 ApplyCameraTransform=false ⇒ 视差对 UI 无效（既有契约不变）",
+        $"uiApplyCamera={StoneEngine.Rendering.RenderLayer.UI.ApplyCameraTransform}");
+}
+catch (Exception ex)
+{
+    Check(false, "PARALLAX 断言异常", $"{ex.GetType().Name}: {ex.Message}");
+}
+Console.WriteLine(fail == parallaxBase ? "PARALLAX_ALL_PASS" : $"PARALLAX_FAILED={fail - parallaxBase}");
 
 // ============================================================================
 // 主题 XML 资产 / 脚本化输入 / DPI / GUI 网格选项（第七轮）
@@ -14926,6 +15419,396 @@ Check(StoneEngine.Editor.Data.AssetCatalog.ClassifyExtension(".png")
 
 Console.WriteLine(fail == regBase ? "ASSETREG_ALL_PASS" : $"ASSETREG_FAILED={fail - regBase}");
 
+// ===================== AI 引擎验收套件（AITests.cs；独立断言 NavGrid/A*/平滑/IO/服务/Steering/Chase/感知/FSM/BT/组件/接线/场景绑定） =====================
+int aiBase = fail;
+AITests.Run((cond, label, detail) => Check(cond, label, detail));
+Console.WriteLine(fail == aiBase ? "AI_ALL_PASS" : $"AI_FAILED={fail - aiBase}");
+
+// ===================== 固定步长累积器（主循环防死亡螺旋 + 余量守恒） =====================
+int fixedStepBase = fail;
+{
+    var acc = new StoneEngine.FixedStepAccumulator();
+    int s1 = acc.Advance(StoneEngine.EngineGame.FixedTimeStep);
+    Check(s1 == 1 && MathF.Abs(acc.Remainder) < 1e-4f,
+        "FIXEDSTEP 标准 60Hz 帧 → 1 步且余量≈0", $"steps={s1} rem={acc.Remainder:F6}");
+
+    var accSub = new StoneEngine.FixedStepAccumulator(0.1f);
+    // 0.06 + 0.05 跨过 0.1：避免浮点恰好卡在边界（0.04+0.04+0.02 在 float 下略小于 0.1）
+    int z1 = accSub.Advance(0.06f);
+    int z2 = accSub.Advance(0.05f);
+    Check(z1 == 0 && z2 == 1 && MathF.Abs(accSub.Remainder - 0.01f) < 1e-4f,
+        "FIXEDSTEP 余量跨帧保留（0.06+0.05 → 第 2 帧 1 步，余 0.01）", $"steps={z1},{z2} rem={accSub.Remainder:F6}");
+
+    var accHuge = new StoneEngine.FixedStepAccumulator();
+    int hugeSteps = accHuge.Advance(5.0f);
+    bool capped = hugeSteps == accHuge.MaxStepsPerFrame && accHuge.DroppedSteps > 0
+                  && accHuge.Remainder < accHuge.StepSeconds;
+    int nextAfterHuge = accHuge.Advance(StoneEngine.EngineGame.FixedTimeStep);
+    Check(capped && nextAfterHuge == 1,
+        "FIXEDSTEP 长卡顿帧（5s）：钳制 + 单帧步数上限 + 丢弃积压（下帧不追帧）",
+        $"steps={hugeSteps}/max={accHuge.MaxStepsPerFrame} dropped={accHuge.DroppedSteps} next={nextAfterHuge} rem={accHuge.Remainder:F6}");
+
+    var accBad = new StoneEngine.FixedStepAccumulator();
+    int nanSteps = accBad.Advance(float.NaN);
+    int negSteps = accBad.Advance(-1f);
+    int infSteps = accBad.Advance(float.PositiveInfinity);
+    Check(nanSteps == 0 && negSteps == 0 && infSteps == 0 && accBad.Remainder == 0f && accBad.DroppedSteps == 0,
+        "FIXEDSTEP NaN/负值/无穷 ⇒ 按 0 处理且不污染余量", $"steps={nanSteps},{negSteps},{infSteps}");
+
+    var accCfg = new StoneEngine.FixedStepAccumulator();
+    accCfg.MaxStepsPerFrame = 2;
+    accCfg.MaxFrameDelta = 0.2f;
+    int cfgSteps = accCfg.Advance(0.2f);
+    Check(cfgSteps == 2 && accCfg.DroppedSteps > 0 && accCfg.Remainder < accCfg.StepSeconds,
+        "FIXEDSTEP 自定义上限生效（2 步/帧 + delta 上限 0.2s）",
+        $"steps={cfgSteps} dropped={accCfg.DroppedSteps} rem={accCfg.Remainder:F6}");
+    accCfg.MaxFrameDelta = -1f;
+    accCfg.MaxStepsPerFrame = 0;
+    Check(accCfg.MaxFrameDelta == StoneEngine.FixedStepAccumulator.DefaultMaxFrameDelta
+          && accCfg.MaxStepsPerFrame == StoneEngine.FixedStepAccumulator.DefaultMaxStepsPerFrame,
+        "FIXEDSTEP 非法配置回退默认（≤0/NaN 不关闭保护）",
+        $"delta={accCfg.MaxFrameDelta} steps={accCfg.MaxStepsPerFrame}");
+}
+Console.WriteLine(fail == fixedStepBase ? "FIXEDSTEP_ALL_PASS" : $"FIXEDSTEP_FAILED={fail - fixedStepBase}");
+
+// ===================== 存档完整性（CRC32 写入/校验 + 旧档兼容 + 截断拒绝） =====================
+int saveCrcBase = fail;
+string saveCrcDir = Path.Combine(Path.GetTempPath(), "stone_save_crc_" + Guid.NewGuid().ToString("N"));
+try
+{
+    var probeSnap = new StoneEngine.Save.Snapshot.SaveSnapshot { MetadataJson = "{\"probe\":\"crc\"}" };
+    using var ms = new MemoryStream();
+    StoneEngine.Save.Serialization.SnapshotSerializer.Write(probeSnap, ms, new List<string>());
+    byte[] valid = ms.ToArray();
+
+    bool footerMagicOk = valid.Length > 40
+        && valid[^8] == 0x45 && valid[^7] == 0x4E && valid[^6] == 0x44 && valid[^5] == 0x21;
+    uint storedCrc = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(valid.AsSpan(valid.Length - 4, 4));
+    Check(footerMagicOk && storedCrc != 0,
+        "SAVECRC 写出文件尾 END! + 非零 CRC32", $"len={valid.Length} crc=0x{storedCrc:X8}");
+
+    var read = StoneEngine.Save.Serialization.SaveFileReader.Read(new MemoryStream(valid));
+    Check(read.MetadataJson.Contains("crc") && read.Scenes.Count == 0,
+        "SAVECRC 合法存档读取通过", $"meta={read.MetadataJson}");
+
+    int crcIdx = -1;
+    for (int i = 0; i + 3 <= valid.Length; i++)
+    {
+        if (valid[i] == (byte)'c' && valid[i + 1] == (byte)'r' && valid[i + 2] == (byte)'c') { crcIdx = i; break; }
+    }
+    byte[] tampered = (byte[])valid.Clone();
+    bool tamperRejected = false;
+    if (crcIdx >= 0)
+    {
+        tampered[crcIdx] ^= 0x01;
+        try { StoneEngine.Save.Serialization.SaveFileReader.Read(new MemoryStream(tampered)); }
+        catch (InvalidDataException) { tamperRejected = true; }
+    }
+    Check(crcIdx >= 0 && tamperRejected, "SAVECRC 篡改正文 1 字节 ⇒ 读取抛 InvalidDataException", $"idx={crcIdx} rejected={tamperRejected}");
+
+    byte[] legacy = (byte[])valid.Clone();
+    legacy[^4] = 0; legacy[^3] = 0; legacy[^2] = 0; legacy[^1] = 0;
+    bool legacyOk = true;
+    try
+    {
+        var legacyRead = StoneEngine.Save.Serialization.SaveFileReader.Read(new MemoryStream(legacy));
+        legacyOk = legacyRead.MetadataJson.Contains("crc");
+    }
+    catch { legacyOk = false; }
+    Check(legacyOk, "SAVECRC 旧档（CRC 占位=0）兼容：跳过 CRC 比对仍可读", $"ok={legacyOk}");
+
+    byte[] truncated = valid[..^2];
+    bool truncatedRejected = false;
+    try { StoneEngine.Save.Serialization.SaveFileReader.Read(new MemoryStream(truncated)); }
+    catch (InvalidDataException) { truncatedRejected = true; }
+    Check(truncatedRejected, "SAVECRC 截断文件尾 ⇒ 读取抛 InvalidDataException", $"rejected={truncatedRejected}");
+
+    byte[] badMagic = (byte[])valid.Clone();
+    badMagic[^8] ^= 0xFF;
+    bool badMagicRejected = false;
+    try { StoneEngine.Save.Serialization.SaveFileReader.Read(new MemoryStream(badMagic)); }
+    catch (InvalidDataException) { badMagicRejected = true; }
+    Check(badMagicRejected, "SAVECRC 文件尾魔数损坏 ⇒ 读取抛 InvalidDataException", $"rejected={badMagicRejected}");
+
+    Directory.CreateDirectory(saveCrcDir);
+    string path = Path.Combine(saveCrcDir, "world.sav");
+    File.WriteAllBytes(path, valid);
+    bool openOk;
+    using (var opened = StoneEngine.Save.Serialization.SaveFileReader.Open(path))
+        openOk = opened.MetadataJson.Contains("crc") && opened.IsStreaming;
+    File.WriteAllBytes(path, tampered);
+    bool openTamperRejected = false;
+    try { using var _ = StoneEngine.Save.Serialization.SaveFileReader.Open(path); }
+    catch (InvalidDataException) { openTamperRejected = true; }
+    Check(openOk && openTamperRejected, "SAVECRC 流式 Open(path)：合法通过 / 篡改拒绝",
+        $"ok={openOk} tamperRejected={openTamperRejected}");
+}
+catch (Exception ex)
+{
+    Check(false, "SAVECRC 测试块异常", ex.ToString());
+}
+finally
+{
+    try { Directory.Delete(saveCrcDir, true); } catch { }
+}
+Console.WriteLine(fail == saveCrcBase ? "SAVECRC_ALL_PASS" : $"SAVECRC_FAILED={fail - saveCrcBase}");
+
+// ===================== 物理/渲染插值（opt-in；逻辑 Transform 不变） =====================
+int interpBase = fail;
+try
+{
+    var inode = new StoneEngine.Nodes.Node("interp_parent");
+    inode.Transform.Position = new Microsoft.Xna.Framework.Vector3(100f, 50f, 0f);
+    var ichild = new StoneEngine.Nodes.Node("interp_child");
+    ichild.Transform.Position = new Microsoft.Xna.Framework.Vector3(10f, 5f, 0f);
+    inode.AddChild(ichild);
+
+    // ① 默认关闭：即便处于渲染作用域也读真实 Transform
+    StoneEngine.Components.RenderInterpolation.Enabled = false;
+    StoneEngine.Components.RenderInterpolation.BeginFixedStep();
+    inode.Transform.SetRenderInterpolationPose(
+        new Microsoft.Xna.Framework.Vector3(0f, 0f, 0f), Microsoft.Xna.Framework.Quaternion.Identity,
+        new Microsoft.Xna.Framework.Vector3(100f, 50f, 0f), Microsoft.Xna.Framework.Quaternion.Identity);
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(0.5f);
+    var interpOffPos = inode.Transform.GetWorldPosition2D();
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    Check(MathF.Abs(interpOffPos.X - 100f) < 1e-3f && MathF.Abs(interpOffPos.Y - 50f) < 1e-3f,
+        "INTERP 默认关闭：渲染期也不插值（读逻辑位置）", $"pos=({interpOffPos.X:0.##},{interpOffPos.Y:0.##})");
+
+    // ② 开启：α=0.5 取中值；子树继承；渲染外恢复逻辑值
+    StoneEngine.Components.RenderInterpolation.Enabled = true;
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(0.5f);
+    var interpMid = inode.Transform.GetWorldPosition2D();
+    var interpChildMid = ichild.Transform.GetWorldPosition2D();
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    var interpOutside = inode.Transform.GetWorldPosition2D();
+    var interpChildOutside = ichild.Transform.GetWorldPosition2D();
+    Check(MathF.Abs(interpMid.X - 50f) < 1e-3f && MathF.Abs(interpMid.Y - 25f) < 1e-3f,
+        "INTERP α=0.5 渲染期世界位置取前后中值（0,0→100,50 ⇒ 50,25）",
+        $"mid=({interpMid.X:0.##},{interpMid.Y:0.##})");
+    Check(MathF.Abs(interpOutside.X - 100f) < 1e-3f && MathF.Abs(interpOutside.Y - 50f) < 1e-3f
+          && MathF.Abs(interpChildOutside.X - 110f) < 1e-3f && MathF.Abs(interpChildOutside.Y - 55f) < 1e-3f,
+        "INTERP 渲染作用域外仍读逻辑 Transform（父 100,50 / 子 110,55）",
+        $"parent=({interpOutside.X:0.##},{interpOutside.Y:0.##}) child=({interpChildOutside.X:0.##},{interpChildOutside.Y:0.##})");
+    Check(MathF.Abs(interpChildMid.X - 60f) < 1e-3f && MathF.Abs(interpChildMid.Y - 30f) < 1e-3f,
+        "INTERP 子树继承父级插值（子局部 10,5 ⇒ 渲染 60,30）",
+        $"childMid=({interpChildMid.X:0.##},{interpChildMid.Y:0.##})");
+
+    // ③ α 端点：0 = 前一位姿，1 = 当前位姿
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(0f);
+    var interpA0 = inode.Transform.GetWorldPosition2D();
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(1f);
+    var interpA1 = inode.Transform.GetWorldPosition2D();
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    Check(MathF.Abs(interpA0.X) < 1e-3f && MathF.Abs(interpA1.X - 100f) < 1e-3f,
+        "INTERP α 端点：0→前一位姿(0)、1→当前位姿(100)", $"a0={interpA0.X:0.##} a1={interpA1.X:0.##}");
+
+    // ④ 位姿过期（新一轮固定步未登记）⇒ 回退真实 Transform
+    StoneEngine.Components.RenderInterpolation.BeginFixedStep();
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(0.5f);
+    var interpStale = inode.Transform.GetWorldPosition2D();
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    Check(MathF.Abs(interpStale.X - 100f) < 1e-3f && MathF.Abs(interpStale.Y - 50f) < 1e-3f,
+        "INTERP 位姿过期（刚体未刷新）回退真实 Transform", $"stale=({interpStale.X:0.##},{interpStale.Y:0.##})");
+
+    // ⑤ 传送阈值（>512px 不插值）
+    StoneEngine.Components.RenderInterpolation.BeginFixedStep();
+    inode.Transform.SetRenderInterpolationPose(
+        new Microsoft.Xna.Framework.Vector3(0f, 0f, 0f), Microsoft.Xna.Framework.Quaternion.Identity,
+        new Microsoft.Xna.Framework.Vector3(2000f, 0f, 0f), Microsoft.Xna.Framework.Quaternion.Identity);
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(0.5f);
+    var interpTeleport = inode.Transform.GetWorldPosition2D();
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    Check(MathF.Abs(interpTeleport.X - 2000f) < 1e-3f,
+        "INTERP 传送（位移>512px）不插值、直接当前位姿", $"x={interpTeleport.X:0.##}");
+
+    // ⑥ 旋转插值（最短弧 slerp：0→90° 中值 45°）
+    StoneEngine.Components.RenderInterpolation.BeginFixedStep();
+    var interpQ90 = Microsoft.Xna.Framework.Quaternion.CreateFromAxisAngle(
+        Microsoft.Xna.Framework.Vector3.UnitZ, MathF.PI / 2f);
+    inode.Transform.SetRenderInterpolationPose(
+        new Microsoft.Xna.Framework.Vector3(0f, 0f, 0f), Microsoft.Xna.Framework.Quaternion.Identity,
+        new Microsoft.Xna.Framework.Vector3(0f, 0f, 0f), interpQ90);
+    StoneEngine.Components.RenderInterpolation.BeginRenderFrame(0.5f);
+    var interpRotMid = inode.Transform.GetWorldRotation2D();
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    Check(MathF.Abs(interpRotMid - MathF.PI / 4f) < 0.02f,
+        "INTERP 旋转 slerp：0→90° 中值 ≈45°", $"deg={interpRotMid * 180f / MathF.PI:0.##}");
+}
+catch (Exception ex)
+{
+    Check(false, "INTERP 测试块异常", ex.ToString());
+}
+finally
+{
+    StoneEngine.Components.RenderInterpolation.EndRenderFrame();
+    StoneEngine.Components.RenderInterpolation.Enabled = false;
+}
+Console.WriteLine(fail == interpBase ? "INTERP_ALL_PASS" : $"INTERP_FAILED={fail - interpBase}");
+
+// ===================== 最小 Profiler：纯统计滚动窗口（FrameStatsWindow） =====================
+int profilerBase = fail;
+{
+    var pwin = new StoneEngine.Diagnostics.FrameStatsWindow(4);
+    var pempty = pwin.Snapshot();
+    Check(pempty.SampleCount == 0 && pempty.TotalFrames == 0 && pempty.FpsAvg == 0f,
+        "PROFILER 空窗口快照为 0", $"count={pempty.SampleCount} total={pempty.TotalFrames}");
+
+    for (int i = 1; i <= 5; i++)
+    {
+        pwin.Add(new StoneEngine.Diagnostics.FrameSample
+        {
+            FrameMs = i * 10f,
+            UpdateMs = 2f,
+            FixedMs = 1f,
+            DrawMs = 5f,
+            FixedSteps = 1,
+            AllocBytes = 2048,
+            Gen0Delta = 1,
+            ManagedHeapBytes = 64L * 1024 * 1024,
+            WorkingSetBytes = 128L * 1024 * 1024,
+        });
+    }
+    var psnap = pwin.Snapshot();
+    Check(psnap.SampleCount == 4 && psnap.TotalFrames == 5 && MathF.Abs(psnap.Last.FrameMs - 50f) < 1e-3f,
+        "PROFILER 环形窗口：容量 4 写 5 帧 ⇒ 保留最近 4 帧（20/30/40/50，Last=50）",
+        $"sample={psnap.SampleCount} total={psnap.TotalFrames} last={psnap.Last.FrameMs}");
+    Check(MathF.Abs(psnap.FrameMsAvg - 35f) < 1e-3f && MathF.Abs(psnap.FrameMsMin - 20f) < 1e-3f
+          && MathF.Abs(psnap.FrameMsMax - 50f) < 1e-3f && MathF.Abs(psnap.FrameMsP99 - 50f) < 1e-3f
+          && MathF.Abs(psnap.FpsAvg - 1000f / 35f) < 0.05f,
+        "PROFILER 汇总：avg=35 min=20 max=50 p99=50 fps≈28.57",
+        $"avg={psnap.FrameMsAvg:0.##} min={psnap.FrameMsMin:0.##} max={psnap.FrameMsMax:0.##} p99={psnap.FrameMsP99:0.##} fps={psnap.FpsAvg:0.##}");
+    Check(MathF.Abs(psnap.UpdateMsAvg - 2f) < 1e-3f && MathF.Abs(psnap.FixedMsAvg - 1f) < 1e-3f
+          && MathF.Abs(psnap.DrawMsAvg - 5f) < 1e-3f && MathF.Abs(psnap.FixedStepsAvg - 1f) < 1e-3f
+          && MathF.Abs(psnap.AllocKbPerFrameAvg - 2f) < 1e-3f && MathF.Abs(psnap.Gen0PerFrameAvg - 1f) < 1e-3f
+          && MathF.Abs(psnap.ManagedHeapMb - 64f) < 1e-3f && MathF.Abs(psnap.WorkingSetMb - 128f) < 1e-3f,
+        "PROFILER 各阶段均值/分配/堆/工作集统计正确",
+        $"upd={psnap.UpdateMsAvg:0.##} fixed={psnap.FixedMsAvg:0.##} draw={psnap.DrawMsAvg:0.##} allocKB={psnap.AllocKbPerFrameAvg:0.##} gen0={psnap.Gen0PerFrameAvg:0.##} heap={psnap.ManagedHeapMb:0.#} ws={psnap.WorkingSetMb:0.#}");
+
+    pwin.Clear();
+    var pcleared = pwin.Snapshot();
+    Check(pwin.Count == 0 && pcleared.SampleCount == 0 && pcleared.TotalFrames == 0,
+        "PROFILER Clear 清空窗口与累计帧数", $"count={pwin.Count} total={pcleared.TotalFrames}");
+}
+Console.WriteLine(fail == profilerBase ? "PROFILER_ALL_PASS" : $"PROFILER_FAILED={fail - profilerBase}");
+
+// ===================== 瓦片覆盖块异步写队列（后台写 / 合并 / 快照合并 / 目录切换落盘） =====================
+int chunkAsyncBase = fail;
+string chunkAsyncDir = Path.Combine(Path.GetTempPath(), "stone_chunk_async_" + Guid.NewGuid().ToString("N"));
+string chunkAsyncDir2 = chunkAsyncDir + "_next";
+try
+{
+    var chMap = MakeProbeMap(32, 32, 16, 16, chunked: true, chunkSize: 16);   // 2×2 块
+    chMap.SetSaveDirectory(chunkAsyncDir);
+    var chunks = chMap.Chunks!;
+    chMap.SetTile(0, 1, 1, 5);   // 块 (0,0) 的 (1,1)
+
+    Check(chunks.PendingWriteCount == 0 && chunks.DirtyChunkCount > 0,
+        "CHUNKASYNC 前置：有脏块、待写队列为空", $"dirty={chunks.DirtyChunkCount} pending={chunks.PendingWriteCount}");
+
+    // ① SaveChunkAsync：真实异步任务，await 后文件落盘且内容正确（STCH 头 9 字节 + 16×16 ushort）
+    Task writeTask = chMap.SaveChunkAsync(0, 0, 0);
+    writeTask.GetAwaiter().GetResult();
+    string chFile00 = Path.Combine(chunkAsyncDir, "L0_C0_0.chunk");
+    bool file00Ok = File.Exists(chFile00);
+    ushort gid00 = 0;
+    if (file00Ok)
+    {
+        byte[] fb = File.ReadAllBytes(chFile00);
+        if (fb.Length >= 9 + 16 * 16 * 2) gid00 = BitConverter.ToUInt16(fb, 9 + (1 * 16 + 1) * 2);
+    }
+    Check(file00Ok && gid00 == 5 && chunks.PendingWriteCount == 0 && chunks.DirtyChunkCount == 0,
+        "CHUNKASYNC SaveChunkAsync 等待写入完成：覆盖块落盘且字节内容正确、脏标记清除",
+        $"file={file00Ok} gid={gid00} dirty={chunks.DirtyChunkCount} pending={chunks.PendingWriteCount}");
+
+    // ② 同块再次编辑后不等落盘立即 CaptureOverrides：快照必须包含最新修改（磁盘 ∪ pending ∪ 脏内存 合并）
+    chMap.SetTile(0, 1, 1, 9);
+    chMap.SaveChunk(0, 0, 0);   // 异步入队（不等待）
+    var capOverrides = chunks.CaptureOverrides();
+    var capO = capOverrides.FirstOrDefault(o => o.LayerIndex == 0 && o.ChunkX == 0 && o.ChunkY == 0);
+    bool capOk = capO != null && capO.Gids != null && capO.Gids[1 * 16 + 1] == 9;
+    chunks.FlushPendingWrites();
+    Check(capOk, "CHUNKASYNC 编辑后立即 CaptureOverrides：快照含最新 gid=9（pending/内存合并）",
+        $"found={capO != null} gid={(capO?.Gids != null ? capO.Gids[1 * 16 + 1] : -1)} pendingAfter={chunks.PendingWriteCount}");
+
+    // ③ 切换存档目录前自动落盘旧目录（不丢块）
+    chMap.SetTile(0, 20, 1, 7);   // 块 (1,0)
+    chMap.SaveChunk(0, 1, 0);     // 异步入队，随即切目录
+    chMap.SetSaveDirectory(chunkAsyncDir2);
+    bool oldDirFlushed = File.Exists(Path.Combine(chunkAsyncDir, "L0_C1_0.chunk")) && chunks.PendingWriteCount == 0;
+    Check(oldDirFlushed, "CHUNKASYNC SetSaveDirectory 切换前自动 flush 旧目录（不丢块）",
+        $"oldFile={File.Exists(Path.Combine(chunkAsyncDir, "L0_C1_0.chunk"))} pending={chunks.PendingWriteCount}");
+
+    // ④ Save() 阻塞等待全部落盘（显式保存语义）
+    chMap.SetTile(0, 20, 1, 11);
+    chMap.Save();
+    string newDirFile = Path.Combine(chunkAsyncDir2, "L0_C1_0.chunk");
+    bool newDirOk = File.Exists(newDirFile) && chunks.PendingWriteCount == 0;
+    Check(newDirOk, "CHUNKASYNC Save() 写入当前目录并等待落盘完成",
+        $"newFile={File.Exists(newDirFile)} pending={chunks.PendingWriteCount}");
+}
+catch (Exception ex)
+{
+    Check(false, "CHUNKASYNC 测试块异常", ex.ToString());
+}
+finally
+{
+    try { if (Directory.Exists(chunkAsyncDir)) Directory.Delete(chunkAsyncDir, true); } catch { }
+    try { if (Directory.Exists(chunkAsyncDir2)) Directory.Delete(chunkAsyncDir2, true); } catch { }
+}
+Console.WriteLine(fail == chunkAsyncBase ? "CHUNKASYNC_ALL_PASS" : $"CHUNKASYNC_FAILED={fail - chunkAsyncBase}");
+
+// ===================== 节点 Enabled：场景装配后保持文档状态（编辑器「启用」复选框） =====================
+int nodeEnabledBase = fail;
+try
+{
+    var neReg = new StoneEngine.SceneAssets.SceneComponentRegistry();
+    neReg.Register(typeof(StoneEngine.Components.Transform));
+    var neBuilder = new StoneEngine.SceneAssets.SceneBuilder(neReg);
+    var neWarnings = new List<string>();
+
+    var offDoc = new StoneEngine.SceneAssets.SceneNodeData { Name = "DisabledByChecker", Enabled = false };
+    var onDoc = new StoneEngine.SceneAssets.SceneNodeData { Name = "EnabledByChecker", Enabled = true };
+    var offNode = neBuilder.BuildNode(offDoc, neWarnings);
+    var onNode = neBuilder.BuildNode(onDoc, neWarnings);
+    Check(!offNode.Enabled && onNode.Enabled,
+        "NODEENABLED BuildNode 回填：data.Enabled=false/true 写入节点",
+        $"off={offNode.Enabled} on={onNode.Enabled}");
+
+    // 挂树路径（NodeTree.InitializeSubtree）与直接 Initialize 走同一个 InitializeCore；
+    // 控制台无 EngineGame，这里直接驱动 InitializeCore，断言显式 false 不被默认启用覆盖。
+    ((StoneEngine.Core.IInitializableDriver)offNode).Initialize();
+    ((StoneEngine.Core.IInitializableDriver)onNode).Initialize();
+    Check(!offNode.Enabled && onNode.Enabled,
+        "NODEENABLED 节点初始化后不覆盖 data.Enabled（旧 InitializeCore 无条件置 true 会 FAIL）",
+        $"off={offNode.Enabled} on={onNode.Enabled}");
+
+    // 反向保障：未显式设置的普通节点初始化后仍默认启用（不能为了修 bug 让全场禁用）
+    var neDefault = new StoneEngine.Nodes.Node("DefaultEnabledNode");
+    ((StoneEngine.Core.IInitializableDriver)neDefault).Initialize();
+    Check(neDefault.Enabled, "NODEENABLED 未显式设置的节点初始化后默认启用", $"enabled={neDefault.Enabled}");
+
+    // 更新链：禁用节点不驱动组件，启用节点只驱动一次
+    ExternalUpdateProbe.Reset();
+    var neOffProbe = offNode.AddComponent<ExternalUpdateProbe>();
+    neOffProbe.Label = "off-node"; neOffProbe.Enabled = true;
+    var neOnProbe = onNode.AddComponent<ExternalUpdateProbe>();
+    neOnProbe.Label = "on-node"; neOnProbe.Enabled = true;
+    var neGameTime = new Microsoft.Xna.Framework.GameTime(TimeSpan.FromSeconds(1.0 / 60), TimeSpan.FromSeconds(1.0 / 60));
+    ((StoneEngine.Core.IUpdatableDriver)offNode).Update(neGameTime);
+    ((StoneEngine.Core.IUpdatableDriver)onNode).Update(neGameTime);
+    Check(neOffProbe.UpdateCount == 0 && neOnProbe.UpdateCount == 1,
+        "NODEENABLED 节点更新链跳过禁用节点、驱动启用节点一次",
+        $"off={neOffProbe.UpdateCount} on={neOnProbe.UpdateCount}");
+    Check(ExternalUpdateProbe.Sequence.SequenceEqual(new[] { "on-node" }),
+        "NODEENABLED 禁用节点组件不进入更新序列", $"[{string.Join(",", ExternalUpdateProbe.Sequence)}]");
+}
+catch (Exception ex)
+{
+    Check(false, "NODEENABLED 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == nodeEnabledBase ? "NODEENABLED_ALL_PASS" : $"NODEENABLED_FAILED={fail - nodeEnabledBase}");
+
 internal sealed class GuiEventProbeDispatcher : StoneEngine.GUI.IGuiEventDispatcher
 {
     public List<string> Names { get; } = new();
@@ -14991,6 +15874,11 @@ internal sealed class StubTileCamera : StoneEngine.Core.ICamera2D
     public int Priority { get; set; }
     public bool Enabled { get; set; } = true;
     public object Tag { get; set; } = new object();
+
+    // 阶段 3 相机栈契约（探针相机不参与栈，取默认值即零行为变更）。
+    public ulong CullingMask { get; set; } = ulong.MaxValue;
+    public bool ParticipatesInStack { get; set; }
+    public StoneEngine.Core.CameraStackBlendMode StackBlend { get; set; } = StoneEngine.Core.CameraStackBlendMode.Override;
 
     /// <summary>参与逆矩阵的"渲染目标"尺寸（与传给 ComputeVisibleTileRange 的 vpW/vpH 一致）。</summary>
     public int ViewportWidth { get; set; } = 800;
@@ -15137,6 +16025,11 @@ internal sealed class ProbeCamera2D : StoneEngine.Core.ICamera2D
     public bool Enabled { get; set; } = true;
     public object? Tag { get; set; }
 
+    // 阶段 3 相机栈契约（探针不参与栈，默认值 = 零行为变更）。
+    public ulong CullingMask { get; set; } = ulong.MaxValue;
+    public bool ParticipatesInStack { get; set; }
+    public StoneEngine.Core.CameraStackBlendMode StackBlend { get; set; } = StoneEngine.Core.CameraStackBlendMode.Override;
+
     /// <summary>世界 → 设计空间：先平移到相机原点再缩放（与真实相机同量级的不同变换，足够区分"是否乘了相机"）。</summary>
     public Microsoft.Xna.Framework.Matrix GetViewMatrix()
         => Microsoft.Xna.Framework.Matrix.CreateTranslation(-_position.X, -_position.Y, 0f)
@@ -15195,4 +16088,29 @@ internal sealed class GuiCallbackProbe
 
     [StoneEngine.Core.EventCallback(Label = "退出游戏")]
     void ExitGame() => Fired = true;
+}
+
+/// <summary>
+/// 阶段 5（YSORT）排序探针：只承载排序需要的字段，避免依赖真实渲染器/图形设备。
+/// <para>★ 故意<b>不</b>实现 <c>ITransform2DRenderable</c>：这样"世界 Y 由外部字典提供"的口径
+/// 与生产路径（收集期登记）一致，测的是比较器而不是探针自己。</para>
+/// </summary>
+internal sealed class SortProbe : StoneEngine.Rendering.IRenderable<StoneEngine.Rendering.IRenderer>
+{
+    public StoneEngine.Rendering.RenderLayer Layer { get; set; } = StoneEngine.Rendering.RenderLayer.Default;
+    public int Order { get; set; }
+    public float Depth { get; set; }
+    public bool Visible { get; set; } = true;
+
+    /// <summary>仅用于断言输出可读。</summary>
+    public string Name = "";
+
+    public Type GetMatchRendererType() => typeof(SortProbe);
+
+#pragma warning disable CS0067 // 排序测试不订阅这些事件
+    public event EventHandler<EventArgs>? RenderLayerChanged;
+    public event EventHandler<EventArgs>? RenderOrderChanged;
+    public event EventHandler<EventArgs>? RenderDepthChanged;
+    public event EventHandler<EventArgs>? VisableChanged;
+#pragma warning restore CS0067
 }

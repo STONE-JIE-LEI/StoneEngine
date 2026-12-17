@@ -20,11 +20,14 @@
 		<EmbeddedResource Include="shaders_sources\bloom.mgfxo"></EmbeddedResource>
 		<!-- 内置文本基础着色器（描边/阴影/发光，TextRenderer 默认叠加，不可移除） -->
 		<EmbeddedResource Include="shaders_sources\text.mgfxo"></EmbeddedResource>
+  <!-- MSDF 文本着色器（任意缩放锐利；由 shaders_sources/msdf.fx 构建期编译） -->
+  <EmbeddedResource Include="shaders_sources\msdf.mgfxo"></EmbeddedResource>
 		<!-- 输出变换着色器（HDR → tonemap → sRGB 编码；仅线性工作流使用） -->
 		<EmbeddedResource Include="shaders_sources\tonemap.mgfxo"></EmbeddedResource>
 		<EmbeddedResource Include= "font_sources\source_han_sans_16px_regular.spritefont"></EmbeddedResource>
 		<!-- 内置思源黑体 .otf 字体文件（FontStashSharp 运行时加载） -->
-		<EmbeddedResource Include="font_sources\SourceHanSansSC-Regular-2.otf"></EmbeddedResource>
+		<!-- 内置思源黑体 TTF（由 -2.otf 转 glyf 得到，ImGui 的 stb_truetype 只认 TrueType 轮廓） -->
+  <EmbeddedResource Include="font_sources\SourceHanSansSC-Regular.ttf"></EmbeddedResource>
 	</ItemGroup>
 	<ItemGroup>
 	  <PackageReference Include="FontStashSharp.MonoGame" Version="1.5.6" />

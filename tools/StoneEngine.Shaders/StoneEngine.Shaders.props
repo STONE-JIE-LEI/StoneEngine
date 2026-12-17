@@ -33,7 +33,7 @@
   <!--
     定位 mgfxc 运行包（MonoGame.Framework.Content.Pipeline）。
     优先使用 NuGet restore 自动生成的包根属性 $(PkgMonoGame_Framework_Content_Pipeline)
-    （真实包结构见 C:\Users\STONE\.nuget\packages\monogame.framework.content.pipeline\3.8.4.1）：
+    （包结构以 NuGet 缓存中的 monogame.framework.content.pipeline 3.8.4.1 为准）：
       contentFiles\any\net8.0\mgfxc.dll
       lib\net8.0\CppNet.dll
       lib\net8.0\MonoGame.Framework.Content.Pipeline.dll

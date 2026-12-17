@@ -94,7 +94,9 @@ namespace StoneEngine.Editor.UI.Graph
 
         public void Do()
         {
-            if (_document.FindEdge(_edge.FromNode, _edge.FromPort, _edge.ToNode, _edge.ToPort) != null) return;
+            // ★ 默认（动画状态机）同端点只允许一条；允许并行过渡的宿主（AI 状态机）按引用增删，保留同端点多条。
+            if (!_host.AllowParallelEdges && _document.FindEdge(_edge.FromNode, _edge.FromPort, _edge.ToNode, _edge.ToPort) != null) return;
+            if (_document.Edges.Contains(_edge)) return;
             _document.Edges.Add(_edge);
             _host.OnEdgeCreated(_document, _edge);
         }
@@ -102,8 +104,7 @@ namespace StoneEngine.Editor.UI.Graph
         public void Undo()
         {
             _host.OnEdgeDeleted(_document, _edge);
-            var existing = _document.FindEdge(_edge.FromNode, _edge.FromPort, _edge.ToNode, _edge.ToPort);
-            if (existing != null) _document.Edges.Remove(existing);
+            _document.Edges.Remove(_edge);
         }
     }
 
@@ -126,14 +127,13 @@ namespace StoneEngine.Editor.UI.Graph
         public void Do()
         {
             _host.OnEdgeDeleted(_document, _edge);
-            var existing = _document.FindEdge(_edge.FromNode, _edge.FromPort, _edge.ToNode, _edge.ToPort);
-            if (existing != null) _document.Edges.Remove(existing);
+            // ★ 按引用删除：并行过渡（同端点多条）时不会误删同端点的另一条。
+            _document.Edges.Remove(_edge);
         }
 
         public void Undo()
         {
-            if (_document.FindEdge(_edge.FromNode, _edge.FromPort, _edge.ToNode, _edge.ToPort) == null)
-                _document.Edges.Add(_edge);
+            if (!_document.Edges.Contains(_edge)) _document.Edges.Add(_edge);
             _host.OnEdgeCreated(_document, _edge);
         }
     }

@@ -483,6 +483,8 @@ namespace StoneEngine.Tilemap
         /// </summary>
         public void SetData(TileMapData data)
         {
+            // 旧分块调度器的异步覆盖块写入先落盘（之后会被新调度器替换，避免新调度器读盘时读到旧内容）。
+            _chunkManager?.FlushPendingWrites();
             _data = data ?? throw new ArgumentNullException(nameof(data));
             RebuildLayers();
 
@@ -541,14 +543,17 @@ namespace StoneEngine.Tilemap
             _chunkManager?.SetSaveDirectory(_saveDirectory);
         }
 
-        /// <summary>保存所有已装载的脏 chunk 到存档目录。</summary>
+        /// <summary>保存所有已装载的脏 chunk 到存档目录（入队后等待全部落盘）。</summary>
         public void Save() => _chunkManager?.Save();
 
-        /// <summary>保存单个 chunk。</summary>
+        /// <summary>等待分块覆盖块的异步写入全部完成（无分块调度器或已被替换时为 true）。</summary>
+        public bool FlushChunkWrites(int timeoutMs = 10000) => _chunkManager?.FlushPendingWrites(timeoutMs) ?? true;
+
+        /// <summary>保存单个 chunk（异步入队；需要确保落盘请用 <see cref="FlushChunkWrites"/> 或 <see cref="Save"/>）。</summary>
         public void SaveChunk(int layerIndex, int cx, int cy) =>
             _chunkManager?.SaveChunk(layerIndex, cx, cy);
 
-        /// <summary>异步保存单个 chunk（本期同步实现，签名预留）。</summary>
+        /// <summary>异步保存单个 chunk：返回的任务在后台写入完成时结束（true=成功）。</summary>
         public Task SaveChunkAsync(int layerIndex, int cx, int cy) =>
             _chunkManager?.SaveChunkAsync(layerIndex, cx, cy) ?? Task.CompletedTask;
 

@@ -1,0 +1,408 @@
+{
+  "FormatVersion": 2,
+  "Name": "AIDemo",
+  "Guid": "4f6cd2ff-dbe4-4181-be86-e545b696cca2",
+  "ClearColor": "#4a4a4aff",
+  "UsePhysics": false,
+  "TimeScale": 1,
+  "SubScenes": [],
+  "Root": {
+    "Name": "Root",
+    "Guid": "718062fa-06e6-44de-9ada-eab6e96d4bf0",
+    "Id": 0,
+    "Enabled": true,
+    "IsReadOnly": false,
+    "TimeScaleMode": "Multiply",
+    "TimeScale": 1,
+    "Properties": {},
+    "Components": [],
+    "Children": [
+      {
+        "Name": "MainCameraNode",
+        "Guid": "49dd24e3-3a3e-4e98-a94b-439c4acc9e2c",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                0,
+                0,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "Scale": [
+                1,
+                0.0025000002,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Camera2D",
+            "Properties": {
+              "IsMainCamera": true,
+              "Offset": [
+                0,
+                0
+              ],
+              "PixelSnap": true,
+              "Priority": 999,
+              "Rotation": 0,
+              "SmoothMotion": true,
+              "Zoom": 1,
+              "ParticipatesInStack": false,
+              "StackBlend": "Override",
+              "Enabled": true,
+              "Name": "Camera2D",
+              "UserTag": ""
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "Arena",
+        "Guid": "ba2d8ac3-68d0-443a-b68c-dea0b582289b",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                0,
+                0,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "Layer": "Background",
+              "Order": -100,
+              "Color": "#ffffffff",
+              "TextureName": "Assets/textures/ai_arena",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": false,
+              "Depth": 0,
+              "Opacity": 1,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeAbsolute": [
+                640,
+                384
+              ],
+              "SizeMode": "None",
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": []
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "Player",
+        "Guid": "06582acd-2df1-4ad5-ac8e-88dd6bf03c1d",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                208.0,
+                -112.0,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0.0,
+                1.0
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "Layer": "Default",
+              "Order": 20,
+              "Color": "#ffbfefff",
+              "TextureName": "Assets/textures/ai_player",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": false,
+              "Depth": 0,
+              "Opacity": 1,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeAbsolute": [
+                32,
+                32
+              ],
+              "SizeMode": "None",
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": []
+            }
+          },
+          {
+            "Type": "StoneEngine.Script.API.ScriptComponent",
+            "Properties": {
+              "Enabled": true,
+              "Name": "ScriptComponent",
+              "UserTag": "",
+              "ScriptTypeFullName": "AIDemo.Scripts.PlayerController"
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "Enemy",
+        "Guid": "faf91ce3-d41a-4294-9a70-1f49e338ecc8",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                -238.62051,
+                112.33623,
+                0
+              ],
+              "Rotation": [
+                -0,
+                -0,
+                -0.22975287,
+                0.973249
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "Layer": "Default",
+              "Order": 20,
+              "Color": "#ff9a9aff",
+              "TextureName": "Assets/textures/ai_enemy",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": false,
+              "Depth": 0,
+              "Opacity": 1,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeAbsolute": [
+                32,
+                32
+              ],
+              "SizeMode": "None",
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": []
+            }
+          },
+          {
+            "Type": "StoneEngine.AI.Components.ChaseAgentComponent",
+            "Properties": {
+              "Enabled": true,
+              "NavGridAsset": "ai/arena",
+              "TargetNodeName": "Player",
+              "TargetTag": "",
+              "MaxSpeed": 110.0,
+              "Acceleration": 500.0,
+              "StopDistance": 12.0,
+              "DirectChaseRange": 140.0,
+              "RepathInterval": 0.4,
+              "RequireLineOfSightForDirect": true,
+              "UseDirectChase": true,
+              "MoveTransform": true,
+              "Name": "ChaseAgentComponent",
+              "UserTag": "",
+              "FixedUpdateOrder": 0,
+              "UpdateOrder": 0
+            }
+          },
+          {
+            "Type": "StoneEngine.AI.Components.AIPerceptionComponent",
+            "Properties": {
+              "Enabled": true,
+              "NavGridAsset": "ai/arena",
+              "TargetNodeName": "Player",
+              "TargetTag": "",
+              "VisionRange": 260.0,
+              "VisionAngleDegrees": 100.0,
+              "HearingRange": 120.0,
+              "Name": "AIPerceptionComponent",
+              "UserTag": "",
+              "FixedUpdateOrder": 0,
+              "UpdateOrder": 0
+            }
+          },
+          {
+            "Type": "StoneEngine.AI.Components.AIStateMachineComponent",
+            "Properties": {
+              "Enabled": true,
+              "StateMachineAsset": "ai/guard",
+              "AutoTick": true,
+              "Name": "AIStateMachineComponent",
+              "UserTag": "",
+              "FixedUpdateOrder": 0,
+              "UpdateOrder": 0
+            }
+          },
+          {
+            "Type": "StoneEngine.Script.API.ScriptComponent",
+            "Properties": {
+              "Enabled": true,
+              "ScriptTypeFullName": "AIDemo.Scripts.GuardBrain",
+              "Name": "ScriptComponent",
+              "UserTag": ""
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      }
+    ],
+    "IsTemplateRoot": false,
+    "TemplateRevision": 0
+  }
+}

@@ -24,6 +24,7 @@
 | 16 | 组合场景（多场景 / 子场景：格式 + 装配 + 工作区）| [16-scene-graph.md](16-scene-graph.md) |
 | 17 | 独立 Play 运行与工程目录布局（F5/F6 / game.json / 输出目录）| [17-play-and-layout.md](17-play-and-layout.md) |
 | 18 | 引擎级配置与 EngineGame 组件检查器 | [18-engine-settings.md](18-engine-settings.md) |
+| 19 | AI 系统（寻路 / 追击 / 感知 / AI 状态机 / 行为树）| [19-ai.md](19-ai.md) |
 
 ## 阅读建议
 
@@ -34,6 +35,7 @@
   [../GUI-HANDOFF.md](../GUI-HANDOFF.md)。
 - 做「根场景 + 关卡/UI 子场景」的组合场景：16。
 - 加载/管理纹理、清单、图集等资产：14（资源加载与管理）。
+- 做敌人 AI / 寻路 / 追击 / 状态机：19（AI 系统）；演示工程 `templates/AIDemo`。
 - 想接入存档：直接看 13（含组件接入指南全文）。
 
 所有页面均以实际代码为准；与代码不一致处请以 [13-save-system](13-save-system.md)

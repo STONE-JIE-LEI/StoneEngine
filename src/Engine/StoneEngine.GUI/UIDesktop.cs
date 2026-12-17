@@ -80,6 +80,19 @@ namespace StoneEngine.GUI
             }
         }
 
+        /// <summary>
+        /// 编辑器视口指针缩放（RT 像素 → 设计空间；null 语义等价于 1:1）。Player 不设置。
+        /// <para>★ 表面 = 设计空间而指针来自面板像素时，必须靠它换算，否则命中整体偏移/缩放。</para>
+        /// </summary>
+        public Vector2 PointerScale
+        {
+            get => Desktop?.PointerScale ?? Vector2.One;
+            set
+            {
+                if (Desktop != null) Desktop.PointerScale = value;
+            }
+        }
+
         public UIDesktop()
         {
             Layer = RenderLayer.UI;
@@ -104,6 +117,8 @@ namespace StoneEngine.GUI
             BuildAssetTree(game);
             // 窗口 resize / 设备重置 → 按新的 BackBuffer 尺寸重新适配设计分辨率（Fit/Stretch）。
             Desktop.LayoutChanged += OnDesktopLayoutChanged;
+        Desktop.TextRasterFactorChanged += OnTextRasterFactorChanged;
+        StoneEngine.Rendering.Text.FontLoader.UiRasterScale = MathF.Max(2f, Desktop.TextRasterFactor);
 
             // 懒注册 UIRenderer：RendererCollection 对同类型重复注册会抛异常，注册前去重。
             if (game.RenderManager is RenderManager renderManager)
@@ -150,8 +165,11 @@ namespace StoneEngine.GUI
         }
 
         /// <summary>按 <see cref="GuiAsset"/> 从资源管理器读取 .gui.json 并构建控件树。</summary>
+        private EngineGame? _lastGame;
+
         private void BuildAssetTree(EngineGame game)
         {
+            _lastGame = game;
             if (string.IsNullOrWhiteSpace(GuiAsset)) return;
             try
             {
@@ -292,6 +310,21 @@ namespace StoneEngine.GUI
         {
             if (Desktop != null) RefitToTargetSize(Desktop.Width, Desktop.Height);
         }
+        /// <summary>
+        /// 文本光栅倍率变化（呈现缩放跨过 2×/3×/4×）：调高字体基准光栅倍率并重建界面树。
+        /// 只在整数档变化时触发，重建代价一次性（字形重新光栅化）。
+        /// </summary>
+        private void OnTextRasterFactorChanged(object? sender, EventArgs e)
+        {
+            float factor = MathF.Max(2f, Desktop.TextRasterFactor);
+            if (MathF.Abs(StoneEngine.Rendering.Text.FontLoader.UiRasterScale - factor) < 0.01f) return;
+            StoneEngine.Rendering.Text.FontLoader.UiRasterScale = factor;
+            // 关键：GuiFonts 按字号缓存字体实例；不清缓存的话重建树仍拿旧倍率的字形（实测毫无变化）。
+            GuiFonts.ResetCache();
+            // 重建控件树：所有控件按新倍率重新解析字体（布局仍是设计坐标，不改变）。
+            if (_guiAsset != null && _lastGame != null)
+                BuildAssetTree(_lastGame);
+        }
 
         /// <summary>
         /// 按指定目标尺寸重算并应用设计适配（Stretch）。
@@ -306,22 +339,21 @@ namespace StoneEngine.GUI
         public void RefitToTargetSize(int targetWidth, int targetHeight)
         {
             if (_guiAsset?.Root == null || Desktop == null || _controlMap.Count == 0) return;
-            // ★ 必须<b>等比</b>（Fit）而不是 Stretch：
-            //   Stretch 的两轴各自缩放，同一份资产在不同比例的表面上变形程度不同 ——
-            //   编辑器视口 680x480（1.42）而 Player 窗口 890x498（1.79）时，
-            //   按钮/字号/内边距的相对尺寸会对不上（实测设计 1024x576：
-            //   Player 0.869x0.865 ≈ 等比，编辑器 Stretch 则 0.664x0.833，横向被压 20%）。
-            //   等比 + 居中后，两边只剩"整体缩放不同"，控件形状与相对布局 100% 一致。
-            //   代价：表面比例 ≠ 设计比例时出现信箱边（这是"预览真实比例"的正确表现）。
-            GuiDesignTransform transform = GuiDesignTransform.Compute(
-                _guiAsset.DesignWidth, _guiAsset.DesignHeight, targetWidth, targetHeight,
-                GuiScaleMode.Fit);
-            // 诊断：编辑器视口与 Player 的"设计→表面"系数必须可比，否则同一份资产在两边
-            // 会得到不同的字号/固定像素尺寸（"看着几乎一样但对不上"的根因）。
+            // ★ 唯一模式（<see cref="GuiDesignTransform.RuntimeMode"/>）= None（1:1）：
+            //   UI 已改为「呈现后叠加」，绘制坐标空间就是呈现表面像素，所以这里<b>不做任何缩放</b>——
+            //   控件位置/尺寸/字号全是真实像素，编辑器视口与 Player 逐像素一致。
+            //   历史上这里写过 Fit（等比居中）与 Stretch（两轴铺满），两次都是"按表面排版、
+            //   按别的空间绘制"的补偿，反而造成编辑器与 Player 的尺寸对不上（实测 0.869x vs 0.664x）。
+            //   窗口尺寸变化只改表面尺寸，随动交给锚定（Anchor），UI 本身永不缩放。
+            // ★ 2026-12-12 深夜（UI 统一绘制模型）：布局**永远在设计画布里**。
+            //   根面板 = 设计画布尺寸；"放大到表面"由 Desktop 的呈现变换（_globalTransform）完成，
+            //   与编辑器视口/GUI 编辑预览同一套坐标 ⇒ 三处画面只差窗口大小。
+            GuiDesignTransform transform = new GuiDesignTransform(1f, 1f, 0f, 0f,
+                _guiAsset.DesignWidth, _guiAsset.DesignHeight);
             // 诊断（控制台面板可见，不刷 stdout）：编辑器视口与 Player 的"设计→表面"系数必须可比，
             // 否则同一份资产在两边会得到不同的字号/固定像素尺寸（"看着几乎一样但对不上"的根因）。
             StoneEngine.Core.DebugLog.Info(
-                $"[GUI适配] 设计 {_guiAsset.DesignWidth}x{_guiAsset.DesignHeight} → 表面 {targetWidth}x{targetHeight} " +
+                $"[GUI适配] 设计画布 {_guiAsset.DesignWidth}x{_guiAsset.DesignHeight}（布局空间恒定），呈现表面 {targetWidth}x{targetHeight} " +
                 $"scale={transform.ScaleX:F3}x{transform.ScaleY:F3}（uniform={transform.UniformScale:F3}）");
             GuiTreeBuilder.ApplyTree(_controlMap, _guiAsset, transform, _textureResolver,
                 recaptureAnchors: true, layoutOnly: true);
@@ -364,6 +396,7 @@ namespace StoneEngine.GUI
             if (Desktop != null)
             {
                 Desktop.LayoutChanged -= OnDesktopLayoutChanged;
+        Desktop.TextRasterFactorChanged -= OnTextRasterFactorChanged;
             }
             _controlMap.Clear();
             _guiAsset = null;

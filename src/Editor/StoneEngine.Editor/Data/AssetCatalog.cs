@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,7 +20,7 @@ namespace StoneEngine.Editor.Data
         /// .sepa 不含动画时序、不可被 Animator 引用，混在同一类别会让检查器「剪辑」下拉
         /// 出现永远播不了的 .sepa 条目（曾踩）。
         /// </summary>
-        public enum AssetKind { Texture, Audio, TileMap, Json, Gui, CompositeControl, Font, Animation, Sepa, StateMachine, PostProcessEffect, Shader, Theme, CanvasShape, NodeTemplate, LevelCatalog, Other }
+        public enum AssetKind { Texture, Audio, TileMap, Json, Gui, CompositeControl, Font, Animation, Sepa, StateMachine, PostProcessEffect, Shader, Theme, CanvasShape, NodeTemplate, LevelCatalog, NavGrid, AIStateMachine, Other }
 
         /// <summary>单个资产条目。</summary>
         public sealed record AssetEntry(string RelativePath, string Name, string Uri, string Extension, AssetKind Kind)
@@ -103,6 +103,12 @@ namespace StoneEngine.Editor.Data
         /// <summary>关卡目录（.lvlset；外壳场景的关卡槽引用）。</summary>
         public IReadOnlyList<AssetEntry> LevelCatalogs => _assets.Where(a => a.Kind == AssetKind.LevelCatalog).ToList();
 
+        /// <summary>AI 导航网格资产（.ainav；ChaseAgentComponent / AIPerceptionComponent / AI 工作台导航页使用）。</summary>
+        public IReadOnlyList<AssetEntry> NavGrids => _assets.Where(a => a.Kind == AssetKind.NavGrid).ToList();
+
+        /// <summary>AI 状态机资产（.aifsm；AIStateMachineComponent / AI 工作台状态机页使用）。</summary>
+        public IReadOnlyList<AssetEntry> AIStateMachines => _assets.Where(a => a.Kind == AssetKind.AIStateMachine).ToList();
+
         /// <summary>按名称查资产。</summary>
         public AssetEntry? Find(string name) => _assets.FirstOrDefault(a => a.Name == name);
 
@@ -125,6 +131,8 @@ namespace StoneEngine.Editor.Data
             AssetKind.CanvasShape => CanvasShapes,
             AssetKind.NodeTemplate => NodeTemplates,
             AssetKind.LevelCatalog => LevelCatalogs,
+            AssetKind.NavGrid => NavGrids,
+            AssetKind.AIStateMachine => AIStateMachines,
             _ => _assets,
         };
 

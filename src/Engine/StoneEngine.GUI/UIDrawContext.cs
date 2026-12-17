@@ -1,4 +1,4 @@
-﻿using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine;
 using StoneEngine.Core;
@@ -37,16 +37,18 @@ namespace StoneEngine.GUI
         private bool _batchOpen;
         private bool _batchClipped = true;
         private Matrix? _batchTransform;
+        private readonly float _textSupersampleScale;
 
         /// <summary>由 Desktop 每帧创建（internal：外部代码不应自行构造）。</summary>
         /// <param name="spriteBatch">GUI 专用 SpriteBatch（EngineGame.SpriteBatch）。</param>
         /// <param name="transform">桌面设计坐标 → 屏幕坐标的全局变换。</param>
         /// <param name="initialClip">帧起点裁剪区（屏幕空间，通常为整个后备缓冲）。</param>
-        internal UIDrawContext(SpriteBatch spriteBatch, Matrix transform, Rectangle initialClip)
+        internal UIDrawContext(SpriteBatch spriteBatch, Matrix transform, Rectangle initialClip, float textSupersampleScale = 0f)
         {
             _spriteBatch = spriteBatch;
             _device = spriteBatch.GraphicsDevice;
             _transform = transform;
+            _textSupersampleScale = MathF.Max(0f, textSupersampleScale);
             _clipStack = new Stack<Rectangle>();
             _clipStack.Push(initialClip);
         }
@@ -295,6 +297,14 @@ namespace StoneEngine.GUI
         public void DrawString(IFont font, string text, Vector2 position, Color color)
         {
             EnsureBatchOpen(nameof(DrawString));
+            // ★ 动态采样补偿（2026-12-13）：派生字体（字号 × k'）+ 1/k' 缩放 ⇒ 位置不变、栅格密度恒定。
+            if (_textSupersampleScale > 0f && !string.IsNullOrEmpty(text)
+                && TextSupersample.TryGetCompensated(font, _textSupersampleScale, out float ds, out _) is { } big)
+            {
+                big.DrawString(_spriteBatch, text, position, color, 0f, Vector2.Zero,
+                    new Vector2(ds, ds), SpriteEffects.None, 0f);
+                return;
+            }
             _spriteBatch.DrawString(font, text, position, color);
         }
 

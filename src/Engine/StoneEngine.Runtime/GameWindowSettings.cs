@@ -53,10 +53,13 @@ namespace StoneEngine.Runtime
         /// <summary>把非法/越界值收敛到可启动范围（构建前调用，避免运行期崩在 GraphicsDevice）。</summary>
         public void Normalize()
         {
-            VirtualWidth = ClampDimension(VirtualWidth, 1280);
-            VirtualHeight = ClampDimension(VirtualHeight, 720);
-            WindowWidth = ClampDimension(WindowWidth, 1024);
-            WindowHeight = ClampDimension(WindowHeight, 768);
+            WindowWidth = ClampDimension(WindowWidth, 1280);
+            WindowHeight = ClampDimension(WindowHeight, 720);
+            // ★ 2026-12-13：虚拟分辨率不再有独立来源 —— 它就是窗口尺寸（设计画布 = Play 窗口）。
+            //   手改 .smgproj / 旧工程里 1280×720 vs 1600×900 这种不一致，在 Normalize 时统一收敛，
+            //   避免"编辑器设计画布与 Player 窗口两个口径"的经典错位。
+            VirtualWidth = WindowWidth;
+            VirtualHeight = WindowHeight;
             if (TargetFrameRate < 0) TargetFrameRate = 0;
             if (string.IsNullOrWhiteSpace(AdapterMode)) AdapterMode = nameof(ViewportAdapterMode.LetterBox);
             if (!Enum.TryParse<ViewportAdapterMode>(AdapterMode.Trim(), ignoreCase: true, out var mode))

@@ -18,6 +18,15 @@ namespace StoneEngine.Editor.Data
         /// <summary>文件扩展名。</summary>
         public const string FileExtension = ".smgproj";
 
+        /// <summary>当前工程文件格式版本（v1：当前全部字段；旧文件缺省按 v1 处理）。</summary>
+        public const int CurrentFormatVersion = 1;
+
+        /// <summary>
+        /// 工程文件格式版本。高于 <see cref="CurrentFormatVersion"/> 的文件由更新版本引擎写入，
+        /// 当前引擎拒绝打开并提示升级，避免用旧版本静默丢字段。
+        /// </summary>
+        public int FormatVersion { get; set; } = CurrentFormatVersion;
+
         /// <summary>工程名（显示用）。</summary>
         public string Name { get; set; } = "NewProject";
 
@@ -117,6 +126,20 @@ namespace StoneEngine.Editor.Data
         /// </summary>
         public Dictionary<string, List<uint>> CustomTilePalettes { get; set; } = new();
 
+        // ========== 新建脚本模板（工程级；空/未启用 = 内置模板；随 .smgproj 保存） ==========
+
+        /// <summary>行为脚本是否使用自定义模板（需同时存在合法 <see cref="CustomScriptTemplateBehaviour"/>）。</summary>
+        public bool UseCustomScriptTemplateBehaviour { get; set; }
+
+        /// <summary>行为脚本自定义模板源码（占位符：<c>{{ClassName}}</c> 必填、<c>{{Namespace}}</c>、<c>{{ProjectName}}</c>）。</summary>
+        public string CustomScriptTemplateBehaviour { get; set; } = string.Empty;
+
+        /// <summary>全局脚本是否使用自定义模板（需同时存在合法 <see cref="CustomScriptTemplateGlobal"/>）。</summary>
+        public bool UseCustomScriptTemplateGlobal { get; set; }
+
+        /// <summary>全局脚本自定义模板源码（占位符同上）。</summary>
+        public string CustomScriptTemplateGlobal { get; set; } = string.Empty;
+
         // ========== 编辑器状态（保存工程时快照，打开工程时恢复界面布局） ==========
 
         /// <summary>层级面板可见。</summary>
@@ -141,6 +164,8 @@ namespace StoneEngine.Editor.Data
         public bool ShowEngineSettings { get; set; }
         /// <summary>主题编辑器面板可见。</summary>
         public bool ShowThemeEditor { get; set; }
+        /// <summary>AI 工作台面板可见（导航网格 / 追击预览 / 状态机；随工程保存）。</summary>
+        public bool ShowAIWorkbench { get; set; }
         /// <summary>图层管理面板可见。</summary>
         public bool ShowLayerManager { get; set; }
         /// <summary>自定义枚举面板可见。</summary>
@@ -180,6 +205,8 @@ namespace StoneEngine.Editor.Data
         public bool ShowCanvasOverlay { get; set; } = true;
         /// <summary>画布图元轮廓（选中时）叠加。</summary>
         public bool ShowCanvasShapeOutlines { get; set; }
+        /// <summary>AI 调试叠加（选中节点的追击/感知/状态机可视化；网格阻挡、路径、视锥、听觉圈、当前状态）。</summary>
+        public bool ShowAIDebug { get; set; }
 
         // ---------- GUI / 画布编辑偏好（吸附、设计框、轮廓） ----------
 
@@ -224,6 +251,20 @@ namespace StoneEngine.Editor.Data
 
             /// <summary>是否需要上一层输入（<b>预留属性</b>：当前引擎无消费者）。</summary>
             public bool NeedsInput { get; set; }
+
+            /// <summary>
+            /// 层内按世界 Y 排序（阶段 5；缺省 false = 保持原次序，旧工程无此字段即默认关闭）。
+            /// 语义：层内显式 Order 优先，Order 相等时世界 Y 小的先画（靠上=远），Y 大的后画（靠下=近）。
+            /// </summary>
+            public bool YSortEnabled { get; set; }
+
+            /// <summary>
+            /// 视差系数 X（阶段 5-2；缺省 1 = 与相机同速）。0 = 钉在相机上，0.5 = 半速远景，&gt;1 = 近景。
+            /// </summary>
+            public float ParallaxX { get; set; } = 1f;
+
+            /// <summary>视差系数 Y（同上；典型 2D 仅横向视差时保持 1）。</summary>
+            public float ParallaxY { get; set; } = 1f;
 
             /// <summary>
             /// 白名单类型全名列表（<c>Type.FullName</c>）。
@@ -427,6 +468,7 @@ namespace StoneEngine.Editor.Data
                 return;
             }
             if (string.IsNullOrEmpty(RootPath)) throw new InvalidOperationException("[Editor] 工程未绑定磁盘根目录。");
+            MigrateFormatVersion();
             Scenes ??= new List<string>();
             EntryScene ??= string.Empty;
             LastOpenSceneTabs ??= new List<string>();
@@ -436,6 +478,8 @@ namespace StoneEngine.Editor.Data
             PostProcessing ??= new PostProcessingSettings();
             NormalizeBuildProfiles();
             CustomTilePalettes ??= new();
+            CustomScriptTemplateBehaviour ??= string.Empty;
+            CustomScriptTemplateGlobal ??= string.Empty;
             string path = System.IO.Path.Combine(RootPath, Name + FileExtension);
             File.WriteAllText(path, JsonSerializer.Serialize(this, Options));
         }
@@ -445,6 +489,7 @@ namespace StoneEngine.Editor.Data
         {
             var proj = JsonSerializer.Deserialize<EditorProject>(File.ReadAllText(projFilePath), Options)
                 ?? throw new InvalidOperationException($"[Editor] 工程文件解析失败：{projFilePath}");
+            proj.MigrateFormatVersion();
             proj.RootPath = System.IO.Path.GetDirectoryName(projFilePath) ?? "";
             proj.Scenes ??= new List<string>();
             proj.EntryScene ??= string.Empty;
@@ -455,7 +500,28 @@ namespace StoneEngine.Editor.Data
             proj.NormalizeBuildProfiles();
             proj.CustomTilePalettes ??= new();
             proj.LastOpenSceneTabs ??= new List<string>();
+            proj.CustomScriptTemplateBehaviour ??= string.Empty;
+            proj.CustomScriptTemplateGlobal ??= string.Empty;
             return proj;
+        }
+
+        /// <summary>
+        /// 工程格式版本校验与迁移：旧文件归一化到当前版本，未来版本直接拒绝。
+        /// 后续新增格式版本时，在这里按版本逐级迁移字段。
+        /// </summary>
+        private void MigrateFormatVersion()
+        {
+            if (FormatVersion <= 0) FormatVersion = CurrentFormatVersion;
+            if (FormatVersion > CurrentFormatVersion)
+            {
+                throw new InvalidOperationException(
+                    $"工程文件格式版本 v{FormatVersion} 高于当前支持 v{CurrentFormatVersion}，请升级引擎后再打开。");
+            }
+            if (FormatVersion < CurrentFormatVersion)
+            {
+                // v1 之前的无版本旧文件（仅补齐版本号）；未来 v1→v2 等迁移在此逐级执行。
+                FormatVersion = CurrentFormatVersion;
+            }
         }
 
         /// <summary>确保至少有一个 Default 配置且 Active 指向有效项。</summary>

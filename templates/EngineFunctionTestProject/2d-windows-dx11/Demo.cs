@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using StoneEngine;
+using StoneEngine.AI;
 using StoneEngine.Audio;
 using StoneEngine.Core;
 using StoneEngine.Particles;
@@ -46,6 +47,8 @@ namespace GameDemo
             Services.AddService(typeof(ITriggerSystemInitializer), new TriggerSystemInitializer());
             // 启用粒子总系统：统一控制粒子更新开关/发射倍率/全局粒子上限
             Services.AddService(typeof(IParticleSystemInitializer), new ParticleSystemInitializer());
+            // 启用 AI 系统：寻路请求队列随帧推进（AISystem 进 Components 并由 Services 定位）
+            Services.AddService(typeof(IAISystemInitializer), new AISystemInitializer());
             // 启用存档系统：多槽位存档 / 加载 / 版本迁移（F8 存档，F9 读档，见 SaveLoadDemoScene）
             Services.AddService(typeof(ISaveSystemInitializer), new SaveSystemInitializer());
         }

@@ -76,6 +76,35 @@ namespace StoneEngine.Editor
         public bool TabsShot { get; set; }
 
         /// <summary>
+        /// 图层管理面板取证（<c>--layers-shot</c>）：把「图层管理」面板常开，
+        /// 配合 <c>--shot</c> 抓真实帧核对表格列（含 2026-12-12 新增的「Y排序」列）是否排版正确。
+        /// </summary>
+        public bool LayersShot { get; set; }
+
+        /// <summary>UI 编辑模式取证（<c>--gui-edit</c>）：启动后对 <c>--select</c> 的 GUIDesktop 进入界面编辑，
+        /// 配合 <c>--viewport-shot</c> 抓"编辑态视口"（核对 UI 与选择框是否同一坐标）。</summary>
+        public bool GuiEditShot { get; set; }
+
+        /// <summary>视口 RT 尺寸覆盖（<c>--viewport-size=1280x720</c>）：取证时让视口 RT 与设计分辨率同尺寸，
+        /// 从而可与 Player 的 <c>--shot</c> 做逐像素对比。</summary>
+        public Microsoft.Xna.Framework.Point? ViewportSizeOverride { get; set; }
+
+        /// <summary>隐藏编辑器网格（<c>--hide-grid</c>）：像素对比取证时去掉叠加层干扰。</summary>
+        public bool HideGrid { get; set; }
+
+        /// <summary>取证：启动后打开指定面板（engine / project / layers），配合 --shot 抓整窗。</summary>
+        public string? PanelShot { get; set; }
+
+        /// <summary>取证：强制 UI 文本超采样因子（<c>--ui-text-ss=N</c>；1 = 关闭，复现旧行为）。</summary>
+        public int UiTextSupersample { get; set; }
+
+        /// <summary>取证：失焦续帧测试（<c>--repaint-test=N</c>）：跑 N 帧后统计渲染/续帧数并据此定退出码。</summary>
+        public int RepaintTestFrames { get; set; }
+
+        /// <summary>界面缩放覆盖（<c>--ui-scale=1.5</c>；0 = 按 Windows DPI 自动）。</summary>
+        public float UiScale { get; set; }
+
+        /// <summary>
         /// 瓦片编辑取证模式（<c>--tile-shot</c>）：把瓦片编辑面板与视口叠加层留在第 30 帧整屏截图里。
         /// <para>
         /// 默认（关）不让它们进截图，因为瓦片编辑模式会按设计<b>隐藏背景网格</b>，
@@ -90,6 +119,49 @@ namespace StoneEngine.Editor
         /// 冒烟退出前抓一张真实帧，用于 UI 改动的视觉核对（不启动自检流程，几十帧即可）。
         /// </summary>
         public string? ShotPath { get; set; }
+
+        /// <summary>
+        /// 视口 RT 截图输出路径（<c>--viewport-shot=&lt;png&gt;</c>，配合 <c>--smoke=N</c>）：
+        /// 在"世界 → UI → 叠加层"全部画完之后，把<b>视口 RT</b>原样存成 PNG。
+        /// <para>
+        /// ★ 与 <see cref="ShotPath"/> 的区别：整窗截图受 ImGui 布局/面板遮挡影响（视口可能被别的
+        /// 面板标签盖住），而视口 RT 就是视口里真实呈现的那张图，UI 像素坐标可直接量。
+        /// </para>
+        /// </summary>
+        public string? ViewportShotPath { get; set; }
+
+        /// <summary>
+        /// 统一取证入口（<c>--capture=window:<png></c> / <c>viewport:<png></c> / <c>panel:engine:<png></c>）：
+        /// 等价于旧的 --shot / --viewport-shot + --panel，新脚本建议统一用它。
+        /// </summary>
+        public string? CaptureSpec { get; set; }
+
+        /// <summary>MSDF 取证（<c>--msdf-demo=&lt;png&gt;</c>）：多档字号渲染同一段文字并存图。</summary>
+        public string? MsdfDemoPath { get; set; }
+
+        /// <summary>GUI 文本改用 MSDF 渲染（<c>--msdf-ui</c>，opt-in；需 tools/msdf-assets 图集）。</summary>
+        public bool MsdfUi { get; set; }
+
+        /// <summary>仓库根（取证脚本定位 tools/msdf-assets 用）。</summary>
+        public string? StoneRoot { get; set; }
+
+        /// <summary>
+        /// 启动时按名字选中节点（<c>--select=&lt;节点名&gt;</c>）：取证/回归用。
+        /// <para>配合 <see cref="ProjectPath"/>：选中 GUIDesktop 节点后视口就会显示该界面。</para>
+        /// </summary>
+        public string? SelectNodeName { get; set; }
+
+        /// <summary>
+        /// 相机取景诊断（<c>--probe-camera</c>）：打印主相机 <c>Bounds/Zoom/呈现变换/视锥四角</c>
+        /// 与编辑器自由相机的 <c>Bounds/Zoom</c>，用于核对「取景框 == 实际渲染范围」。
+        /// </summary>
+        public bool ProbeCamera { get; set; }
+
+        /// <summary>
+        /// 启动时直接打开的工程路径（<c>--project=&lt;.smgproj&gt;</c>）。
+        /// <para>取证/回归用：不弹"打开工程"对话框，等价于用户点「文件 → 打开工程…」。</para>
+        /// </summary>
+        public string? ProjectPath { get; set; }
 
         /// <summary>
         /// 线性色彩工作流（<c>--linear</c>）：纹理 sRGB→线性、场景链 HDR、输出 tonemap。
@@ -238,6 +310,98 @@ namespace StoneEngine.Editor
                     options.TabsShot = true;
                     if (options.SmokeFrames == 0) options.SmokeFrames = 30;
                 }
+                // 视口 RT 尺寸覆盖（取证：让编辑器视口与 Player 同尺寸做逐像素对比）
+                if (arg.StartsWith("--viewport-size=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string spec = arg["--viewport-size=".Length..];
+                    string[] parts = spec.Split((char)'x', (char)'X');
+                    if (parts.Length == 2 && int.TryParse(parts[0], out int vw) && int.TryParse(parts[1], out int vh) && vw > 0 && vh > 0)
+                        options.ViewportSizeOverride = new Microsoft.Xna.Framework.Point(vw, vh);
+                }
+                if (arg.Equals("--hide-grid", StringComparison.OrdinalIgnoreCase))
+                    options.HideGrid = true;
+                // 截图请求至少留足帧数：抓屏在 SmokeFrames-3 触发，再等一帧 ImGui 落盘，
+                // 帧数太少会偶发"进程已退出但图没写出来"（实测 --smoke=100 偶发）。
+                if (arg.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)
+                    || arg.StartsWith("--viewport-shot=", StringComparison.OrdinalIgnoreCase)
+                    || arg.StartsWith("--capture=", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (options.SmokeFrames > 0 && options.SmokeFrames < 20) options.SmokeFrames = 120;
+                }                if (arg.Equals("--msdf-ui", StringComparison.OrdinalIgnoreCase))
+                    options.MsdfUi = true;
+                if (arg.StartsWith("--msdf-demo=", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.MsdfDemoPath = arg["--msdf-demo=".Length..].Trim();
+                    if (options.SmokeFrames < 20) options.SmokeFrames = 30;
+                }
+                if (arg.Equals("--stone-root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    options.StoneRoot = args[++i];
+                if (arg.StartsWith("--stone-root=", StringComparison.OrdinalIgnoreCase))
+                    options.StoneRoot = arg["--stone-root=".Length..];
+                if (arg.StartsWith("--capture=", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.CaptureSpec = arg["--capture=".Length..];
+                    // 注意：Windows 路径自身含 ':'（D:\...），只按**第一个** ':' 切目标类型，剩余整段就是路径。
+                    int firstColon = options.CaptureSpec.IndexOf(':');
+                    if (firstColon > 0)
+                    {
+                        string kind = options.CaptureSpec[..firstColon].Trim().ToLowerInvariant();
+                        string rest = options.CaptureSpec[(firstColon + 1)..].Trim();
+                        switch (kind)
+                        {
+                            case "window":
+                                options.ShotPath = rest;
+                                break;
+                            case "viewport":
+                                options.ViewportShotPath = rest;
+                                break;
+                            case "panel":
+                            {
+                                int secondColon = rest.IndexOf(':');
+                                if (secondColon > 0)
+                                {
+                                    options.PanelShot = rest[..secondColon].Trim().ToLowerInvariant();
+                                    options.ShotPath = rest[(secondColon + 1)..].Trim();
+                                }
+                                else
+                                {
+                                    Console.Error.WriteLine("[CLI] --capture=panel 需要 panel:<id>:<png>：" + arg);
+                                }
+                                break;
+                            }
+                            default:
+                                Console.Error.WriteLine("[CLI] --capture 目标无效（window|viewport|panel:<id>）：" + arg);
+                                break;
+                        }
+                        if (options.SmokeFrames == 0) options.SmokeFrames = 120;
+                    }
+                }                if (arg.StartsWith("--ui-scale=", StringComparison.OrdinalIgnoreCase)
+                    && float.TryParse(arg["--ui-scale=".Length..], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float uiScale) && uiScale > 0f)
+                    options.UiScale = uiScale;
+                if (arg.StartsWith("--repaint-test=", StringComparison.OrdinalIgnoreCase)
+                    && int.TryParse(arg["--repaint-test=".Length..], out int rp) && rp > 0)
+                {
+                    options.RepaintTestFrames = rp;
+                    if (options.SmokeFrames < rp) options.SmokeFrames = rp;
+                }
+                if (arg.StartsWith("--ui-text-ss=", StringComparison.OrdinalIgnoreCase)
+                    && int.TryParse(arg["--ui-text-ss=".Length..], out int ss))
+                    options.UiTextSupersample = ss;   // -1 = 关闭补偿（旧行为）；0 = 自动；>0 = 强制过采样倍率
+                if (arg.StartsWith("--panel=", StringComparison.OrdinalIgnoreCase))
+                    options.PanelShot = arg["--panel=".Length..].Trim().ToLowerInvariant();
+                // UI 编辑模式取证：进入界面编辑 + 抓视口 RT（核对 UI 与选择框坐标）
+                if (arg.Equals("--gui-edit", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.GuiEditShot = true;
+                    if (options.SmokeFrames == 0) options.SmokeFrames = 60;
+                }
+                // 图层管理面板取证：面板常开 + 抓真实帧（核对表格列排版）
+                if (arg.Equals("--layers-shot", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.LayersShot = true;
+                    if (options.SmokeFrames == 0) options.SmokeFrames = 30;
+                }
                 // 取证模式：把瓦片编辑面板/叠加层留在第 30 帧整屏截图里（默认回归不这么做 ——
                 // 瓦片模式会按设计隐藏背景网格，视口中心区的非黑计数会从 1117 掉到约 200，
                 // 那条"场景真的渲染进视口"的断言就不再是原来的强度了）。
@@ -256,6 +420,17 @@ namespace StoneEngine.Editor
                 // UI 取证：冒烟退出前把整屏存成 PNG（配合 --smoke=N；不跑自检流程）。
                 if (arg.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase))
                     options.ShotPath = arg["--shot=".Length..];
+                // 视口 RT 截图（不受 ImGui 布局影响，UI 像素可直接量）
+                if (arg.StartsWith("--viewport-shot=", StringComparison.OrdinalIgnoreCase))
+                    options.ViewportShotPath = arg["--viewport-shot=".Length..];
+                // 启动即打开工程（取证/回归；不弹对话框）
+                if (arg.StartsWith("--project=", StringComparison.OrdinalIgnoreCase))
+                    options.ProjectPath = arg["--project=".Length..];
+                // 启动即按名选中节点（配合 --project / --viewport-shot 取证）
+                if (arg.StartsWith("--select=", StringComparison.OrdinalIgnoreCase))
+                    options.SelectNodeName = arg["--select=".Length..];
+                if (arg.Equals("--probe-camera", StringComparison.OrdinalIgnoreCase))
+                    options.ProbeCamera = true;
                 if (arg.Equals("--clean-artifacts", StringComparison.OrdinalIgnoreCase))
                     options.CleanArtifacts = true;
                 if (arg.Equals("--clean-apply", StringComparison.OrdinalIgnoreCase))

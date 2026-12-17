@@ -57,6 +57,25 @@ namespace StoneEngine.Rendering
             return null;
         }
 
+        /// <summary>
+        /// 按类型尝试获取渲染器（<b>不抛异常</b>）：不存在返回 false 且 <paramref name="renderer"/> = null。
+        /// <para>
+        /// ★ 与 <see cref="Get{T}"/> 的分工：<c>Get&lt;T&gt;</c> 是<b>装配期硬依赖</b>（缺渲染器 = 引擎装配错了，
+        /// 应当立刻炸）；<c>TryGet&lt;T&gt;</c> 是<b>可选渲染器探测</b>（面板/自检查"这个能力装没装"）。
+        /// 两者混用会得到"打开一个面板就崩"的历史故障（见 <see cref="RenderManager.GetRenderer{T}"/>）。
+        /// </para>
+        /// </summary>
+        public bool TryGet<T>(out T? renderer) where T : class, IRenderer
+        {
+            if (_renderTypes.TryGetValue(typeof(T), out IRenderer found) && found is T typed)
+            {
+                renderer = typed;
+                return true;
+            }
+            renderer = null;
+            return false;
+        }
+
         /// <summary>按类型获取渲染器；未注册抛 <see cref="KeyNotFoundException"/>。</summary>
         /// <typeparam name="T">渲染器类型。</typeparam>
         /// <returns>渲染器实例。</returns>

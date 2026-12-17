@@ -47,6 +47,23 @@ namespace StoneEngine.Rendering.Text
 
         // —— 内置文本基础着色器（懒加载，进程内由本渲染器实例持有）——
         private Effect _builtinTextEffect;
+
+        /// <summary>
+        /// 按控件字体实例解析 MSDF 字体（GUI 层注入；null = 只用 <see cref="MsdfFontOverride"/>）。
+        /// 用于"某个 .gui 控件显式指定了 .msdf 字体资产"的场景。
+        /// </summary>
+        public static Func<IFont?, MsdfFont?>? MsdfFontResolver { get; set; }
+
+        /// <summary>UI 文本的 MSDF 字体（Desktop 每帧写入；null = 位图字体）。</summary>
+        public MsdfFont? MsdfFontOverride { get; set; }
+
+        private Effect? _msdfEffect;
+        private int _metricLogged;
+
+        /// <summary>因缺字触发混排（MSDF + 位图）的次数。</summary>
+        public int MsdfMixedRunCount { get; private set; }
+
+
         private RenderTarget2D _stackRT;   // 1+1 叠加路径的中间 RenderTarget（视口尺寸，懒创建）
 
         // 老路径 Pass.Apply 失败的日志去重（与 SpriteRenderer 一致）
@@ -219,13 +236,21 @@ namespace StoneEngine.Rendering.Text
                 worldScale: renderable.WorldScale,
                 applyCameraTransform: applyCam,
                 cam: cam,
-                vpW: vpW, vpH: vpH);
+                vpW: vpW, vpH: vpH,
+                // ★ 阶段 5-2：视差层换到等价世界坐标再判定
+                parallaxFactor: layer?.ParallaxFactor);
             if (visible) FrustumCulling2D.Stats.AddVisible();
             else FrustumCulling2D.Stats.AddCulled();
             return visible;
         }
 
         // ==================== Single 模式 ====================
+
+        /// <summary>
+        /// UI 文本的"设计→屏幕"缩放兜底：当 renderable 没带变换矩阵时（Label/Button 走 Desktop 渲染），
+        /// 用它推导字形采样补偿。Desktop 每帧写入（= 呈现缩放）。
+        /// </summary>
+        public float DefaultSupersampleScale { get; set; }
 
         public IRenderInfo? Render(ITextRenderable renderable, GameTime gameTime, IRenderInfo? input)
         {
@@ -249,7 +274,7 @@ namespace StoneEngine.Rendering.Text
             if (input?.InputTexture != null)
             {
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                    SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+                    SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -258,7 +283,7 @@ namespace StoneEngine.Rendering.Text
             Matrix? transformMatrix = null;
             if (input?.Camera != null && renderable.Layer.ApplyCameraTransform)
             {
-                transformMatrix = input.Camera.GetViewMatrix();
+                transformMatrix = input.ViewMatrix;   // ★ 阶段 5-2：视差层已含视差平移（别直接问相机要）
             }
             // 回退：无相机矩阵时（如 UI 渲染），使用 RenderConfiguration.TransformMatrix
             if (transformMatrix == null && configuration.TransformMatrix.HasValue)
@@ -266,6 +291,35 @@ namespace StoneEngine.Rendering.Text
                 transformMatrix = configuration.TransformMatrix;
             }
 
+            // ★ 文本超采样：显式配置优先；否则按"变换矩阵的缩放"推导（UI 的 Desktop 矩阵 / 相机的 zoom）。
+            //   只影响字形栅格分辨率，不影响布局与位置。
+            float supersampleScale = configuration.Supersample;
+            if (supersampleScale <= 0f && transformMatrix.HasValue)
+            {
+                Microsoft.Xna.Framework.Matrix m = transformMatrix.Value;
+                float sx = MathF.Sqrt(m.M11 * m.M11 + m.M12 * m.M12);
+                float sy = MathF.Sqrt(m.M21 * m.M21 + m.M22 * m.M22);
+                supersampleScale = MathF.Max(sx, sy);
+            }
+            float previousSupersample = context.SupersampleScale;
+            context.SupersampleScale = supersampleScale;
+
+            // ★ MSDF 分支（2026-12-13）：有 MSDF 字体且几何简单（无旋转/翻转/缩放）时走距离场渲染。
+            //   需要在 Begin 时挂 MSDF effect，所以必须在这里分流（IFont.DrawString 拿不到批次控制权）。
+            MsdfFont? msdfFont = configuration.MsdfFont ?? MsdfFontOverride
+                ?? MsdfFontResolver?.Invoke((renderable as TextRenderable)?.Font);
+            if (msdfFont != null && renderable is TextRenderable tr && tr.Font != null
+                && tr.WorldRotation == 0f && tr.WorldScale == Vector2.One && tr.SpriteEffects == SpriteEffects.None
+                && !hasCustomEffect(renderable))
+            {
+                // ★ 缺字回退：图集里没有的字（玩家昵称/动态文案）绝不能画成空白；
+                //   只要有一行缺字，整条文本走位图路径（同一文字内不混排，观感更一致）。
+                if (TryRenderMsdf(renderable, tr, msdfFont, configuration, transformMatrix))
+                {
+                    context.SupersampleScale = previousSupersample;
+                    return BuildRenderInfo(input);
+                }
+            }
             bool hasCustom = renderable.Material != null && renderable.Material.HasCustomEffect;
             bool hasEffects = renderable.Effects != null && renderable.Effects.AnyEnabled;
 
@@ -282,8 +336,8 @@ namespace StoneEngine.Rendering.Text
                 // 4) 默认路径：Effect = null 的普通管线（无效果时保持批量友好的 Deferred）
                 var blend = configuration.BlendState ?? BlendState.AlphaBlend;
                 var sampler = configuration.SamplerState ?? SamplerState.LinearClamp;
-                var depth = configuration.DepthStencilState ?? DepthStencilState.None;
-                var raster = configuration.RasterizerState ?? RasterizerState.CullNone;
+                var depth = configuration.DepthStencilState ?? StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState;
+                var raster = configuration.RasterizerState ?? StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState;
                 _spriteBatch.Begin(
                     configuration.SortMode, blend, sampler, depth, raster,
                     effect: null, transformMatrix: transformMatrix);
@@ -292,17 +346,178 @@ namespace StoneEngine.Rendering.Text
                 _spriteBatch.End();
             }
 
+            context.SupersampleScale = previousSupersample;
             return BuildRenderInfo(input);
         }
 
+        private static bool hasCustomEffect(ITextRenderable renderable)
+            => renderable.Material != null && renderable.Material.HasCustomEffect;
+
+        /// <summary>
+        /// MSDF 文本渲染：Begin(Immediate + MSDF effect + 变换矩阵) → 逐行 MsdfFont.Draw。
+        /// 位置/字号来自 renderable（设计坐标），缩放交给矩阵；字形由着色器按屏幕空间导数抗锯齿。
+        /// </summary>
+        private bool TryRenderMsdf(ITextRenderable renderable, TextRenderable text, MsdfFont font,
+            TextRenderConfiguration configuration, Matrix? transformMatrix)
+        {
+            _msdfEffect ??= MsdfFont.CreateEffect(_graphicsDevice);
+            var blend = configuration.BlendState ?? BlendState.AlphaBlend;
+            var sampler = configuration.SamplerState ?? SamplerState.LinearClamp;
+
+            string[] lines = text.GetLines();
+            Vector2 origin = text.GetOrigin();
+            Color tint = text.Color * text.Opacity;
+            Vector2 penBase = new(text.WorldPosition.X - origin.X, text.WorldPosition.Y - origin.Y);
+            float lineHeight = text.Font.LineSpacing;
+
+            // ★ 尺度：用位图字体实测宽度反推 MSDF 的 pixelSize（msdf-bmfont 的 info.size 与实际 em 有偏差）。
+            //   ⚠ 只能用"图集里有的字"来反推：MsdfFont.Measure 会跳过缺字（advance 记 0），
+            //   若拿整串的位图宽度 (含缺字) 去除，缺字越多反推出来的字号被吹得越大 ——
+            //   这正是"缺字混排时 MSDF 片段比位图片段大一圈"的根因（实测 开/始 与 游戏 差 1.45×）。
+            string whole = text.Value ?? string.Empty;
+            var present = new System.Text.StringBuilder(whole.Length);
+            foreach (char ch in whole)
+                if (ch == '\n' || ch == '\r' || font.HasGlyph(ch)) present.Append(ch);
+            string presentText = present.ToString();
+            float bitmapPresentWidth = presentText.Length > 0 ? text.Font.MeasureString(presentText).X : 0f;
+            float msdfWidthAtBase = presentText.Length > 0 ? font.Measure(presentText, font.BaseSize).X : 0f;
+            float pixelWidth = msdfWidthAtBase > 0.5f && bitmapPresentWidth > 0.5f
+                ? font.BaseSize * (bitmapPresentWidth / msdfWidthAtBase)
+                : text.Font.FontSize / MathF.Max(0.01f, text.Font.RasterScale);
+            pixelWidth = Math.Clamp(pixelWidth, 1f, 4096f);
+            float scale = pixelWidth / font.BaseSize;
+
+            // ★ 垂直基线：位图字体的墨迹顶（FontStashSharp.TextBounds）与 MSDF 图集记录的墨迹顶
+            //   （yoffset + padding）之差就是两套"行顶→基线"的差。用同一个探测字计算，与文本内容无关。
+            float topInset = ComputeMsdfTopInset(text, font, pixelWidth);
+
+            // 有缺字时按"可画/不可画"把每行切成 run：MSDF 画可画的，位图补其余（逐字混排）。
+            bool hasMissing = whole.Length > 0 && font.FirstMissingGlyph(whole) != '\0';
+            bool drewAny = false;
+
+            if (!hasMissing)
+            {
+                _spriteBatch.Begin(SpriteSortMode.Immediate, blend, sampler,
+                    DepthStencilState.None, RasterizerState.CullNone, _msdfEffect, transformMatrix);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var pos = new Vector2(penBase.X, penBase.Y + i * lineHeight + topInset);
+                    font.Draw(_spriteBatch, lines[i], pos, pixelWidth, pixelWidth, tint);
+                    drewAny = true;
+                }
+                _spriteBatch.End();
+                return true;
+            }
+
+            // 混排：先收集所有 run（同一行内的连续"可画/不可画"片段）
+            MsdfMixedRunCount++;
+            if (MsdfMixedRunCount == 1)
+            {
+                char missing = font.FirstMissingGlyph(whole);
+                Console.WriteLine("[MSDF] 缺字混排：'" + missing + "' 走位图字体，其余仍用 MSDF（子集图集不含该字）");
+            }
+            var runs = new List<MsdfRun>(lines.Length * 2);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                float penX = penBase.X;
+                float lineY = penBase.Y + i * lineHeight;
+                int start = 0;
+                bool currentMsdf = line.Length > 0 && font.HasGlyph(line[0]);
+                for (int c = 1; c <= line.Length; c++)
+                {
+                    bool nextMsdf = c < line.Length && font.HasGlyph(line[c]);
+                    if (c == line.Length || nextMsdf != currentMsdf)
+                    {
+                        string segment = line.Substring(start, c - start);
+                        float advance = currentMsdf
+                            ? font.Measure(segment, pixelWidth).X
+                            : text.Font.MeasureString(segment).X;
+                        runs.Add(new MsdfRun(segment, penX, lineY, currentMsdf));
+                        penX += advance;
+                        start = c;
+                        currentMsdf = nextMsdf;
+                    }
+                }
+            }
+
+            // MSDF 片段：一个批次
+            if (runs.Exists(r => r.Msdf))
+            {
+                _spriteBatch.Begin(SpriteSortMode.Immediate, blend, sampler,
+                    DepthStencilState.None, RasterizerState.CullNone, _msdfEffect, transformMatrix);
+                foreach (MsdfRun run in runs)
+                {
+                    if (!run.Msdf) continue;
+                    font.Draw(_spriteBatch, run.Text, new Vector2(run.X, run.Y + topInset), pixelWidth, pixelWidth, tint);
+                }
+                _spriteBatch.End();
+                drewAny = true;
+            }
+
+            // 位图片段：缺字（或位图字体能画的）走位图路径
+            if (runs.Exists(r => !r.Msdf))
+            {
+                _spriteBatch.Begin(SpriteSortMode.Immediate, blend, sampler,
+                    DepthStencilState.None, RasterizerState.CullNone, null, transformMatrix);
+                foreach (MsdfRun run in runs)
+                {
+                    if (run.Msdf) continue;
+                    text.Font.DrawString(_spriteBatch, run.Text, new Vector2(run.X, run.Y), tint,
+                        0f, Vector2.Zero, Vector2.One, SpriteEffects.None, 0f);
+                }
+                _spriteBatch.End();
+                drewAny = true;
+            }
+
+            if (!drewAny) return false;
+            return true;
+        }
+
+        private readonly struct MsdfRun
+        {
+            public readonly string Text;
+            public readonly float X;
+            public readonly float Y;
+            public readonly bool Msdf;
+
+            public MsdfRun(string text, float x, float y, bool msdf)
+            {
+                Text = text;
+                X = x;
+                Y = y;
+                Msdf = msdf;
+            }
+        }
+
+        /// <summary>
+        /// MSDF 垂直修正量：位图字体墨迹顶 − MSDF 图集墨迹顶（同一探测字）。
+        /// 两套渲染器的"行顶 → 基线"用不同来源（HHEA vs typographic），所以不能假设一致。
+        /// </summary>
+        private static float ComputeMsdfTopInset(TextRenderable text, MsdfFont font, float pixelWidth)
+        {
+            char probe = 'A';
+            if (!font.HasGlyph(probe))
+            {
+                foreach (char ch in "Hx0M")
+                {
+                    if (font.HasGlyph(ch)) { probe = ch; break; }
+                }
+            }
+            float? bitmapTop = text.Font.MeasureInkTop(probe.ToString());
+            if (bitmapTop == null) return 0f;
+            float scale = pixelWidth / font.BaseSize;
+            float msdfTop = font.InkTopAtBase(probe) * scale;
+            return bitmapTop.Value - msdfTop;
+        }
         /// <summary>内置效果路径（1 + 0）：内置着色器直接采样字体图集计算描边/阴影/发光。</summary>
         private void RenderWithBuiltinEffects(ITextRenderable renderable, TextRenderContext context,
             GameTime gameTime, TextRenderConfiguration configuration, Matrix? transformMatrix)
         {
             var blend = configuration.BlendState ?? BlendState.AlphaBlend;
             var sampler = configuration.SamplerState ?? SamplerState.LinearClamp;
-            var depth = configuration.DepthStencilState ?? DepthStencilState.None;
-            var raster = configuration.RasterizerState ?? RasterizerState.CullNone;
+            var depth = configuration.DepthStencilState ?? StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState;
+            var raster = configuration.RasterizerState ?? StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState;
 
             // 参数写入必须在 Pass.Apply 之前；绑定 Effect 时强制 Immediate 模式
             ApplyBuiltinEffectParams(renderable.Effects, renderable, transformMatrix);
@@ -325,7 +540,7 @@ namespace StoneEngine.Rendering.Text
             var material = renderable.Material;
             var blend = BlendState.AlphaBlend;   // 两遍均为预乘 alpha 合成，强制 AlphaBlend
             var sampler = configuration.SamplerState ?? SamplerState.LinearClamp;
-            var raster = configuration.RasterizerState ?? RasterizerState.CullNone;
+            var raster = configuration.RasterizerState ?? StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState;
 
             // —— 保存当前渲染目标与视口（必须显式恢复，否则后续渲染器会画错目标）——
             var prevBindings = _graphicsDevice.GetRenderTargets();
@@ -411,7 +626,7 @@ namespace StoneEngine.Rendering.Text
             if (input?.InputTexture != null)
             {
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                    SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+                    SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -420,7 +635,7 @@ namespace StoneEngine.Rendering.Text
             Matrix? transformMatrix = null;
             if (input?.Camera != null && layer != null && layer.ApplyCameraTransform)
             {
-                transformMatrix = input.Camera.GetViewMatrix();
+                transformMatrix = input.ViewMatrix;   // ★ 阶段 5-2：视差层已含视差平移
             }
             // 回退：无相机矩阵时（如 UI 渲染），使用首个 renderable 的 TransformMatrix
             if (transformMatrix == null && renderablesList.Count > 0)
@@ -458,7 +673,7 @@ namespace StoneEngine.Rendering.Text
                     if (!batchOpen)
                     {
                         _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend,
-                            SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone,
+                            SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState,
                             effect: null, transformMatrix: transformMatrix);
                         batchOpen = true;
                     }

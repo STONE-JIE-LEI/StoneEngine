@@ -3,20 +3,25 @@
 # 原则：只上传关键项目文件（源码/工程/资产/设计文档），排除调试产物与构建产物。
 # ======================================================================
 
-# ---- 调试日志与临时文本（根目录 310 个 .log + 若干 err_*.txt）----
+# ---- 调试日志与临时文本 ----
 *.log
 err_*.txt
 build_log.txt
 gui_build.txt
 
-# ---- 调试截图（根目录 33 个临时 png；资产目录下的 png 保留）----
+# ---- 调试截图（根目录临时 png；资产目录下的 png 保留）----
 /*.png
+/*.jpg
+/*.jpeg
 
 # ---- 构建产物 ----
 **/bin/
 **/obj/
 **/Builds/
 **/verify-out/
+**/verify-out*/
+**/verifyout*/
+**/build-verify-out*/
 **/verifyout/
 **/publish/
 *.user
@@ -24,6 +29,11 @@ gui_build.txt
 *.cache
 *.pdb
 *.exe
+
+# ---- 本地临时归档（不进入版本库）----
+_temp/
+*.tmp
+*.bak
 
 # ---- 编辑器/IDE 本地状态 ----
 .vs/

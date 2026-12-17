@@ -1,4 +1,5 @@
 {
+  "FormatVersion": 1,
   "Name": "2d-TestProject",
   "Scenes": [
     "RenderLab.scene.json"
@@ -6,8 +7,8 @@
   "EntryScene": "RenderLab.scene.json",
   "PlayWindow": {
     "Title": "",
-    "VirtualWidth": 1280,
-    "VirtualHeight": 720,
+    "VirtualWidth": 1024,
+    "VirtualHeight": 768,
     "WindowWidth": 1024,
     "WindowHeight": 768,
     "AdapterMode": "LetterBox",
@@ -53,7 +54,8 @@
           313.6
         ],
         "PixelsPerMeterValue": 32,
-        "UpdateOrder": 1073741823
+        "UpdateOrder": 1073741823,
+        "InterpolationEnabled": false
       },
       "StoneEngine.Particles.ParticleWorld": {
         "ParticlesEnabled": true,
@@ -104,7 +106,6 @@
     "Tonemap": "Reinhard",
     "Exposure": 1,
     "StencilEnabled": false,
-    "CameraStackEnabled": false,
     "DirectionalShadowDistance": 512,
     "AmbientLightEnabled": false,
     "AmbientLightColor": "25,25,25",
@@ -136,6 +137,9 @@
       "OutputToTexture": true,
       "ApplyCameraTransform": true,
       "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [],
       "ExcludedTypes": []
     },
@@ -147,7 +151,28 @@
       "OutputToTexture": true,
       "ApplyCameraTransform": true,
       "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Player",
+      "Order": 99,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.Sprites.Sprite",
+        "StoneEngine.Rendering.Text.Text",
+        "StoneEngine.Particles.ParticleSystem"
+      ],
       "ExcludedTypes": []
     },
     {
@@ -158,6 +183,9 @@
       "OutputToTexture": true,
       "ApplyCameraTransform": true,
       "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [],
       "ExcludedTypes": []
     },
@@ -169,8 +197,30 @@
       "OutputToTexture": true,
       "ApplyCameraTransform": true,
       "NeedsInput": true,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [
         "StoneEngine.Rendering.Lighting.ILight2D"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "HUD",
+      "Order": 201,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.Canvas.CanvasNode",
+        "StoneEngine.Particles.ParticleSystem",
+        "StoneEngine.Rendering.Sprites.Sprite",
+        "StoneEngine.Rendering.Text.Text"
       ],
       "ExcludedTypes": []
     },
@@ -182,6 +232,9 @@
       "OutputToTexture": true,
       "ApplyCameraTransform": false,
       "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [
         "StoneEngine.Rendering.PostProcessing.PostProcessingPass"
       ],
@@ -195,6 +248,9 @@
       "OutputToTexture": true,
       "ApplyCameraTransform": false,
       "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [
         "StoneEngine.Rendering.Presentation.OutputTransformPass"
       ],
@@ -208,6 +264,9 @@
       "OutputToTexture": false,
       "ApplyCameraTransform": false,
       "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
       "AllowedTypes": [],
       "ExcludedTypes": []
     }
@@ -219,6 +278,10 @@
       3355443
     ]
   },
+  "UseCustomScriptTemplateBehaviour": false,
+  "CustomScriptTemplateBehaviour": "",
+  "UseCustomScriptTemplateGlobal": false,
+  "CustomScriptTemplateGlobal": "",
   "ShowHierarchy": true,
   "ShowInspector": true,
   "ShowContentView": true,
@@ -227,9 +290,10 @@
   "ShowProjectBrowser": false,
   "ShowSavePanel": false,
   "ShowPostProcessing": false,
-  "ShowProjectSettings": false,
-  "ShowEngineSettings": false,
+  "ShowProjectSettings": true,
+  "ShowEngineSettings": true,
   "ShowThemeEditor": false,
+  "ShowAIWorkbench": false,
   "ShowLayerManager": false,
   "ShowEnumOptions": false,
   "ShowWelcomeOnEditStart": false,
@@ -242,12 +306,13 @@
   "ContentSplitRatio": 0.58,
   "ShowPhysicsDebug": false,
   "ShowTriggerOverlay": false,
-  "ShowLightOverlay": true,
+  "ShowLightOverlay": false,
   "ShowParticleBounds": false,
   "ShowCameraFrustum": false,
   "ShowAudioListener": false,
   "ShowCanvasOverlay": true,
   "ShowCanvasShapeOutlines": false,
+  "ShowAIDebug": false,
   "GuiShowDesignFrame": true,
   "GuiShowControlOutlines": false,
   "GuiSnapEnabled": true,

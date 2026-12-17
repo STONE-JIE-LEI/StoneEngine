@@ -69,23 +69,14 @@ internal static class Program
         }
     }
 
-    // 1) 构建环境：调用 EnvironmentalVariableSetup 设置 STONE_ENGINE_ROOT
+    // 1) 构建环境：仅为当前进程设置 STONE_ENGINE_ROOT（仓库根 Directory.Build.props 已自动推导）
     private static int Setup()
     {
         var root = FindRepoRoot();
-        var setupExe = Path.Combine(root, "StoneEngine.EnvironmentalVariableSetup.exe");
-        if (!File.Exists(setupExe))
-        {
-            Console.Error.WriteLine($"未找到环境设置工具: {setupExe}");
-            return 1;
-        }
-        // 为当前进程设置，确保后续构建能解析 ProjectReference
+        // 可选：显式设置当前进程变量，兼容从仓库外调用本工具的脚本。
         Environment.SetEnvironmentVariable("STONE_ENGINE_ROOT", root);
         Console.WriteLine($"STONE_ENGINE_ROOT = {root}（当前进程）");
-        Console.WriteLine("正在运行环境设置工具（会持久化到系统/用户环境变量）…");
-        using var p = Process.Start(new ProcessStartInfo(setupExe) { UseShellExecute = true });
-        p?.WaitForExit();
-        Console.WriteLine("环境已设置。建议重启终端，使持久化变量对后续 `dotnet build` 生效。");
+        Console.WriteLine("仓库根 Directory.Build.props 会自动推导 STONE_ENGINE_ROOT，无需持久化设置环境变量。");
         return 0;
     }
 
@@ -138,16 +129,17 @@ internal static class Program
             return 1;
         }
         CopyTemplate(template, outDir, name);
+        EnsureProjectBuildProps(outDir);
         Console.WriteLine($"已生成项目: {Path.GetFullPath(outDir)}");
         // 生成后立即自动还原依赖，避免用户每次新建都要手动 `dotnet restore`
         bool restored = RestoreProject(outDir, name);
         if (restored)
         {
-            Console.WriteLine("  已自动 dotnet restore，进入该目录执行 `dotnet run` 即可运行（需先 setup）。");
+            Console.WriteLine("  已自动 dotnet restore，进入该目录执行 `dotnet run` 即可运行。");
         }
         else
         {
-            Console.WriteLine("  进入该目录后执行 `dotnet restore && dotnet run` 即可运行（需先 setup）。");
+            Console.WriteLine("  进入该目录后执行 `dotnet restore && dotnet run` 即可运行。");
         }
         return 0;
     }
@@ -163,7 +155,7 @@ internal static class Program
     {
         Console.WriteLine("StoneEngine.Scaffold — beta_v1.0 脚手架工具");
         Console.WriteLine("用法:");
-        Console.WriteLine("  setup                     设置 STONE_ENGINE_ROOT 环境（调用 EnvironmentalVariableSetup）");
+        Console.WriteLine("  setup                     设置 STONE_ENGINE_ROOT 环境（可选；仓库根 Directory.Build.props 已自动推导）");
         Console.WriteLine("  smoke                     探测/调用全部引擎模块，验证可用");
         Console.WriteLine("  verify-save               存档系统端到端往返自检（无需图形设备，回归用）");
         Console.WriteLine("  verify-sceneassets        场景资产（.scene.json）端到端往返自检（无需图形设备，回归用）");
@@ -3774,6 +3766,34 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// 给新生成的项目写入 <c>Directory.Build.props</c>，让脚本工程不依赖外部
+    /// <c>STONE_ENGINE_ROOT</c> 环境变量也能解析引擎 ProjectReference（环境变量仍可覆盖）。
+    /// </summary>
+    private static void EnsureProjectBuildProps(string projectDir)
+    {
+        try
+        {
+            string path = Path.Combine(projectDir, "Directory.Build.props");
+            if (File.Exists(path)) return;
+            string root = FindRepoRoot();
+            if (string.IsNullOrWhiteSpace(root)) return;
+            string escaped = root.TrimEnd('\\', '/')
+                .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+            File.WriteAllText(path,
+                "<Project>\n"
+                + "  <!-- 由 StoneEngine.Scaffold 生成：脚本 IDE 工程定位引擎源码根目录；可用 STONE_ENGINE_ROOT 覆盖。 -->\n"
+                + "  <PropertyGroup>\n"
+                + "    <STONE_ENGINE_ROOT Condition=\"'$(STONE_ENGINE_ROOT)' == ''\">" + escaped + "</STONE_ENGINE_ROOT>\n"
+                + "  </PropertyGroup>\n"
+                + "</Project>\n");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("  提示：未能生成 Directory.Build.props（" + ex.Message + "）");
+        }
+    }
+
     private static string FindRepoRoot()
     {
         // 1) 优先使用环境变量（setup 已持久化），最稳健，也支持把工具放到任意位置运行
@@ -3785,7 +3805,8 @@ internal static class Program
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "src", "Engine", "StoneEngine.sln")))
             dir = dir.Parent;
-        return dir?.FullName ?? @"D:\StoneEngine";
+        return dir?.FullName
+            ?? throw new InvalidOperationException("找不到 StoneEngine 仓库根目录：请从仓库内运行本工具，或设置 STONE_ENGINE_ROOT 环境变量。");
     }
 
     /// <summary>

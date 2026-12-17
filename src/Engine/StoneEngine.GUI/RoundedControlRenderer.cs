@@ -120,7 +120,7 @@ namespace StoneEngine.GUI
                 Texture2D mask = RoundedRectangleMask.GetMaskTexture(device, width, height, radius);
                 SpriteBatch batch = ctx.SpriteBatch;
                 batch.Begin(SpriteSortMode.Deferred, MaskBlend, SamplerState.PointClamp,
-                    DepthStencilState.None, RasterizerState.CullNone);
+                    StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 batch.Draw(mask, new Rectangle(0, 0, width, height), Color.White);
                 batch.End();
                 completed = true;

@@ -97,7 +97,7 @@ namespace StoneEngine.Rendering.PostProcessing
             _effect.Parameters["BloomParams"]?.SetValue(new Vector4(threshold, knee, 0f, 0f));
             gd.SetRenderTarget(_mip[0]);
             sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, _effect);
+                SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _effect);
             sb.Draw(src, new Rectangle(0, 0, _mip[0].Width, _mip[0].Height), Color.White);
             sb.End();
 
@@ -106,7 +106,7 @@ namespace StoneEngine.Rendering.PostProcessing
             {
                 gd.SetRenderTarget(_mip[i + 1]);
                 sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                    SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, null);
+                    SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null);
                 sb.Draw(_mip[i], new Rectangle(0, 0, _mip[i + 1].Width, _mip[i + 1].Height), Color.White);
                 sb.End();
             }
@@ -125,7 +125,7 @@ namespace StoneEngine.Rendering.PostProcessing
                     _effect.Parameters["Texel"]?.SetValue(texel);
                     gd.SetRenderTarget(_tmp[i]);
                     sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                        SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, _effect);
+                        SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _effect);
                     sb.Draw(rt, new Rectangle(0, 0, rt.Width, rt.Height), Color.White);
                     sb.End();
 
@@ -134,7 +134,7 @@ namespace StoneEngine.Rendering.PostProcessing
                     _effect.Parameters["BlurDir"]?.SetValue(new Vector4(0f, 1f, Radius, 0f));
                     gd.SetRenderTarget(rt);
                     sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                        SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, _effect);
+                        SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _effect);
                     sb.Draw(_tmp[i], new Rectangle(0, 0, rt.Width, rt.Height), Color.White);
                     sb.End();
                 }
@@ -145,7 +145,7 @@ namespace StoneEngine.Rendering.PostProcessing
             {
                 gd.SetRenderTarget(_mip[i - 1]);
                 sb.Begin(SpriteSortMode.Immediate, BlendState.Additive,
-                    SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, null);
+                    SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null);
                 sb.Draw(_mip[i], new Rectangle(0, 0, _mip[i - 1].Width, _mip[i - 1].Height), Color.White);
                 sb.End();
             }
@@ -157,7 +157,7 @@ namespace StoneEngine.Rendering.PostProcessing
             _effect.Parameters["CompositeParams"]?.SetValue(new Vector4(Intensity, 0f, 0f, 0f));
             gd.SetRenderTarget(context.Destination);
             sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, _effect);
+                SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _effect);
             sb.Draw(src, context.Bounds, Color.White);
             sb.End();
         }

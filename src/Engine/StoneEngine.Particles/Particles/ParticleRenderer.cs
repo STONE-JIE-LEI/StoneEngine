@@ -67,7 +67,7 @@ namespace StoneEngine.Particles
             {
                 if (input?.InputTexture != null)
                 {
-                    _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                    _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                     _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                     _spriteBatch.End();
                 }
@@ -77,7 +77,7 @@ namespace StoneEngine.Particles
             // 若上一阶段存在输入纹理，先 blit 为背景（保留链式叠加）
             if (input?.InputTexture != null)
             {
-                _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -86,7 +86,8 @@ namespace StoneEngine.Particles
             Matrix? transform = null;
             if (input?.Camera != null && (layer?.ApplyCameraTransform ?? true))
             {
-                transform = input.Camera.GetViewMatrix();
+                // ★ 阶段 5-2：读主链下发的 ViewMatrix（视差层已含视差平移）
+                transform = input.ViewMatrix;
             }
 
             FlushBucket(_additive, BlendState.Additive, premultiply: false, transform);
@@ -99,7 +100,7 @@ namespace StoneEngine.Particles
         private void FlushBucket(List<(ParticleSystem System, ParticleEmitter Emitter)> bucket, BlendState blend, bool premultiply, Matrix? transform)
         {
             if (bucket.Count == 0) return;
-            _spriteBatch.Begin(SpriteSortMode.Deferred, blend, SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone, effect: null, transformMatrix: transform);
+            _spriteBatch.Begin(SpriteSortMode.Deferred, blend, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, effect: null, transformMatrix: transform);
             for (int b = 0; b < bucket.Count; b++)
             {
                 DrawEmitter(bucket[b].System, bucket[b].Emitter, premultiply, bucket[b].System.Depth);

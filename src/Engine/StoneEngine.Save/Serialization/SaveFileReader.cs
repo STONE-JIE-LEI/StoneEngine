@@ -153,7 +153,74 @@ namespace StoneEngine.Save.Serialization
             };
             using var br = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
             r.ReadInternal(br);
+            r.VerifyFooter(stream);
             return r;
+        }
+
+        /// <summary>
+        /// 文件尾校验（'END!' 魔数 + CRC32）：唯一校验点。
+        /// <para>
+        /// 兼容规则：旧档（本次校验启用前写出）文件尾的 CRC 字段恒为 0 ⇒ 视为「未保护旧档」跳过 CRC 比对，
+        /// 但仍校验魔数与文件长度匹配。新档 CRC ≠ 0 ⇒ 重算正文 CRC 并严格比对。
+        /// 非可寻址流（不可回读）无法校验，直接放行。
+        /// </para>
+        /// </summary>
+        private void VerifyFooter(Stream stream)
+        {
+            if (!stream.CanSeek) return;
+
+            long contentEnd = stream.Position;
+            long footerPos = stream.Length - 8;
+            if (footerPos < SaveFormat.HeaderSize || contentEnd != footerPos)
+            {
+                throw new InvalidDataException(
+                    $"[Save] 存档文件尾缺失或内容长度不匹配（解析止于 {contentEnd}，文件长 {stream.Length}），文件可能被截断或损坏。");
+            }
+
+            Span<byte> footer = stackalloc byte[8];
+            stream.Position = footerPos;
+            int read = 0;
+            while (read < footer.Length)
+            {
+                int n = stream.Read(footer.Slice(read));
+                if (n <= 0) throw new InvalidDataException("[Save] 读取存档文件尾失败（文件被截断）。");
+                read += n;
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                if (footer[i] != SaveFormat.FooterMagic[i])
+                {
+                    stream.Position = contentEnd;
+                    throw new InvalidDataException("[Save] 存档文件尾魔数不匹配（期望 'END!'），文件可能损坏。");
+                }
+            }
+
+            uint stored = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(footer.Slice(4, 4));
+
+            if (stored != 0)
+            {
+                // 重算正文 CRC：从 0 读至文件尾起点。
+                byte[] buffer = new byte[64 * 1024];
+                stream.Position = 0;
+                uint state = Crc32.Initial;
+                long remaining = footerPos;
+                while (remaining > 0)
+                {
+                    int n = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                    if (n <= 0) throw new InvalidDataException("[Save] 重算存档 CRC 时读取中断（文件被截断）。");
+                    state = Crc32.Update(state, buffer.AsSpan(0, n));
+                    remaining -= n;
+                }
+                uint actual = Crc32.Finish(state);
+                if (actual != stored)
+                {
+                    throw new InvalidDataException(
+                        $"[Save] 存档完整性校验失败（CRC32 不匹配：记录 0x{stored:X8}，实际 0x{actual:X8}），文件可能损坏。");
+                }
+            }
+
+            stream.Position = contentEnd;
         }
 
         /// <summary>
@@ -293,7 +360,7 @@ namespace StoneEngine.Save.Serialization
             for (int i = 0; i < chunkCount; i++)
                 Chunks.Add(ReadChunk(br));
 
-            // 文件尾（不校验，容忍截断）
+            // 文件尾（'END!' + CRC32）由 ReadCore → VerifyFooter 统一校验（解析阶段不读文件尾）。
         }
 
         private ReadScene ReadScene(BinaryReader br)

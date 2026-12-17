@@ -275,7 +275,24 @@ public sealed partial class EditorApp
         tab.IsPinned = true;
         foreach (SceneTab other in _tabs) other.IsPinned = ReferenceEquals(other, tab);
         LoadTabFromDisk(tab, full);
-        if (focus) ActivateTab(tab);
+        if (focus)
+        {
+            if (ReferenceEquals(tab, ActiveTab))
+            {
+                // ★ 换工程复用入口标签：Workspace 已换新文档，但 ActivateTab 的"同标签"快速分支不会重建活场景
+                //   ⇒ 层级/文档已是新工程，渲染栈仍停在旧工程场景（用户报障：视口残留上一个工程画面）。
+                //   这里必须强制整树重建（清旧编辑会话/选择/视图状态）。
+                ExitTileEditMode();
+                if (GuiEditMode) ExitGuiEditMode();
+                _pendingTabFocus = tab;
+                SelectedNodeGuid = null;
+                ReloadScene(preserveCamera: false);
+            }
+            else
+            {
+                ActivateTab(tab);
+            }
+        }
         PersistTabsToProject();
         return tab;
     }

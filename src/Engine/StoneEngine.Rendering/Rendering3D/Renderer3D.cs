@@ -80,16 +80,23 @@ namespace StoneEngine.Rendering.Rendering3D
         public IRenderInfo? Render(IRenderable<IRenderer> renderable, GameTime gameTime, IRenderInfo? input = null)
             => BatchRender(new[] { renderable }, gameTime, input);
 
-        /// <inheritdoc/>
-        /// <summary>本次绘制使用的相机（透传给下一批次）。</summary>
+        /// <summary>
+        /// 本次绘制的渲染上下文（阶段 3）：从 input 读取并透传，不再粘滞缓存上一相机。
+        /// </summary>
         private StoneEngine.Core.ICamera2D? _currentCamera;
+        private Matrix _currentViewMatrix = Matrix.Identity;
+        private Matrix _currentProjectionMatrix = Matrix.Identity;
+        private int _currentFrameIndex;
 
         /// <summary>上游输入纹理（透传）。</summary>
         private Texture2D? _upstreamTexture;
 
         public IRenderInfo? BatchRender(IEnumerable<IRenderable<IRenderer>> renderables, GameTime gameTime, IRenderInfo? input)
         {
-            _currentCamera = input?.Camera ?? _currentCamera;
+            _currentCamera = input?.Camera;
+            _currentViewMatrix = input?.ViewMatrix ?? Matrix.Identity;
+            _currentProjectionMatrix = input?.ProjectionMatrix ?? Matrix.Identity;
+            _currentFrameIndex = input?.FrameIndex ?? 0;
             _upstreamTexture = input?.InputTexture;
             // 快照实现 ICamera3D 的渲染对象（保留 renderable 引用：场景清屏色需从组件解析宿主场景；
             // 快照同时防惰性枚举被多趟使用 —— C# 铁律）
@@ -105,7 +112,7 @@ namespace StoneEngine.Rendering.Rendering3D
             if (input?.InputTexture != null)
             {
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                    SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                    SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -182,7 +189,7 @@ namespace StoneEngine.Rendering.Rendering3D
 
 
             _spriteBatch.Begin(SpriteSortMode.Immediate, BlendFor(ResolveComposite(cam.Composite, cam.TransparentBackground)),
-                SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
             _spriteBatch.Draw(_sceneTarget, _graphicsDevice.Viewport.Bounds, Color.White);
             _spriteBatch.End();
         }
@@ -251,8 +258,9 @@ namespace StoneEngine.Rendering.Rendering3D
             var rtArray = _graphicsDevice.GetRenderTargets();
             if (rtArray != null && rtArray.Length > 0)
                 currentRT = rtArray[0].RenderTarget as RenderTarget2D;
-            // 输出必须带走相机（同图层后续批次据此决定是否吃相机）
-            return new RenderInfo(_graphicsDevice, _upstreamTexture, currentRT, _currentCamera);
+            // 输出必须带走相机与帧序号（同图层后续批次据此决定是否吃相机）
+            return new RenderInfo(_graphicsDevice, _upstreamTexture, currentRT, _currentCamera,
+                _currentViewMatrix, _currentProjectionMatrix, _currentFrameIndex);
         }
 
         /// <inheritdoc/>

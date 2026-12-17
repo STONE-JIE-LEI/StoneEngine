@@ -26,9 +26,13 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <!-- AI 引擎验收（AITests）：NavGrid/A*/Chase/FSM/感知/组件/接线 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+    <!-- 存档完整性回归（FIXEDSTEP/SAVECRC）：CRC32 写出/校验/旧档兼容 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Save\StoneEngine.Save.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.ImGui\StoneEngine.ImGui.csproj" />
     <!-- 编辑器：用于验证编辑器内纯逻辑（图模块的坐标/命中/防环/序列化等） -->
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Editor\StoneEngine.Editor\StoneEngine.Editor.csproj" />

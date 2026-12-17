@@ -23,6 +23,16 @@ namespace StoneEngine.Components
 
         private Matrix _worldMatrix;
 
+        // —— 渲染期插值位姿（仅物理等固定步驱动者登记；逻辑世界矩阵不受影响）——
+        private bool _hasRenderPose;
+        private int _renderPoseFixedStep;
+        private Vector3 _renderPrevWorldPos;
+        private Vector3 _renderCurWorldPos;
+        private Quaternion _renderPrevWorldRot = Quaternion.Identity;
+        private Quaternion _renderCurWorldRot = Quaternion.Identity;
+        private Matrix _renderWorldMatrix;
+        private int _renderWorldGeneration = -1;
+
         /// <summary>所属节点（挂载后不可变）。</summary>
         public Node MountNode { get { return _mountNode; } }   
 
@@ -455,13 +465,92 @@ namespace StoneEngine.Components
 
         private Matrix GetEffectiveWorldMatrix()
         {
+            // 渲染作用域内（RenderManager.Draw）走插值矩阵；逻辑读取（Update/FixedUpdate/脚本/Gizmo）仍为真实矩阵。
+            if (RenderInterpolation.IsActive) return GetRenderWorldMatrix();
+            return ComputeLogicalWorldMatrix();
+        }
+
+        /// <summary>逻辑世界矩阵（考虑未刷新的脏标记；不参与渲染插值）。</summary>
+        private Matrix ComputeLogicalWorldMatrix()
+        {
             if (WorldMatrixDirty && _mountNode != null)
             {
-                Matrix parentWorld = (_mountNode.Parent != null) ? _mountNode.Parent.Transform.GetEffectiveWorldMatrix() : Matrix.Identity;
+                Matrix parentWorld = _mountNode.Parent?.Transform != null
+                    ? _mountNode.Parent.Transform.ComputeLogicalWorldMatrix()
+                    : Matrix.Identity;
                 // 乘法顺序与 Scene.UpdateNodeTransforms 保持一致：local * parentWorld
                 return GetLocalMatrix() * parentWorld;
             }
             return _worldMatrix;
+        }
+
+        /// <summary>
+        /// 渲染期世界矩阵（按帧缓存）：
+        /// <list type="bullet">
+        /// <item>本节点在本固定步登记过有效位姿 → 在世界空间对前/后位姿按 α 插值（缩放取逻辑矩阵，传送阈值已过滤）；</item>
+        /// <item>否则 → 本地矩阵 × 父级渲染世界矩阵（父级被插值时子树自动继承平滑）。</item>
+        /// </list>
+        /// </summary>
+        private Matrix GetRenderWorldMatrix()
+        {
+            int generation = RenderInterpolation.FrameGeneration;
+            if (_renderWorldGeneration == generation) return _renderWorldMatrix;
+
+            Matrix result;
+            if (_hasRenderPose && _renderPoseFixedStep == RenderInterpolation.FixedStepGeneration)
+            {
+                float alpha = RenderInterpolation.Alpha;
+                Vector3 pos = Vector3.Lerp(_renderPrevWorldPos, _renderCurWorldPos, alpha);
+                Quaternion rot = Quaternion.Slerp(_renderPrevWorldRot, _renderCurWorldRot, alpha);
+
+                Matrix logical = ComputeLogicalWorldMatrix();
+                Vector3 scale = new Vector3(logical.Right.Length(), logical.Up.Length(), logical.Backward.Length());
+                result = Matrix.CreateScale(scale) * Matrix.CreateFromQuaternion(rot) * Matrix.CreateTranslation(pos);
+            }
+            else
+            {
+                Matrix parentWorld = _mountNode?.Parent?.Transform != null
+                    ? _mountNode.Parent.Transform.GetEffectiveWorldMatrix()
+                    : Matrix.Identity;
+                result = GetLocalMatrix() * parentWorld;
+            }
+
+            _renderWorldMatrix = result;
+            _renderWorldGeneration = generation;
+            return result;
+        }
+
+        /// <summary>
+        /// 登记一次固定步的渲染插值位姿（由 <c>RigidBody2D.SyncBodyToNode</c> 在写回后调用）。
+        /// 位姿按世界坐标记录：<paramref name="prevWorldPos"/>/<paramref name="prevWorldRot"/> 为本步前，
+        /// <paramref name="curWorldPos"/>/<paramref name="curWorldRot"/> 为本步后。
+        /// <para>
+        /// 位移超过 512px（传送/重生/大瞬移）时退化为不插值（pre=当前），避免横跨全图滑动一帧。
+        /// 位姿仅在当前固定步代次内有效：之后的固定步若未刷新（刚体禁用/场景冻结），自动回退真实 Transform。
+        /// </para>
+        /// </summary>
+        public void SetRenderInterpolationPose(Vector3 prevWorldPos, Quaternion prevWorldRot,
+            Vector3 curWorldPos, Quaternion curWorldRot)
+        {
+            const float TeleportDistance = 512f;
+            if ((curWorldPos - prevWorldPos).LengthSquared() > TeleportDistance * TeleportDistance)
+            {
+                prevWorldPos = curWorldPos;
+                prevWorldRot = curWorldRot;
+            }
+
+            _renderPrevWorldPos = prevWorldPos;
+            _renderCurWorldPos = curWorldPos;
+            _renderPrevWorldRot = prevWorldRot;
+            _renderCurWorldRot = curWorldRot;
+            _renderPoseFixedStep = RenderInterpolation.FixedStepGeneration;
+            _hasRenderPose = true;
+        }
+
+        /// <summary>清除渲染插值位姿（回退到真实 Transform 渲染，如刚体禁用/销毁时）。</summary>
+        public void ClearRenderInterpolationPose()
+        {
+            _hasRenderPose = false;
         }
 
         private void MarkSubtreeDirty()

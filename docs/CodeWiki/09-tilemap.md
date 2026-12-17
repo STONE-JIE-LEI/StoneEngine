@@ -136,7 +136,7 @@ scene.AddNode(map);
 
 ## 编辑器内在线编辑瓦片（★ 主编辑器，2026-10-11）
 
-**动机**：日常改一张地图不必再切到 WinForms 版 `StoneEngine.TilemapEditor`（该工具<b>保留不动</b>，负责瓦片动画/碰撞剖面/矩形选区等低频或专业编辑）。
+**动机**：日常改一张地图不必再切到 WinForms 版 `tools/StoneEngine.TilemapEditor`（该工具仍保留，负责瓦片动画/碰撞剖面/矩形选区等低频或专业编辑）。
 
 **入口（两条，都落到同一个编辑会话）**
 1. 选中 TileMap 节点 → 检查器「操作」区按钮「瓦片编辑模式」（`TileMap.EnterTileEditMode` 标

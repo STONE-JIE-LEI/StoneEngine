@@ -99,6 +99,38 @@ namespace StoneEngine.Core
 
         /// <summary>世界坐标（分量）转换为窗口屏幕坐标。语义同 <see cref="WorldToScreen(Vector2)"/>。</summary>
         Vector2 WorldToScreen(float worldX, float worldY);
+
+        // ============ 阶段 3：相机栈 + 层遮罩 ============
+
+        /// <summary>
+        /// 层遮罩：按位与 <c>RenderLayer.MaskBit</c> 决定是否绘制该层。
+        /// <para>默认 <c>ulong.MaxValue</c>（绘制全部层）—— 不参与栈的相机这个值无意义。</para>
+        /// </summary>
+        ulong CullingMask { get; set; }
+
+        /// <summary>
+        /// 是否参与相机栈（阶段 3）。仅参与栈的相机才会被 <c>RenderManager</c> 逐台渲染；
+        /// <para>默认 false：不声明时不改变现有单相机行为。</para>
+        /// </summary>
+        bool ParticipatesInStack { get; set; }
+
+        /// <summary>多相机叠加方式（后相机如何叠到已有画面上）。</summary>
+        CameraStackBlendMode StackBlend { get; set; }
+    }
+
+    /// <summary>
+    /// 相机栈叠加方式：决定后一台相机如何叠到前一台的输出上。
+    /// <list type="bullet">
+    /// <item><see cref="Override"/>：直接覆盖（不透明区域替换）—— 默认、最常用。</item>
+    /// <item><see cref="Additive"/>：加法混合（HDR 下用于光效叠加层）。</item>
+    /// </list>
+    /// </summary>
+    public enum CameraStackBlendMode
+    {
+        /// <summary>覆盖：后相机画面直接替换前相机的对应像素。</summary>
+        Override = 0,
+        /// <summary>加法：后相机画面加到前相机上（用于光效/HUD 叠加）。</summary>
+        Additive = 1,
     }
 
     /// <summary>

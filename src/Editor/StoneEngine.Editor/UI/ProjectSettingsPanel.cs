@@ -24,6 +24,8 @@ namespace StoneEngine.Editor.UI
 
         public void Draw()
         {
+            // 取证：把面板拉到前台（整窗截图用）。
+            if (_app.IsPanelShot && _app.PanelShotId == "project") ImGuiNET.ImGui.SetNextWindowFocus();
             if (!_app.Flags.ShowProjectSettings) return;
             bool open = _app.Flags.ShowProjectSettings;
             if (!ImGuiNET.ImGui.Begin("运行设置", ref open))
@@ -76,12 +78,25 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.InputText("窗口标题", ref title, 256))
                 window.Title = title;
 
-            int vw = window.VirtualWidth, vh = window.VirtualHeight;
-            if (ImGuiNET.ImGui.DragInt("虚拟宽", ref vw, 1f, 64, 16384)) window.VirtualWidth = vw;
-            if (ImGuiNET.ImGui.DragInt("虚拟高", ref vh, 1f, 64, 16384)) window.VirtualHeight = vh;
+            // ★ 2026-12-13（用户定调）：虚拟分辨率**不再有独立设置路径**。
+            //   它是"设计画布 + Play 窗口"的同一真源，唯一旋钮 = 窗口大小；这里只读展示。
+            bool designChanged = false;
             int ww = window.WindowWidth, wh = window.WindowHeight;
-            if (ImGuiNET.ImGui.DragInt("窗口宽", ref ww, 1f, 64, 16384)) window.WindowWidth = ww;
-            if (ImGuiNET.ImGui.DragInt("窗口高", ref wh, 1f, 64, 16384)) window.WindowHeight = wh;
+            if (ImGuiNET.ImGui.DragInt("窗口宽", ref ww, 1f, 64, 16384))
+            {
+                window.WindowWidth = ww;
+                window.VirtualWidth = ww;   // 设计画布跟随窗口（唯一真源）
+                designChanged = true;
+            }
+            if (ImGuiNET.ImGui.DragInt("窗口高", ref wh, 1f, 64, 16384))
+            {
+                window.WindowHeight = wh;
+                window.VirtualHeight = wh;
+                designChanged = true;
+            }
+            ImGuiNET.ImGui.TextDisabled(
+                $"虚拟分辨率：{window.VirtualWidth}×{window.VirtualHeight}（= 窗口大小，只读；相机可见世界范围与设计画布都由它决定）");
+            if (designChanged) _app.ApplyProjectWindowSettings();
 
             string[] adapters = { nameof(ViewportAdapterMode.LetterBox), nameof(ViewportAdapterMode.Stretch) };
             int adapterIndex = Math.Max(0, Array.FindIndex(adapters,
@@ -225,7 +240,6 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextWrapped(_app.LastBuildSummary);
 
             ImGuiNET.ImGui.Separator();
-            DrawRenderingSection(project);
 
             ImGuiNET.ImGui.Separator();
             ImGuiNET.ImGui.TextDisabled("输出目录");
@@ -261,117 +275,5 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextWrapped(_app.LastPlayError);
         }
 
-        /// <summary>
-        /// 渲染 / 色彩管线设置区。
-        /// <para>
-        /// 直接编辑运行时 <see cref="RenderingSettings.Current"/>（tonemap / 曝光 / 光照全局参数即时生效），
-        /// 点「保存到工程」写进 <c>.smgproj</c>，下次构建与 F5 沿用。
-        /// </para>
-        /// <para>
-        /// <b>色彩空间与 HDR 只读</b>：它们决定图层 RT 格式（Color / HalfVector4）与纹理解码方式，
-        /// 只能在编辑器启动时定（<c>--linear</c>）；运行期改会撕裂整条链，所以这里只展示 + 提示。
-        /// </para>
-        /// </summary>
-        private void DrawRenderingSection(StoneEngine.Editor.Data.EditorProject project)
-        {
-            if (!ImGuiNET.ImGui.CollapsingHeader("渲染 / 色彩管线", ImGuiTreeNodeFlags.DefaultOpen)) return;
-
-            RenderingSettings s = RenderingSettings.Current;
-            Light2DRenderer? light = (_app.RenderManager as StoneEngine.Rendering.RenderManager)
-                ?.GetRenderer<Light2DRenderer>();
-
-            // ---- 启动期参数（只读） ----
-            ImGuiNET.ImGui.Text($"色彩空间：{(s.IsLinear ? "Linear（HDR + tonemap）" : "Legacy（gamma / 8bit）")}");
-            ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.SmallButton("用 --linear 启动可切换##cs"))
-                ImGuiNET.ImGui.SetClipboardText("--linear");
-
-            ImGuiNET.ImGui.Text($"HDR 场景链：{(s.IsHdrScene ? "启用（HalfVector4）" : "关闭（8bit）")}");
-            ImGuiNET.ImGui.TextDisabled("色彩空间 / HDR 决定 RT 格式，需重启编辑器；它们随构建写入 game.json。");
-
-            ImGuiNET.ImGui.Separator();
-
-            // ---- 热生效参数 ----
-            string[] tonemaps = { "Reinhard", "ACES", "Off" };
-            int tonemap = s.Tonemap switch
-            {
-                TonemapMode.Aces => 1,
-                TonemapMode.Off => 2,
-                _ => 0,
-            };
-            if (ImGuiNET.ImGui.Combo("Tonemap", ref tonemap, tonemaps, tonemaps.Length))
-            {
-                s.Tonemap = tonemap switch { 1 => TonemapMode.Aces, 2 => TonemapMode.Off, _ => TonemapMode.Reinhard };
-            }
-            if (!s.IsLinear)
-                ImGuiNET.ImGui.TextDisabled("（Legacy 模式下 tonemap / 曝光不参与输出）");
-
-            float exposure = s.Exposure;
-            if (ImGuiNET.ImGui.SliderFloat("曝光", ref exposure, 0.05f, 4f, "%.2f"))
-                s.Exposure = exposure;
-
-            // ---- 光照全局 ----
-            if (light != null)
-            {
-                ImGuiNET.ImGui.Separator();
-                ImGuiNET.ImGui.TextDisabled("光照全局（场景级，立即生效）");
-
-                bool ambient = light.AmbientLightEnabled;
-                if (ImGuiNET.ImGui.Checkbox("启用环境光", ref ambient))
-                    light.AmbientLightEnabled = ambient;
-
-                var ambientColor = light.AmbientLightColor;
-                var rgb = new System.Numerics.Vector3(ambientColor.R / 255f, ambientColor.G / 255f, ambientColor.B / 255f);
-                if (ImGuiNET.ImGui.ColorEdit3("环境光颜色", ref rgb))
-                    light.AmbientLightColor = new Microsoft.Xna.Framework.Color(rgb.X, rgb.Y, rgb.Z, 1f);
-
-                float pseudo = light.PseudoNormalStrength;
-                if (ImGuiNET.ImGui.SliderFloat("伪法线强度", ref pseudo, 0f, 8f, "%.2f"))
-                    light.PseudoNormalStrength = pseudo;
-                ImGuiNET.ImGui.TextDisabled("0 = 关闭（推荐）；1~2 给纯色精灵一点方向感；>3 细节贴图会出噪点。");
-
-                string[] qualities = { "Soft（推荐）", "Hard", "Disabled" };
-                int quality = light.ShadowQuality switch
-                {
-                    ShadowQuality.Hard => 1,
-                    ShadowQuality.Disabled => 2,
-                    _ => 0,
-                };
-                if (ImGuiNET.ImGui.Combo("阴影质量", ref quality, qualities, qualities.Length))
-                {
-                    light.ShadowQuality = quality switch { 1 => ShadowQuality.Hard, 2 => ShadowQuality.Disabled, _ => ShadowQuality.Soft };
-                }
-
-                int dirDistance = light.DirectionalShadowDistance;
-                if (ImGuiNET.ImGui.DragInt("平行光阴影距离(px)", ref dirDistance, 8f, 64, 2048))
-                    light.DirectionalShadowDistance = dirDistance;
-            }
-
-            ImGuiNET.ImGui.Separator();
-            if (ImGuiNET.ImGui.Button("保存到工程 (Ctrl+Alt+S)"))
-                _app.SaveRenderingSettingsToProject();
-            ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.Button("从工程重新读取"))
-            {
-                (project.Rendering ??= new RenderingSettingsSnapshot()).ApplyTo(s);
-                ImGuiNET.ImGui.TextDisabled("已重新应用工程值（色彩空间仍需重启生效）。");
-            }
-            ImGuiNET.ImGui.TextDisabled("保存后：F5 构建会把当前设置写入 game.json，Player 启动时应用。");
-
-            // ---- 设计分辨率差异（视口与 Player 不一致的另一个来源） ----
-            var window = project.PlayWindow;
-            if (window != null)
-            {
-                int vw = _app.VirtualResolution.Width, vh = _app.VirtualResolution.Height;
-                ImGuiNET.ImGui.TextDisabled($"编辑器设计分辨率：{vw}×{vh}（跟随视口面板尺寸）");
-                ImGuiNET.ImGui.TextDisabled($"工程设计分辨率：{window.VirtualWidth}×{window.VirtualHeight}（Player 实际使用）");
-                if (vw != window.VirtualWidth || vh != window.VirtualHeight)
-                {
-                    ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(1f, 0.65f, 0.2f, 1f),
-                        "两者不同：相机 Zoom 相同时世界尺寸一致，但光斑/阴影的画面占比、以及按像素计的参数" +
-                        "（平行光阴影距离、AO 半径）在两边的观感会有差异。");
-                }
-            }
-        }
     }
 }

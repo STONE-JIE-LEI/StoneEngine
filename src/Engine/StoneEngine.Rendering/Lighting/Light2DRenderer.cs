@@ -40,7 +40,6 @@ namespace StoneEngine.Rendering.Lighting
         private RenderTarget2D _occlusionRT;   // 屏幕空间遮挡遮罩 RT（动态阴影，框架自动管理尺寸）
 
         // ---------- 阴影内部状态 ----------
-        private int _shadowFrameIndex;                                        // 帧序号（驱动阴影抖动动画）
         private int _shadowLightCount;                                        // 本帧启用阴影的光源总数（决定是否烘焙遮挡 RT）
         private int _shadowSlotsUsed;                                         // 已分配的阴影槽位数（上限内先到先得）
         private readonly int[] _goboKeys = new int[MaximumLights];            // 各光源槽位对应的 Gobo 图集键
@@ -499,15 +498,20 @@ namespace StoneEngine.Rendering.Lighting
             return BatchRender([light], gameTime, input);
         }
 
-        /// <summary>本次绘制使用的相机（透传给下一批次；丢相机会让后续批次退化为屏幕坐标）。</summary>
+        /// <summary>
+        /// 本次绘制的渲染上下文（阶段 3）：相机/帧序号从 input 读取并透传给输出。
+        /// ★ 不再粘滞缓存：多相机栈轮换时，沿用上一相机会让本相机拿到错误矩阵。
+        /// </summary>
         private StoneEngine.Core.ICamera2D? _currentCamera;
+        private int _currentFrameIndex;
 
         /// <summary>上游输入纹理（透传，不填本层 RT 以免自引用）。</summary>
         private Texture2D? _upstreamTexture;
 
         public IRenderInfo? BatchRender(IEnumerable<ILight2D> lights, GameTime gameTime, IRenderInfo? input)
         {
-            _currentCamera = input?.Camera ?? _currentCamera;
+            _currentCamera = input?.Camera;
+            _currentFrameIndex = input?.FrameIndex ?? 0;
             _upstreamTexture = input?.InputTexture;
             // ==================== 用户设计的三分类守卫（2026-09-03 修正版） ====================
             //
@@ -555,7 +559,7 @@ namespace StoneEngine.Rendering.Lighting
             Texture2D finalEmissiveTex = BakeEmissiveRenderTarget(camera);
             // ========== 预烘焙屏幕空间遮挡遮罩（动态阴影，Light 渲染前） ==========
             // 仅在质量档位非 Disabled 且本帧存在启用阴影的光源时才烘焙（否则跳过，零成本）。
-            _shadowFrameIndex++;
+            // ★ 帧序号由主链统一提供（_currentFrameIndex from input.FrameIndex），不再各自 ++。
             _shadowLightCount = 0;
             _shadowSlotsUsed = 0;
             foreach (var shadowCandidate in lights)
@@ -771,7 +775,7 @@ namespace StoneEngine.Rendering.Lighting
             //   不再产生镜像。
             _graphicsDevice.SamplerStates[4] = SamplerState.LinearClamp;
 
-            _spriteBatch.Begin(RenderConfiguration.SortMode, RenderConfiguration.BlendState, RenderConfiguration.SamplerState, DepthStencilState.None, RasterizerState.CullNone, _lightEffect);
+            _spriteBatch.Begin(RenderConfiguration.SortMode, RenderConfiguration.BlendState, RenderConfiguration.SamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _lightEffect);
             _spriteBatch.Draw(input?.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
             _spriteBatch.End();
 
@@ -782,8 +786,9 @@ namespace StoneEngine.Rendering.Lighting
                 currentRT = rtArray[0].RenderTarget as RenderTarget2D;
             }
 
-            // 输出必须带走相机：同图层后续批次靠它决定"是否吃相机"（丢相机 = 按屏幕坐标画）
-            return new RenderInfo(_graphicsDevice, _upstreamTexture, currentRT, _currentCamera);
+            // 输出必须带走相机与帧序号：同图层后续批次靠它决定"是否吃相机"（丢相机 = 按屏幕坐标画）
+            return new RenderInfo(_graphicsDevice, _upstreamTexture, currentRT, _currentCamera,
+                input?.ViewMatrix ?? Matrix.Identity, input?.ProjectionMatrix ?? Matrix.Identity, _currentFrameIndex);
         }
 
         // ============================================================
@@ -895,7 +900,7 @@ namespace StoneEngine.Rendering.Lighting
                 .ThenBy(e => e is IRenderable<IRenderer> r ? r.Order : 0)
                 .ToList();
             sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp,
-                     DepthStencilState.None, RasterizerState.CullNone, null, transformMatrix: viewMatrix);
+                     StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null, transformMatrix: viewMatrix);
             foreach (var entry in sortedNormalEntries)
             {
                 var normalMap = entry.NormalMap ?? _defaultNormalMap;
@@ -980,7 +985,7 @@ namespace StoneEngine.Rendering.Lighting
                 .ThenBy(e => e is IRenderable<IRenderer> r ? r.Order : 0)
                 .ToList();
             sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp,
-                     DepthStencilState.None, RasterizerState.CullNone, null, transformMatrix: viewMatrix);
+                     StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null, transformMatrix: viewMatrix);
             foreach (var entry in sortedEmissiveEntries)
             {
                 var emissiveMap = entry.EmissiveMap ?? _defaultEmissiveMap;
@@ -1029,7 +1034,7 @@ namespace StoneEngine.Rendering.Lighting
                     {
                         Matrix? occlViewMatrix = camera?.GetViewMatrix();
                         _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearClamp,
-                                           DepthStencilState.None, RasterizerState.CullNone, null, transformMatrix: occlViewMatrix);
+                                           StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null, transformMatrix: occlViewMatrix);
                         BakeOccluders(_spriteBatch, _graphicsDevice, camera);
                         _spriteBatch.End();
                     }
@@ -1077,7 +1082,7 @@ namespace StoneEngine.Rendering.Lighting
             if (hasCasters || hasCallback)
             {
                 sb.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearClamp,
-                         DepthStencilState.None, RasterizerState.CullNone, null, transformMatrix: viewMatrix);
+                         StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null, transformMatrix: viewMatrix);
                 if (hasCasters)
                 {
                     foreach (var entry in sortedCasterEntries)

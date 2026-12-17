@@ -42,6 +42,13 @@ namespace StoneEngine.Editor.UI.Graph
         public IReadOnlyList<GraphEnumOption> BuiltinEvents { get; init; } = System.Array.Empty<GraphEnumOption>();
 
         /// <summary>
+        /// 条件行「无需值」的运算符取值（仅 <see cref="GraphParamKind.ConditionList"/> 有效）：
+        /// 行 <c>Mode</c> 命中本清单时，值编辑器隐藏、摘要只显示「变量 + 运算符」（如 AI 的 IsTrue/IsFalse/IsSet/IsNotSet）。
+        /// 空 = 所有运算符都带比较值（动画状态机既有行为）。
+        /// </summary>
+        public IReadOnlyList<string> ValueOptionalModes { get; init; } = System.Array.Empty<string>();
+
+        /// <summary>
         /// 资产参数的<b>资源种类</b>（仅 <see cref="GraphParamKind.Asset"/> 有效）：
         /// 面板据此查 <see cref="Data.AssetEditorRegistry"/> 决定是否在��拉右侧显示「编辑」按钮。
         /// 默认 <c>Other</c>（无编辑视图 ⇒ 不显示按钮）。

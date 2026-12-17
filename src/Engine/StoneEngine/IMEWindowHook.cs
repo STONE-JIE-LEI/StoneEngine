@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -6,11 +7,13 @@ using System.Windows.Forms;
 namespace StoneEngine
 {
     /// <summary>
-    /// 游戏窗口 IME 消息拦截器。
+    /// 窗口 IME 消息拦截器（<b>进程内共享</b>，同一窗口只子类化一次）。
     /// <para>
     /// 通过 <see cref="NativeWindow"/> 子类化游戏窗口，拦截 <c>WM_IME_COMPOSITION</c> 消息，
     /// 使用 <c>ImmGetCompositionStringW(GCS_RESULTSTR)</c> 提取 IME 组合结果字符串（中文），
-    /// 通过 <see cref="TextReceived"/> 事件逐字符注入到 UI 文本输入链。
+    /// 再按"当前持有文本输入焦点的消费者"逐字符派发给对应的 UI 子系统
+    /// （GUI <c>Desktop</c> / ImGui）。每个消费者通过
+    /// <see cref="RegisterConsumer"/> 注册自己的"是否需要文本输入"判定与回传回调。
     /// </para>
     /// <para>
     /// <b>根因</b>：MonoGame Framework.WindowsDX 的 <c>WinFormsGameWindow</c> 仅处理
@@ -18,21 +21,24 @@ namespace StoneEngine
     /// <c>WM_IME_COMPOSITION</c> 消息，导致中文输入法组合的字符丢失。
     /// </para>
     /// <para>
-    /// <b>双重输入防护</b>：处理 <c>GCS_RESULTSTR</c> 后直接 return（不传给
-    /// <c>DefWindowProc</c>），避免 <c>DefWindowProc</c> 将结果转换为 <c>WM_IME_CHAR</c>
-    /// → <c>WM_CHAR</c> 再次派发，导致同一中文字符被 <c>Window.TextInput</c> 和
-    /// <see cref="TextReceived"/> 各处理一次（重复输入）。
+    /// <b>为什么必须是共享实例</b>：多个 <see cref="NativeWindow"/> 子类化同一窗口会互相覆盖
+    /// WndProc 链；而且旧实现由每个 GUI <c>Desktop</c> 各自在每帧
+    /// 按自己的焦点调用 <c>ImmAssociateContextEx</c> 启停窗口级 IME —— 编辑器里一旦有 GUI 桌面，
+    /// 它会在 ImGui 文本框获得焦点时把整个窗口的输入法上下文解除关联，导致 ImGui 无法输入中文。
+    /// 现在窗口级 IME 状态由本类对<b>所有消费者需求取并集</b>统一决策，消息也只投递给
+    /// 最近获得文本输入焦点的消费者，避免重复输入。
     /// </para>
     /// </summary>
-    public class IMEWindowHook : NativeWindow, IDisposable
+    public sealed class IMEWindowHook : NativeWindow, IDisposable
     {
         // === Win32 消息常量 ===
 
         private const int WM_IME_SETCONTEXT        = 0x0281;
-        private const int WM_IME_STARTCOMPOSITION    = 0x010D;
-        private const int WM_IME_ENDCOMPOSITION     = 0x0110;
-        private const int WM_IME_COMPOSITION         = 0x010F;
-        private const int WM_IME_CHAR                = 0x0286;
+        private const int WM_IME_STARTCOMPOSITION = 0x010D;
+        private const int WM_IME_ENDCOMPOSITION   = 0x0110;
+        private const int WM_IME_COMPOSITION      = 0x010F;
+        private const int WM_IME_CHAR             = 0x0286;
+        private const int WM_DROPFILES            = 0x0233;
 
         // === ImmGetCompositionString 参数标志 ===
 
@@ -109,7 +115,7 @@ namespace StoneEngine
         /// Unicode 版本：返回的缓冲区为 UTF-16LE 编码（每字符 2 字节）。
         /// </summary>
         [DllImport("imm32.dll", ExactSpelling = true)]
-        private static extern int ImmGetCompositionStringW(IntPtr himc, int dwIndex, byte[] lpBuf, int dwBufLen);
+        private static extern int ImmGetCompositionStringW(IntPtr himc, int dwIndex, byte[]? lpBuf, int dwBufLen);
 
         [DllImport("imm32.dll", ExactSpelling = true)]
         private static extern IntPtr ImmAssociateContextEx(IntPtr hwnd, IntPtr himc, int dwFlags);
@@ -148,92 +154,311 @@ namespace StoneEngine
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool ShowCaret(IntPtr hwnd);
 
-        // === 字段 ===
+        // === 外部文件拖放（资源管理器 → 编辑器窗口）===
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern void DragAcceptFiles(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fAccept);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "DragQueryFileW", ExactSpelling = true)]
+        private static extern uint DragQueryFileW(IntPtr hDrop, uint iFile, StringBuilder? lpszFile, uint cch);
+
+        [DllImport("shell32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DragQueryPoint(IntPtr hDrop, out POINT pt);
+
+        [DllImport("shell32.dll")]
+        private static extern void DragFinish(IntPtr hDrop);
 
         /// <summary>
-        /// IME 组合结果字符到达事件。
-        /// 每个中文字符（或多个）通过此事件逐个上抛，由 <see cref="StoneEngine.GUI.Desktop"/>
-        /// 订阅并走与 <c>Window.TextInput</c> 相同的 <c>OnKeyPress</c> 派发路径。
+        /// 外部窗口（资源管理器等）把文件拖入游戏窗口时触发。
+        /// 路径为文件绝对路径；Point 为窗口客户区坐标（像素）。
         /// </summary>
-        public event EventHandler<char> TextReceived;
+        public event Action<string[], System.Drawing.Point>? FilesDropped;
+
+        // === 启动期重挂参数 ===
+
+        /// <summary>启动期 IME 钩子重挂总次数（兜底：MonoGame 完成 WndProc 子类化链后才可用）。</summary>
+        private const int IME_INITIAL_REATTACH_TOTAL = 20;
+        /// <summary>启动期两次重挂之间的帧间隔（降频因子）。</summary>
+        private const int IME_INITIAL_REATTACH_INTERVAL = 6;
+
+        // === 进程共享实例 ===
+
+        private static readonly object s_sharedGate = new object();
+        private static IMEWindowHook? s_shared;
 
         /// <summary>
-        /// IME 组合状态变化事件。
-        /// <c>true</c> = 组合开始（用户正在输入拼音/五笔编码，尚未选字）；
-        /// <c>false</c> = 组合结束（已选字或取消）。
-        /// 可用于控制 UI 光标闪烁暂停等。
+        /// 进程内共享的 IME 钩子。所有需要中文输入的 UI 子系统（GUI 桌面 / ImGui）
+        /// 都应从这里取得实例并通过 <see cref="RegisterConsumer"/> 注册，<b>不要</b>各自 new。
         /// </summary>
-        public event EventHandler<bool> CompositionStateChanged;
+        public static IMEWindowHook Shared
+        {
+            get
+            {
+                lock (s_sharedGate)
+                {
+                    return s_shared ??= new IMEWindowHook();
+                }
+            }
+        }
 
-        /// <summary>
-        /// 组合/候选窗口定位来源：返回当前文本光标的<b>窗口客户区坐标</b>（像素）。
-        /// 返回 <c>null</c> 表示当前无输入目标，沿用系统默认定位。
-        /// 由 GUI 层（Desktop）在调用 <see cref="Attach"/> 后注入，用于让输入法候选框跟随文本框光标。
-        /// </summary>
-        public Func<System.Drawing.Point?> CompositionPositionProvider { get; set; }
+        /// <summary>IME 消费者：一个 UI 子系统（GUI Desktop / ImGui）的输入焦点与回传通道。</summary>
+        public sealed class Consumer : IDisposable
+        {
+            private IMEWindowHook? _hook;
 
-        /// <summary>是否已创建隐藏的系统 caret（用于部分只跟随系统光标的 TSF/现代输入法）。</summary>
-        private bool _caretCreated;
+            internal Consumer(IMEWindowHook hook, string name, Func<bool> wantsIme, Action<char> onText,
+                Func<System.Drawing.Point?>? compositionPosition)
+            {
+                _hook = hook;
+                Name = name;
+                WantsIme = wantsIme;
+                OnText = onText;
+                CompositionPosition = compositionPosition;
+            }
 
-        /// <summary>当前是否已启用 IME（避免每次状态未变化时重复下发）。</summary>
-        private bool _imeEnabled;
+            /// <summary>消费者名称（诊断用）。</summary>
+            public string Name { get; }
 
-        /// <summary>当前 IME 启用状态（只读），供 Desktop 重挂时保存/恢复，避免重挂导致状态抖动。</summary>
-        public bool IsEnabled => _imeEnabled;
+            internal Func<bool> WantsIme { get; }
+            internal Action<char> OnText { get; }
+            internal Func<System.Drawing.Point?>? CompositionPosition { get; }
 
-        // === 生命周期 ===
+            /// <summary>最近一次评估出的"是否想要文本输入"。</summary>
+            internal bool WasWanted;
+            /// <summary>最近一次从"不想要"变为"想要"时的序号，用于多消费者间的焦点归属仲裁。</summary>
+            internal long ActivationOrder;
 
-        private bool _disposed;
+            /// <summary>注销消费者（幂等）。最后一个消费者注销时窗口 IME 钩子会解除子类化。</summary>
+            public void Dispose()
+            {
+                IMEWindowHook? hook = System.Threading.Interlocked.Exchange(ref _hook, null);
+                hook?.RemoveConsumer(this);
+            }
+        }
+
+        // === 实例状态 ===
+
+        private readonly object _gate = new object();
+        private readonly List<Consumer> _consumers = new List<Consumer>();
+        private Consumer? _currentOwner;
+        private long _activationCounter;
+
         private bool _attached;
+        private IntPtr _attachedHandle;
+        private bool _disposed;
+        private bool _caretCreated;
+        private bool _imeEnabled;
+        private long _startupReattachCount;
+        private int _startupFrameCounter;
+
+        private IMEWindowHook()
+        {
+        }
+
+        /// <summary>当前 IME 启用状态（只读，诊断/自检用）。</summary>
+        public bool IsEnabled
+        {
+            get { lock (_gate) return _imeEnabled; }
+        }
+
+        /// <summary>当前窗口是否已成功挂上钩子（只读，诊断/自检用）。</summary>
+        public bool IsAttached
+        {
+            get { lock (_gate) return _attached; }
+        }
+
+        /// <summary>当前持有 IME 文本输入焦点的消费者名称（null = 无；诊断/自检用）。</summary>
+        public string? CurrentOwnerName
+        {
+            get { lock (_gate) return _currentOwner?.Name; }
+        }
+
+        // === 消费者注册 ===
 
         /// <summary>
-        /// 子类化指定窗口句柄，开始拦截 IME 消息，并确保该窗口具备可用的 IME 输入上下文。
-        /// 须在游戏窗口句柄就绪后调用（<c>EngineGame.Initialize</c> 之后）。
+        /// 注册一个 IME 消费者。
+        /// </summary>
+        /// <param name="name">消费者名称（诊断/日志用）。</param>
+        /// <param name="wantsIme">该消费者当前是否想要文本输入（每帧评估；应无副作用、可随时调用）。</param>
+        /// <param name="onText">IME 确认字符的回传回调（每个 UTF-16 字符调用一次）。</param>
+        /// <param name="compositionPosition">IME 组合/候选窗口定位来源（窗口客户区坐标；可为 null）。</param>
+        public Consumer RegisterConsumer(string name, Func<bool> wantsIme, Action<char> onText,
+            Func<System.Drawing.Point?>? compositionPosition = null)
+        {
+            if (wantsIme == null) throw new ArgumentNullException(nameof(wantsIme));
+            if (onText == null) throw new ArgumentNullException(nameof(onText));
+            var consumer = new Consumer(this, name ?? string.Empty, wantsIme, onText, compositionPosition);
+            lock (_gate)
+            {
+                if (_disposed) throw new ObjectDisposedException(nameof(IMEWindowHook));
+                _consumers.Add(consumer);
+            }
+            return consumer;
+        }
+
+        private void RemoveConsumer(Consumer consumer)
+        {
+            lock (_gate)
+            {
+                if (!_consumers.Remove(consumer)) return;
+                if (ReferenceEquals(_currentOwner, consumer)) _currentOwner = null;
+                if (_consumers.Count == 0)
+                {
+                    // 最后一个消费者离开：停止拦截并停用 IME，避免污染其他窗口/后续 UI。
+                    DisableIme();
+                    DetachWindowLocked();
+                }
+            }
+        }
+
+        // === 每帧驱动 ===
+
+        /// <summary>
+        /// 每帧调用一次（GUI 桌面 Update 末尾 / ImGui 帧末）：
+        /// 维护窗口子类化（含启动期重挂兜底）、按所有消费者的需求并集启停 IME、
+        /// 并让组合/候选窗口贴合当前输入光标。
+        /// 幂等：多个消费者在同一帧重复调用没有副作用。
         /// </summary>
         /// <param name="hwnd">游戏窗口句柄（<c>Window.Handle</c>）。</param>
-        /// <param name="preserveEnabled">是否保留当前 IME 启用状态语义，不强制认为 IME 已启用。
-        /// 用于启动期重挂或句柄变更重挂：true 表示 <see cref="IsEnabled"/> 由调用方按重挂前状态再恢复，
-        /// 避免 Attach 强制视为启用后再被 DisableIme 高频解除关联导致的输入法图标闪烁。</param>
-        public void Attach(IntPtr hwnd, bool preserveEnabled = false)
+        public void UpdateState(IntPtr hwnd)
         {
-            if (hwnd == IntPtr.Zero)
-                throw new ArgumentException("窗口句柄不能为零。", nameof(hwnd));
-            AssignHandle(hwnd);
-            _attached = true;
-            _caretCreated = false;
-            EnsureImc(hwnd);
-            if (preserveEnabled)
+            if (hwnd == IntPtr.Zero || _disposed) return;
+            lock (_gate)
             {
-                // 保留状态语义：调用方将在 Attach 之后按"重挂前"状态显式调用 EnableIme/DisableIme，
-                // 这里置 false 让后续 EnableIme/DisableIme 的幂等判断可正确下发。
-                _imeEnabled = false;
-            }
-            else
-            {
-                // 首次挂载：EnsureImc 已确保窗口关联 IMC，视为"已启用"，
-                // 随后 UpdateImeEnableState 在无输入焦点时会 DisableIme，
-                // 保证启动即停用、玩家操作不弹候选框。
-                _imeEnabled = true;
+                EnsureAttachedLocked(hwnd);
+                EvaluateConsumersLocked();
+                UpdateCompositionWindowLocked();
             }
         }
 
         /// <summary>
-        /// 解除窗口子类化，停止拦截消息。
+        /// 强制重新子类化到指定窗口句柄（焦点切换/窗口重建时调用）。
+        /// 保留窗口级 IME 启用状态，避免输入法图标反复闪。
         /// </summary>
-        public void Detach()
+        public void ForceReattach(IntPtr hwnd)
         {
+            if (hwnd == IntPtr.Zero || _disposed) return;
+            lock (_gate)
+            {
+                AttachWindowLocked(hwnd);
+                EvaluateConsumersLocked();
+                UpdateCompositionWindowLocked();
+            }
+        }
+
+        private void EnsureAttachedLocked(IntPtr hwnd)
+        {
+            if (!_attached || _attachedHandle != hwnd)
+            {
+                AttachWindowLocked(hwnd);
+                _startupReattachCount = 0;
+                _startupFrameCounter = 0;
+                return;
+            }
+
+            // 启动期兜底：MonoGame 在窗口展示早期才完成自身 WndProc 子类化链，
+            // 首次挂载可能落在尚未就绪的链上；限频重挂若干次直到链稳定。
+            if (_startupReattachCount < IME_INITIAL_REATTACH_TOTAL)
+            {
+                _startupFrameCounter++;
+                if (_startupFrameCounter >= IME_INITIAL_REATTACH_INTERVAL)
+                {
+                    _startupFrameCounter = 0;
+                    _startupReattachCount++;
+                    AttachWindowLocked(hwnd);
+                }
+            }
+        }
+
+        private void AttachWindowLocked(IntPtr hwnd)
+        {
+            bool wasEnabled = _attached && _imeEnabled;
+
             if (_attached)
             {
-                ReleaseHandle();
+                if (_attachedHandle != IntPtr.Zero)
+                {
+                    try { DragAcceptFiles(_attachedHandle, false); } catch { }
+                }
+                try { ReleaseHandle(); }
+                catch { /* 旧句柄可能已销毁：忽略释放失败 */ }
                 _attached = false;
+                _attachedHandle = IntPtr.Zero;
+            }
+
+            AssignHandle(hwnd);
+            // 接受资源管理器文件拖放（WM_DROPFILES）。失败不影响 IME 主流程。
+            try { DragAcceptFiles(hwnd, true); } catch { }
+            _attached = true;
+            _attachedHandle = hwnd;
+            _caretCreated = false;
+
+            // 关联并打开窗口的 IME 上下文，保证组合流程可发起。
+            EnsureImc(hwnd);
+            _imeEnabled = true;
+            if (!wasEnabled)
+            {
+                // 新挂载默认先停用（旧实现由 Desktop 首帧立刻停用，避免启动即弹候选框）；
+                // 随后 EvaluateConsumersLocked 会按所有消费者的需求并集重新开启。
+                DisableIme();
             }
         }
 
+        private void DetachWindowLocked()
+        {
+            if (!_attached) return;
+            if (_attachedHandle != IntPtr.Zero)
+            {
+                try { DragAcceptFiles(_attachedHandle, false); } catch { }
+            }
+            try { ReleaseHandle(); }
+            catch { /* 窗口可能已销毁 */ }
+            _attached = false;
+            _attachedHandle = IntPtr.Zero;
+            _caretCreated = false;
+        }
+
         /// <summary>
-        /// 确保窗口关联了活动的 IME 输入上下文（关联线程默认上下文并强制打开）。
-        /// 若窗口尚无上下文则用 <c>ImmAssociateContextEx(IACE_DEFAULT)</c> 关联线程默认 IMC；
-        /// 上下文存在但关闭时强制打开，保证 IME 组合流程可发起。
+        /// 评估所有消费者的输入需求：
+        /// <list type="bullet">
+        /// <item>任一消费者需要文本输入 ⇒ 启用窗口 IME；都不需要 ⇒ 停用（避免游戏操作时弹候选框）；</item>
+        /// <item>多个消费者同时需要时，按"最近一次获得文本输入焦点"仲裁唯一的文本归属者。</item>
+        /// </list>
         /// </summary>
+        private void EvaluateConsumersLocked()
+        {
+            bool any = false;
+            Consumer? owner = null;
+
+            foreach (Consumer consumer in _consumers)
+            {
+                bool wants = false;
+                try { wants = consumer.WantsIme(); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("[IME] 消费者焦点判定失败（" + consumer.Name + "）：" + ex.Message);
+                }
+
+                if (wants && !consumer.WasWanted)
+                    consumer.ActivationOrder = ++_activationCounter;
+                consumer.WasWanted = wants;
+
+                if (!wants) continue;
+                any = true;
+                if (owner == null || consumer.ActivationOrder >= owner.ActivationOrder)
+                    owner = consumer;
+            }
+
+            _currentOwner = owner;
+
+            if (any) EnableIme();
+            else DisableIme();
+        }
+
+        // === IME 启用/停用 ===
+
+        /// <summary>确保窗口关联了活动的 IME 输入上下文（关联线程默认上下文并强制打开）。</summary>
         private void EnsureImc(IntPtr hwnd)
         {
             IntPtr imc = ImmGetContext(hwnd);
@@ -252,15 +477,14 @@ namespace StoneEngine
         }
 
         /// <summary>
-        /// 启用输入法（进入文本输入状态时调用）。
-        /// 关联线程默认输入上下文并确保其打开，使该窗口可响应 IME 合成消息与候选框。
+        /// 启用输入法：关联线程默认输入上下文并确保其打开，使该窗口可响应 IME 组合消息与候选框。
         /// 幂等：仅当输入法当前处于停用状态时才实际下发。
         /// </summary>
-        public void EnableIme()
+        private void EnableIme()
         {
             if (!_attached) return;
             if (_imeEnabled) return;
-            IntPtr hwnd = Handle;
+            IntPtr hwnd = _attachedHandle;
             if (hwnd == IntPtr.Zero) return;
 
             // 启用：关联线程默认输入上下文
@@ -275,16 +499,15 @@ namespace StoneEngine
         }
 
         /// <summary>
-        /// 停用输入法（退出文本输入状态时调用）。
-        /// 先提交进行中的合成，再<b>解除</b>窗口的输入上下文关联（<c>ImmAssociateContextEx(hwnd,NULL,0)</c>），
-        /// 使现代 TSF 输入法（如微软拼音）彻底不再弹候选词框，也无需玩家手动切换英文输入法。
-        /// 幂等：仅当输入法当前处于启用状态时才实际下发。
+        /// 停用输入法：先提交进行中的合成，再<b>解除</b>窗口的输入上下文关联
+        /// （<c>ImmAssociateContextEx(hwnd,NULL,0)</c>），使现代 TSF 输入法（如微软拼音）
+        /// 彻底不再弹候选词框。幂等：仅当输入法当前处于启用状态时才实际下发。
         /// </summary>
-        public void DisableIme()
+        private void DisableIme()
         {
             if (!_attached) return;
             if (!_imeEnabled) return;
-            IntPtr hwnd = Handle;
+            IntPtr hwnd = _attachedHandle;
             if (hwnd == IntPtr.Zero) return;
 
             IntPtr imc = ImmGetContext(hwnd);
@@ -299,29 +522,30 @@ namespace StoneEngine
             _imeEnabled = false;
         }
 
-        /// <summary>
-        /// 将输入法组合/候选窗口定位到当前文本光标处。
-        /// <para>
-        /// 组合窗口、候选窗口、系统 caret（部分现代 TSF 输入法只跟随系统光标）
-        /// 三管齐下，覆盖传统 IMM 与 TSF 两类输入法的定位逻辑，解决候选框固定出现在
-        /// 屏幕左上角 (0,0) 的问题。所有坐标均为窗口客户区坐标。
-        /// </para>
-        /// </summary>
+        // === 组合/候选窗口定位 ===
+
+        /// <summary>将组合/候选窗口定位到当前 IME 归属消费者给出的文本光标处（客户区坐标）。</summary>
         public void UpdateCompositionWindow()
         {
-            if (!_attached || CompositionPositionProvider == null) return;
+            if (_disposed) return;
+            lock (_gate) UpdateCompositionWindowLocked();
+        }
 
-            var source = CompositionPositionProvider();
-            if (source == null || !source.HasValue)
-            {
-                // 无输入目标：不擅自移动 IME 窗口
-                return;
-            }
+        private void UpdateCompositionWindowLocked()
+        {
+            if (!_attached) return;
+            Consumer? owner = _currentOwner;
+            if (owner?.CompositionPosition == null) return;
+
+            System.Drawing.Point? source;
+            try { source = owner.CompositionPosition(); }
+            catch { return; }
+            if (!source.HasValue) return;
             var pt = source.Value;
             int x = pt.X;
             int y = pt.Y;
 
-            IntPtr hwnd = Handle;
+            IntPtr hwnd = _attachedHandle;
             if (hwnd == IntPtr.Zero) return;
 
             IntPtr himc = ImmGetContext(hwnd);
@@ -367,15 +591,13 @@ namespace StoneEngine
             switch (m.Msg)
             {
                 case WM_IME_STARTCOMPOSITION:
-                    // IME 组合开始：通知 UI，并把组合/候选窗口定位到文本光标处
+                    // IME 组合开始：把组合/候选窗口定位到文本光标处
                     UpdateCompositionWindow();
-                    CompositionStateChanged?.Invoke(this, true);
                     // 不拦截，让 DefWindowProc 处理 IME 组合窗口的默认行为
                     break;
 
                 case WM_IME_ENDCOMPOSITION:
-                    // IME 组合结束
-                    CompositionStateChanged?.Invoke(this, false);
+                    // IME 组合结束：候选/组合窗口已隐藏，保留窗口 caret 供下次组合复用
                     break;
 
                 case WM_IME_COMPOSITION:
@@ -387,15 +609,9 @@ namespace StoneEngine
 
                     if ((lParam & GCS_RESULTSTR) != 0)
                     {
-                        // 组合结果字符串可用：提取最终确认的中文
-                        string result = GetCompositionResultString(m.HWnd);
-                        if (!string.IsNullOrEmpty(result))
-                        {
-                            foreach (char c in result)
-                            {
-                                TextReceived?.Invoke(this, c);
-                            }
-                        }
+                        // 组合结果字符串可用：提取最终确认的中文并交给当前文本归属消费者
+                        string? result = GetCompositionResultString(m.HWnd);
+                        DispatchText(result);
                         // ★ 关键：不传给 DefWindowProc，避免它将结果转换为
                         // WM_IME_CHAR → WM_CHAR 再次派发（导致重复输入）
                         return;
@@ -410,15 +626,88 @@ namespace StoneEngine
                     int charValue = m.WParam.ToInt32() & 0xFFFF;
                     if (charValue > 0)
                     {
-                        TextReceived?.Invoke(this, (char)charValue);
+                        DispatchChar((char)charValue);
                         // ★ 拦截，不传给 DefWindowProc（避免 WM_CHAR 重复）
                         return;
                     }
                     break;
+
+                case WM_DROPFILES:
+                    HandleDroppedFiles(m.WParam);
+                    return;
             }
 
             // 未拦截的消息正常转发给 MonoGame 的 WndProc
             base.WndProc(ref m);
+        }
+
+        /// <summary>解析 WM_DROPFILES：取出文件路径列表与客户区落点，通知订阅者。</summary>
+        private void HandleDroppedFiles(IntPtr hDrop)
+        {
+            try
+            {
+                uint count = DragQueryFileW(hDrop, 0xFFFFFFFFu, null, 0);
+                var files = new List<string>((int)Math.Min(count, 256u));
+                for (uint i = 0; i < count; i++)
+                {
+                    uint length = DragQueryFileW(hDrop, i, null, 0);
+                    if (length == 0) continue;
+                    var builder = new StringBuilder((int)length + 1);
+                    uint copied = DragQueryFileW(hDrop, i, builder, (uint)builder.Capacity);
+                    if (copied > 0) files.Add(builder.ToString());
+                }
+
+                POINT point;
+                System.Drawing.Point clientPoint = DragQueryPoint(hDrop, out point)
+                    ? new System.Drawing.Point(point.X, point.Y)
+                    : new System.Drawing.Point(0, 0);
+
+                if (files.Count > 0)
+                {
+                    try
+                    {
+                        FilesDropped?.Invoke(files.ToArray(), clientPoint);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine("[拖放] 订阅者处理文件失败：" + ex.Message);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[拖放] 解析 WM_DROPFILES 失败：" + ex.Message);
+            }
+            finally
+            {
+                try { DragFinish(hDrop); } catch { }
+            }
+        }
+
+        // === 结果字符派发 ===
+
+        private void DispatchText(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            foreach (char c in text)
+            {
+                DispatchChar(c);
+            }
+        }
+
+        private void DispatchChar(char c)
+        {
+            Consumer? owner;
+            lock (_gate) owner = _currentOwner;
+            if (owner == null) return;
+            try
+            {
+                owner.OnText(c);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[IME] 消费者处理字符失败（" + owner.Name + "）：" + ex.Message);
+            }
         }
 
         // === 提取 GCS_RESULTSTR ===
@@ -428,7 +717,7 @@ namespace StoneEngine
         /// </summary>
         /// <param name="hwnd">窗口句柄。</param>
         /// <returns>组合结果字符串；无数据时返回 null。</returns>
-        private string GetCompositionResultString(IntPtr hwnd)
+        private string? GetCompositionResultString(IntPtr hwnd)
         {
             IntPtr himc = ImmGetContext(hwnd);
             if (himc == IntPtr.Zero)
@@ -458,17 +747,26 @@ namespace StoneEngine
 
         // === IDisposable ===
 
+        /// <summary>
+        /// 释放共享钩子（仅进程退出/测试清理时调用；普通消费者应使用
+        /// <see cref="Consumer.Dispose"/> 注销自己，不要释放共享钩子）。
+        /// </summary>
         public void Dispose()
         {
-            if (_disposed) return;
-            Detach();
-            _disposed = true;
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _consumers.Clear();
+                _currentOwner = null;
+                DisableIme();
+                DetachWindowLocked();
+            }
+            lock (s_sharedGate)
+            {
+                if (ReferenceEquals(s_shared, this)) s_shared = null;
+            }
             GC.SuppressFinalize(this);
-        }
-
-        ~IMEWindowHook()
-        {
-            Dispose();
         }
     }
 }

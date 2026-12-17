@@ -49,9 +49,25 @@ namespace StoneEngine
         {
             get
             {
+                // ★ 编辑器「独立取景」：临时把视口渲染相机切到编辑器自由相机，
+                //   让游戏主相机退化为普通场景对象、其取景框才能被看见。
+                //   默认 null ⇒ 完全走原来的主相机选举，行为零变更。
+                if (_cameraOverride != null && _cameraOverride.Enabled) return _cameraOverride;
                 if (_currentMainCamera != null && _currentMainCamera.Enabled) return _currentMainCamera;
                 return FindFallbackCamera();
             }
+        }
+
+        private ICamera2D _cameraOverride;
+
+        /// <summary>
+        /// 阶段 4 之后新增：编辑器临时相机覆盖（默认 null）。
+        /// <para>设为 null 即恢复主相机选举。仅编辑器取景使用，运行/发布链路不应设置。</para>
+        /// </summary>
+        public ICamera2D CameraOverride
+        {
+            get => _cameraOverride;
+            set => _cameraOverride = value;
         }
 
         private ICamera2D _fallbackCamera;
@@ -67,6 +83,27 @@ namespace StoneEngine
                 .OfType<ICamera2D>()
                 .FirstOrDefault(cmp => cmp.Enabled);
             return _fallbackCamera;
+        }
+
+        /// <summary>
+        /// 阶段 3 相机栈：枚举当前场景树中所有"参与栈且启用"的相机，按 Priority 升序（栈序）。
+        /// <para>无相机参与栈时返回空序列 ⇒ RenderManager 走原单相机路径（行为不变）。</para>
+        /// </summary>
+        public IReadOnlyList<ICamera2D> EnumerateStackCameras() => EnumerateStackCamerasFrom(Current);
+
+        /// <summary>
+        /// 阶段 3 相机栈：从指定场景枚举参与栈的相机（纯函数，供自检直接调用，无需切换 Current）。
+        /// 过滤条件与实例方法完全一致：Enabled + ParticipatesInStack，按 Priority 升序。
+        /// </summary>
+        public static IReadOnlyList<ICamera2D> EnumerateStackCamerasFrom(Scene scene)
+        {
+            if (scene == null) return Array.Empty<ICamera2D>();
+            return Scene.EnumerateAllNodesRecursive(scene)
+                .SelectMany(n => n.Components)
+                .OfType<ICamera2D>()
+                .Where(c => c.Enabled && c.ParticipatesInStack)
+                .OrderBy(c => c.Priority)
+                .ToArray();
         }
 
         /// <summary>场景总数。</summary>

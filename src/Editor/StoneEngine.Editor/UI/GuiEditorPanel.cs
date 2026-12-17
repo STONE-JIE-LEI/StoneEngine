@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -297,8 +297,8 @@ namespace StoneEngine.Editor.UI
                 SetDesignSize(runtimeW, runtimeH, pushCommand: false);
             }
 
-            FieldLabel("设计尺寸（跟随运行时，只读）",
-                "等于 项目设置 → 窗口 → 虚拟分辨率；改那里的值，这里自动跟随。");
+            FieldLabel("设计尺寸（编辑画布，只读）",
+                "等于 项目设置 → 窗口 → 虚拟分辨率（编辑期画布口径）。运行时 UI 按「呈现表面像素」1:1 绘制、永不缩放，根面板铺满整个表面。");
             ImGuiNET.ImGui.TextDisabled($"{runtimeW} × {runtimeH}");
 
             // —— 外观：主题 / 字体资产 / 默认字号 ——
@@ -1742,9 +1742,15 @@ namespace StoneEngine.Editor.UI
                         {
                             string after = value ?? string.Empty;
                             if (string.Equals(after, current, StringComparison.Ordinal)) return;
-                            GuiPropertySchema.SetValue(node, def, after);
+                            // ★ 必须走 SetValueAndApply：SetValue 只删/写资产键，
+                            //   「（无）」= 空值会把键删掉 ⇒ ApplyAll 只遍历存在的键 ⇒ 活控件**保留旧纹理**
+                            //   （用户报障：背景图片切 None 不刷新）。SetValueAndApply 对空值走 def.Reset
+                            //   / Asset 的显式 apply，能把控件上的旧值真正清掉。
+                            GuiPropertySchema.SetValueAndApply(node, def, after, LiveGuiControl(node),
+                                _app.ResolveGuiTexture);
                             _session.Commands.Push(new GuiValueCommand<string>("修改 " + def.Label, current, after,
-                                v => GuiPropertySchema.SetValue(node, def, v)));
+                                v => GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node),
+                                    _app.ResolveGuiTexture)));
                             _session.NotifyProperties($"修改 {def.Label}");
                         }
 

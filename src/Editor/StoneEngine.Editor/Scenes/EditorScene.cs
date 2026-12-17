@@ -17,6 +17,9 @@ namespace StoneEngine.Editor.Scenes
     /// </summary>
     public sealed class EditorScene : Scene
     {
+        /// <summary>编辑场景恒为编辑器编辑态：AI 等自动模拟组件据此跳过逐帧模拟（F6/F5 用 SceneAssetScene，不受影响）。</summary>
+        public override bool IsEditorScene => true;
+
         private readonly SceneComponentRegistry _registry;
         private readonly bool _createFreeCamera;
 
@@ -37,7 +40,10 @@ namespace StoneEngine.Editor.Scenes
         /// </para>
         /// </summary>
         public Camera2D? EditorCamera
-            => (Game?.Scenes?.ActiveCamera as Camera2D) ?? _freeCamera;
+            // ★ 2026-12-13：视口**始终独立取景**（用户定调：不再为兼容性保留开关）。
+            //   渲染相机 = Scenes.CameraOverride = 本场景自由相机；叠加层/gizmo/拾取必须用**同一台**，
+            //   否则"取景框与画面各按一套变换"（改缩放才恢复的经典症状）。子场景无自由相机时回退活跃相机。
+            => _freeCamera ?? (Game?.Scenes?.ActiveCamera as Camera2D);
 
         /// <summary>编辑器自由相机（仅当场景没有主相机时通过 <see cref="EditorCamera"/> 兜底使用）。</summary>
         private Camera2D? _freeCamera;
@@ -50,6 +56,15 @@ namespace StoneEngine.Editor.Scenes
         /// </para>
         /// </summary>
         public bool HasFreeCamera => _freeCamera != null;
+
+        /// <summary>
+        /// 编辑器自由相机实例（仅根编辑场景有）。「独立取景」开关开启时把它设为
+        /// <see cref="SceneManager.CameraOverride"/>，让主相机退化为普通场景对象。
+        /// </summary>
+        public Camera2D? FreeCamera => _freeCamera;
+
+        /// <summary>该相机是否为编辑器自由相机（视锥叠加跳过它，否则其框与视口边界重合）。</summary>
+        public bool IsFreeCamera(Camera2D camera) => ReferenceEquals(camera, _freeCamera);
 
         /// <summary>本场景是否为组合场景的根（只有根持有自由相机）。</summary>
         public bool IsRootScene => _createFreeCamera;
@@ -146,6 +161,9 @@ namespace StoneEngine.Editor.Scenes
             SceneAnimationBinder.Bind(Game, this, bindWarnings);
             // 状态机资产（.asm）：按组件的 StateMachineAsset 装载并写入 Machine
             SceneStateMachineBinder.Bind(Game, this, bindWarnings);
+            // AI 资产（.ainav / .aifsm）：按 ChaseAgentComponent / AIPerceptionComponent / AIStateMachineComponent
+            // 的资产名装载并绑定（与 Player 共用 SceneAIBinder；失败只记 warning 不抛）
+            SceneAIBinder.Bind(Game, this, bindWarnings);
             // 瓦片地图资产（.setmx）：按 TileMapRenderer.MapAssetName 装载并 SetData 到所属 TileMap 节点
             SceneTileMapBinder.Bind(Game, this, bindWarnings);
             // 画布矢量内容（.cvsh）：编辑时同样装载，保证"选中即可见"（无需烘焙）

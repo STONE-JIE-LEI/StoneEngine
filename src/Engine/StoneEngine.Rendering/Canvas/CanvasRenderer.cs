@@ -1,4 +1,4 @@
-﻿using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Components;
 using StoneEngine.Core;
@@ -63,7 +63,7 @@ namespace StoneEngine.Rendering.Canvas
             if (input?.InputTexture != null)
             {
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                    SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                    SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -81,9 +81,12 @@ namespace StoneEngine.Rendering.Canvas
         /// <summary>绘制单个画布节点：计算矩阵 → Begin → 提交内容 → End。</summary>
         private void RenderOne(CanvasNode node, GameTime gameTime, IRenderInfo? input)
         {
-            _currentCamera = input?.Camera ?? _currentCamera;
+            _currentCamera = input?.Camera;
+            _currentViewMatrix = input?.ViewMatrix ?? Matrix.Identity;
+            _currentProjectionMatrix = input?.ProjectionMatrix ?? Matrix.Identity;
+            _currentFrameIndex = input?.FrameIndex ?? 0;
             _upstreamTexture = input?.InputTexture;
-            Matrix transform = ComputeTransform(node, input?.Camera);
+            Matrix transform = ComputeTransform(node, input?.Camera, input?.ViewMatrix);
 
             // High 档：先按 2× 分辨率画到画布专属 RT，再缩回目标空间。
             // 只覆盖"画布内容的包围盒"，不是全屏 —— 代价与画布大小成正比。
@@ -106,13 +109,13 @@ namespace StoneEngine.Rendering.Canvas
                 _spriteBatch.End();
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
                     node.Canvas.EffectiveSampler, DepthStencilState.None,
-                    RasterizerState.CullNone, null,
+                    SpriteRenderConfiguration.EffectiveRasterizerState, null,
                     local.HasValue ? local.Value * transform : transform);
             };
 
             _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
                 node.Canvas.EffectiveSampler, DepthStencilState.None,
-                RasterizerState.CullNone, null, transform);
+                SpriteRenderConfiguration.EffectiveRasterizerState, null, transform);
             node.SubmitDraw(ctx, gameTime);
             _spriteBatch.End();
         }
@@ -197,13 +200,13 @@ namespace StoneEngine.Rendering.Canvas
                     _spriteBatch.End();
                     _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
                         node.Canvas.EffectiveSampler, DepthStencilState.None,
-                        RasterizerState.CullNone, null,
+                        SpriteRenderConfiguration.EffectiveRasterizerState, null,
                         local.HasValue ? local.Value * ssaaTransform : ssaaTransform);
                 };
 
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
                     node.Canvas.EffectiveSampler, DepthStencilState.None,
-                    RasterizerState.CullNone, null, ssaaTransform);
+                    SpriteRenderConfiguration.EffectiveRasterizerState, null, ssaaTransform);
                 node.SubmitDraw(ctx, gameTime);
                 _spriteBatch.End();
             }
@@ -215,7 +218,7 @@ namespace StoneEngine.Rendering.Canvas
 
             // 缩回：线性采样把 2×2 个样本平均成 1 像素（这一步就是抗锯齿本身）
             _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
-                SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+                SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
             _spriteBatch.Draw(_supersampleTarget, dest, Color.White);
             _spriteBatch.End();
         }
@@ -234,6 +237,17 @@ namespace StoneEngine.Rendering.Canvas
         /// 出错会让内容跟着视口相机乱跑，但肉眼看截图很难区分"节点位置变了"与"相机被乘了"。
         /// </remarks>
         public static Matrix ComputeTransform(CanvasNode node, ICamera2D? camera)
+            => ComputeTransform(node, camera, null);
+
+        /// <summary>
+        /// 同上，但可显式指定<b>本图层的视图矩阵</b>（阶段 5-2 视差）。
+        /// <para>
+        /// ★ 为什么要传图层视图而不是直接问相机：视差层的视图矩阵带一层世界平移
+        /// （<see cref="RenderManager.ComputeLayerViewMatrix"/>），直接问相机拿不到 ⇒ 画布内容不随视差滚动。
+        /// </para>
+        /// </summary>
+        /// <param name="layerView">主链下发的 <c>IRenderInfo.ViewMatrix</c>；null = 退回相机视图（历史行为）。</param>
+        public static Matrix ComputeTransform(CanvasNode node, ICamera2D? camera, Matrix? layerView)
         {
             var t = node.Transform;
             Vector2 pos = t?.GetWorldPosition2D() ?? Vector2.Zero;
@@ -251,7 +265,7 @@ namespace StoneEngine.Rendering.Canvas
             if (!applyCamera || camera == null)
                 return nodeWorld;
 
-            return nodeWorld * camera.GetViewMatrix();
+            return nodeWorld * (layerView ?? camera.GetViewMatrix());
         }
 
         /// <summary>构造本阶段渲染信息（照抄 SpriteRenderer.BatchRender 的 RT 探测方式，供图层间链式传递）。</summary>
@@ -276,11 +290,17 @@ namespace StoneEngine.Rendering.Canvas
             {
                 currentRT = rtArray[0].RenderTarget as RenderTarget2D;
             }
-            return new RenderInfo(_graphicsDevice, _upstreamTexture, currentRT, _currentCamera);
+            return new RenderInfo(_graphicsDevice, _upstreamTexture, currentRT, _currentCamera,
+                _currentViewMatrix, _currentProjectionMatrix, _currentFrameIndex);
         }
 
-        /// <summary>本次绘制使用的相机（透传给下一批次/下一层；丢相机 = 内容按屏幕坐标画）。</summary>
+        /// <summary>
+        /// 本次绘制的渲染上下文（阶段 3）：从 input 读取并透传，不再粘滞缓存上一相机。
+        /// </summary>
         private StoneEngine.Core.ICamera2D? _currentCamera;
+        private Matrix _currentViewMatrix = Matrix.Identity;
+        private Matrix _currentProjectionMatrix = Matrix.Identity;
+        private int _currentFrameIndex;
 
         /// <summary>上游输入纹理（透传；不填本层 RT，避免自引用告警）。</summary>
         private Texture2D? _upstreamTexture;

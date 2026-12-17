@@ -20,9 +20,10 @@ src/
 
 - 引擎解决方案**不含编辑器**；编辑器解决方案**不含引擎项目节点**，引擎项目通过
   `ProjectReference` 传递构建。
-- 工具项目（`StoneEngine.TilemapEditor`、`StoneEngine.EnvironmentalVariableSetup`、`tools/*`）
+- 工具项目（`tools/StoneEngine.TilemapEditor` 以及 `tools/*`）
   保持独立解决方案，不进入 `src`。
-- `STONE_ENGINE_ROOT` 仍指向仓库根；`src/Engine`、`src/Editor` 各有 `global.json`（8.0.422）。
+- 仓库根 `Directory.Build.props` 会自动把 `STONE_ENGINE_ROOT` 推导为仓库根；
+  `src/Engine`、`src/Editor` 各有 `global.json`（8.0.422）。
 
 ## 2. Play 语义
 

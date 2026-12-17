@@ -260,12 +260,18 @@ namespace StoneEngine.GUI
         {
             if (asset == null) throw new ArgumentNullException(nameof(asset));
             asset.Version = GuiTreeAsset.CurrentVersion;
-            // 屏幕界面只有 Stretch；组合控件尺寸由实例/编辑器决定，不写无意义的 scaleMode。
-            asset.ScaleMode = kind == GuiAssetKind.Screen ? "Stretch" : null;
+            // 屏幕界面只有一种适配模式（= GuiDesignTransform.RuntimeMode）；组合控件尺寸由实例/编辑器决定，不写无意义的 scaleMode。
+            // ★ 模式为 None（1:1）时 FormatMode 返回空串 ⇒ 归一成 null，不往资产里写空字段。
+            asset.ScaleMode = kind == GuiAssetKind.Screen
+                ? NullIfEmpty(GuiDesignTransform.FormatMode(GuiDesignTransform.RuntimeMode)) : null;
             Normalize(asset.Root);
             NormalizeRoot(asset, kind);
             return JsonSerializer.Serialize(asset, Options);
         }
+
+        /// <summary>空串 → null（序列化时省略无意义字段）。</summary>
+        private static string? NullIfEmpty(string? text)
+            => string.IsNullOrEmpty(text) ? null : text;
 
         /// <summary>从 JSON 文本解析；失败返回 null 并写警告。</summary>
         public static GuiTreeAsset? FromJson(string json, List<string>? warnings = null,
@@ -307,15 +313,18 @@ namespace StoneEngine.GUI
                                  $"（{asset.Root.Type} → Panel）。");
                     asset.Root.Type = "Panel";
                 }
-                // ★ 屏幕界面 Stretch 是唯一模式；组合控件不写 scaleMode。
+                // ★ 屏幕界面只有一种适配模式（GuiDesignTransform.RuntimeMode）；组合控件不写 scaleMode。
                 if (kind == GuiAssetKind.Screen)
                 {
                     string? rawScaleMode = asset.ScaleMode;
-                    asset.ScaleMode = "Stretch";
+                    string canonical = GuiDesignTransform.FormatMode(GuiDesignTransform.RuntimeMode);
+                    // ★ None（1:1）= 不写 scaleMode：字段归一为 null，避免资产里出现 "scaleMode": ""。
+                    asset.ScaleMode = NullIfEmpty(canonical);
                     if (!string.IsNullOrWhiteSpace(rawScaleMode)
-                        && !rawScaleMode.Equals("Stretch", StringComparison.OrdinalIgnoreCase))
+                        && !rawScaleMode.Equals(canonical, StringComparison.OrdinalIgnoreCase))
                     {
-                        warnings.Add($"[GUI] scaleMode「{rawScaleMode}」已统一迁移为 Stretch（唯一模式）。");
+                        warnings.Add($"[GUI] scaleMode「{rawScaleMode}」已统一迁移为" +
+                                     $"「{(canonical.Length == 0 ? "None（1:1）" : canonical)}」（唯一模式）。");
                     }
                 }
                 else
@@ -557,16 +566,71 @@ namespace StoneEngine.GUI
 
         /// <summary>
         /// 计算资产在目标桌面上的默认设计变换。
-        /// <para>★ Stretch 是唯一模式（v4.1）：设计坐标按两轴铺满目标表面，与 Player 口径一致。</para>
+        /// <para>★ 唯一模式（<see cref="GuiDesignTransform.RuntimeMode"/>）＝ None（1:1）：
+        /// UI 是「呈现后叠加」的，设计坐标直接等于呈现表面像素，运行时永不缩放。</para>
         /// </summary>
         public static GuiDesignTransform DefaultTransform(Desktop? desktop, GuiTreeAsset? asset)
         {
             if (desktop == null || asset == null) return GuiDesignTransform.Identity;
-            return GuiDesignTransform.Compute(asset.DesignWidth, asset.DesignHeight,
-                desktop.Width, desktop.Height, GuiScaleMode.Stretch);
+            // ★ 2026-12-12 深夜（UI 统一绘制模型）：构建期只能用**布局变换**。
+            //   历史实现把 desktop.Width/Height（= 呈现表面）当 TargetWidth ⇒ 构建时"根面板 = 表面"、
+            //   锚定也按表面映射；随后必须靠一次 RefitToTargetSize 才能纠正 —— 只要那次重排没跑到
+            //   （或跑到时表面还是过渡尺寸），Right/Bottom 锚定的控件（按钮）就整体偏移，
+            //   而位置接近的控件看着没事 ⇒ 典型症状"标题对、按钮错"。
+            //   现在布局空间恒为设计画布，表面缩放由 Desktop 的呈现变换负责。
+            return new GuiDesignTransform(1f, 1f, 0f, 0f,
+                Math.Max(1, asset.DesignWidth), Math.Max(1, asset.DesignHeight));
         }
 
-        /// <summary>把资产对象构建进 Desktop（不经过 JSON 往返；编辑器活预览用）。</summary>
+        /// <summary>
+        /// <b>锚定映射（纯函数）</b>：把「设计布局下的矩形」按 anchor 规则映射到「实际父级尺寸」。
+        /// <para>
+        /// ★ 这是「窗口缩放时 UI 跟随」的唯一实现口径：边距取<b>设计布局</b>的边距（不是上一次生效后的边距），
+        /// 再套到实际父级上 —— 于是右对齐控件永远贴右边距、底部控件永远贴下边距，
+        /// 而无锚定控件保持设计像素不动。
+        /// </para>
+        /// <para>
+        /// 历史故障：旧实现靠「构建/重适配时捕获边距」+ <c>RecaptureAnchors</c>，
+        /// 但重适配先用设计坐标重写位置、再按<b>新</b>父级尺寸重新捕获 ⇒ 边距把尺寸变化吸收掉，
+        /// 锚定等于失效（表现：窗口放大后控件留在原处，看起来"被挤到左上角"）。
+        /// </para>
+        /// </summary>
+        /// <param name="want">设计布局下的矩形（父级相对坐标）。</param>
+        /// <param name="designParent">设计布局下的父级尺寸（根控件的父级 = 设计画布）。</param>
+        /// <param name="actualParent">当前实际父级尺寸。</param>
+        /// <param name="anchor">锚定标志。</param>
+        public static Rectangle MapAnchor(Rectangle want, Point designParent, Point actualParent,
+            AnchorStyles anchor)
+        {
+            if (anchor == AnchorStyles.None) return want;
+            int pw = Math.Max(1, actualParent.X);
+            int ph = Math.Max(1, actualParent.Y);
+            int rightDist = Math.Max(0, Math.Max(1, designParent.X) - want.Right);
+            int bottomDist = Math.Max(0, Math.Max(1, designParent.Y) - want.Bottom);
+
+            bool centerX = (anchor & (AnchorStyles.Center | AnchorStyles.CenterHorizontal)) != 0;
+            bool centerY = (anchor & (AnchorStyles.Center | AnchorStyles.CenterVertical)) != 0;
+            bool hasL = (anchor & AnchorStyles.Left) != 0;
+            bool hasR = (anchor & AnchorStyles.Right) != 0;
+            bool hasT = (anchor & AnchorStyles.Top) != 0;
+            bool hasB = (anchor & AnchorStyles.Bottom) != 0;
+
+            int x = want.X, y = want.Y, w = want.Width, h = want.Height;
+
+            if (centerX) x = (pw - w) / 2;
+            else if (hasL && hasR) w = Math.Max(0, pw - x - rightDist);
+            else if (hasR && !hasL) x = pw - rightDist - w;
+
+            if (centerY) y = (ph - h) / 2;
+            else if (hasT && hasB) h = Math.Max(0, ph - y - bottomDist);
+            else if (hasB && !hasT) y = ph - bottomDist - h;
+
+            return new Rectangle(x, y, Math.Max(1, w), Math.Max(1, h));
+        }
+
+        /// <summary>
+        /// 把资产对象构建进 Desktop（不经过 JSON 往返；编辑器活预览用）。
+        /// </summary>
         public static Control? Build(Desktop desktop, GuiTreeAsset asset, List<string>? warnings,
             GuiTextureResolver? textureResolver, IDictionary<GuiNodeData, Control>? map,
             GuiTemplateResolver? templates = null)
@@ -586,6 +650,11 @@ namespace StoneEngine.GUI
                 templates);
             if (root == null) return null;
             desktop.AddControl(root);
+            // ★ 构建期补一遍布局：子控件是"先建后挂"，构建时 Parent 还不存在，锚定映射无法生效；
+            //   挂好之后按设计布局重放一次（含锚定映射 + 重新捕获边距），
+            //   保证首帧就与运行时一致（旧实现首帧按设计坐标、窗口变化后才跳一次）。
+            if (map != null && map.Count > 0)
+                ApplyTree(map, asset, transform, textureResolver, recaptureAnchors: true, layoutOnly: true);
             // ToolTip 等非视觉覆盖层：不进入容器，必须挂 Desktop 顶层才能 Update/Draw。
             foreach (Control overlay in overlays)
                 desktop.AddControl(overlay);
@@ -1001,13 +1070,20 @@ namespace StoneEngine.GUI
         {
             if (map == null || asset?.Root == null || map.Count == 0) return;
             List<KeyValuePair<GuiNodeData, Control>> pairs = new(map);
+            // ★ 锚定基准 = 设计布局的父级尺寸（根 = 设计画布）。组合实例克隆节点不在数据树里 ⇒ 查不到，
+            //   走旧行为（它们的坐标由模板烘焙决定，不参与 Screen 的锚定映射）。
+            Dictionary<GuiNodeData, Point> designParents = BuildDesignParentMap(asset);
+            // 先根后子：父级尺寸必须先落到实际值，子控件的锚定映射才有正确的"实际父级"。
+            pairs.Sort((a, b) =>
+                (ReferenceEquals(a.Key, asset.Root) ? 0 : 1).CompareTo(ReferenceEquals(b.Key, asset.Root) ? 0 : 1));
             foreach (KeyValuePair<GuiNodeData, Control> pair in pairs)
             {
                 bool isRoot = ReferenceEquals(pair.Key, asset.Root);
+                Point? designParent = designParents.TryGetValue(pair.Key, out Point dp) ? dp : null;
                 if (layoutOnly)
-                    ApplyLayoutToControl(pair.Value, pair.Key, isRoot, transform);
+                    ApplyLayoutToControl(pair.Value, pair.Key, isRoot, transform, designParent);
                 else
-                    ApplyToControl(pair.Value, pair.Key, isRoot, textureResolver, transform);
+                    ApplyToControl(pair.Value, pair.Key, isRoot, textureResolver, transform, designParent);
             }
             if (recaptureAnchors)
             {
@@ -1017,11 +1093,30 @@ namespace StoneEngine.GUI
         }
 
         /// <summary>
+        /// 为整棵资产按<b>设计布局</b>算出每个节点的"父级尺寸"（根 = 设计画布）。
+        /// <para>锚定映射的基准必须是设计布局，不能是当前生效尺寸 —— 否则尺寸变化会被边距吸收。</para>
+        /// </summary>
+        public static Dictionary<GuiNodeData, Point> BuildDesignParentMap(GuiTreeAsset? asset)
+        {
+            var map = new Dictionary<GuiNodeData, Point>();
+            if (asset?.Root == null) return map;
+            void Walk(GuiNodeData node, Point parentSize)
+            {
+                map[node] = parentSize;
+                var selfSize = new Point(Math.Max(1, node.Width), Math.Max(1, node.Height));
+                if (node.Children == null) return;
+                foreach (GuiNodeData child in node.Children) Walk(child, selfSize);
+            }
+            Walk(asset.Root, new Point(Math.Max(1, asset.DesignWidth), Math.Max(1, asset.DesignHeight)));
+            return map;
+        }
+
+        /// <summary>
         /// 只写布局（Location/Size/字号/自定义字体/锚点），不碰可见性/文本/背景/专属属性。
         /// <para>窗口 resize 重适配用；组合控件克隆节点也能安全重放。</para>
         /// </summary>
         private static void ApplyLayoutToControl(Control control, GuiNodeData data, bool isRoot,
-            GuiDesignTransform t)
+            GuiDesignTransform t, Point? designParent = null)
         {
             if (control == null || data == null) return;
             if (control is TabPage tabPage)
@@ -1037,9 +1132,11 @@ namespace StoneEngine.GUI
                 y += (int)MathF.Round(t.OffsetY);
             }
             control.Location = new Point(x, y);
-            control.Size = new Point(
-                Math.Max(1, (int)MathF.Round(data.Width * t.ScaleX)),
-                Math.Max(1, (int)MathF.Round(data.Height * t.ScaleY)));
+            control.Size = isRoot
+                ? t.RootSize(data.Width, data.Height)
+                : new Point(
+                    Math.Max(1, (int)MathF.Round(data.Width * t.ScaleX)),
+                    Math.Max(1, (int)MathF.Round(data.Height * t.ScaleY)));
             if (data.FontSize > 0f) control.FontSize = data.FontSize * t.UniformScale;
             if (!string.IsNullOrWhiteSpace(data.Font))
             {
@@ -1048,14 +1145,28 @@ namespace StoneEngine.GUI
                 if (customFont != null && !ReferenceEquals(control.Font, customFont)) control.Font = customFont;
             }
             if (!string.IsNullOrWhiteSpace(data.Anchor) && GuiAnchors.TryParse(data.Anchor, out AnchorStyles anchor))
-                control.Anchor = anchor;
-            if (isRoot)
             {
-                control.Location = new Point((int)MathF.Round(t.OffsetX), (int)MathF.Round(t.OffsetY));
-                control.Size = new Point(
-                    Math.Max(1, (int)MathF.Round(data.Width * t.ScaleX)),
-                    Math.Max(1, (int)MathF.Round(data.Height * t.ScaleY)));
+                ApplyAnchorMapping(control, anchor, isRoot, designParent);
+                control.Anchor = anchor;
             }
+        }
+
+        /// <summary>
+        /// 把控件按其 anchor 映射到<b>实际父级尺寸</b>（根控件跳过：它永远铺满呈现表面）。
+        /// <para>
+        /// 需要的三份信息：当前已写好的设计布局矩形、<paramref name="designParent"/>（设计布局下的父级尺寸）、
+        /// 父控件的实际尺寸。缺任一项就退回"位置固定"（旧行为），不猜。
+        /// </para>
+        /// </summary>
+        private static void ApplyAnchorMapping(Control control, AnchorStyles anchor, bool isRoot,
+            Point? designParent)
+        {
+            if (isRoot || anchor == AnchorStyles.None || designParent is not { } dp) return;
+            Control? parent = control.Parent;
+            if (parent == null) return;
+            Rectangle mapped = MapAnchor(new Rectangle(control.Location, control.Size), dp, parent.Size, anchor);
+            control.Location = mapped.Location;
+            control.Size = mapped.Size;
         }
 
         /// <summary>
@@ -1064,7 +1175,8 @@ namespace StoneEngine.GUI
         /// <para>★ 设计变换也在这里施加：根加居中偏移，子控件按父链相对坐标缩放（与运行时 <c>Control.Location</c> 语义一致）。</para>
         /// </summary>
         public static void ApplyToControl(Control control, GuiNodeData data, bool isRoot,
-            GuiTextureResolver? textureResolver = null, GuiDesignTransform? transform = null)
+            GuiTextureResolver? textureResolver = null, GuiDesignTransform? transform = null,
+            Point? designParent = null)
         {
             if (control == null || data == null) return;
             GuiDesignTransform t = transform ?? GuiDesignTransform.Identity;
@@ -1124,9 +1236,14 @@ namespace StoneEngine.GUI
                 IFont? customFont = GuiFonts.ResolveFor(control, data.Font, fontPixels);
                 if (customFont != null && !ReferenceEquals(control.Font, customFont)) control.Font = customFont;
             }
-            // 锚点在布局之后应用：Anchor setter 会以"当前（已缩放）布局"为基准捕获边距。
+            // 锚点在布局之后应用：先把「设计布局矩形」按 anchor 映射到实际父级尺寸（窗口缩放跟随），
+            // 再写 Anchor —— 此时 Anchor setter 捕获的边距与映射结果一致，后续容器 resize 也正确。
+            // ★ 顺序不能反：先映射后捕获，边距才是"设计边距"；先捕获后映射会被尺寸变化吸收掉。
             if (!string.IsNullOrWhiteSpace(data.Anchor) && GuiAnchors.TryParse(data.Anchor, out AnchorStyles anchor))
+            {
+                ApplyAnchorMapping(control, anchor, isRoot, designParent);
                 control.Anchor = anchor;
+            }
 
             // 文本写入被绑定接管时不写资产值（否则每次 Apply 都会把绑定值冲掉）。
             bool textBound = GuiBindings.IsTargetBound(data, GuiBindableTargets.TextKey);
@@ -1163,7 +1280,8 @@ namespace StoneEngine.GUI
             GuiPropertySchema.ApplyAll(control, data, textureResolver);
 
             // 根面板固定语义（最后强制，覆盖 schema/资产里可能残留的旧值）：
-            // 输入穿透 + 透明背景 + 无边框 + 左上锚定 + 始终可见/启用，位置/大小 = 设计画布铺满目标表面。
+            // 输入穿透 + 透明背景 + 无边框 + 左上锚定 + 始终可见/启用，
+            // 位置/大小 = 铺满目标呈现表面（设计画布尺寸 == 窗口尺寸）。
             if (isRoot)
             {
                 control.InputTransparent = true;
@@ -1172,10 +1290,9 @@ namespace StoneEngine.GUI
                 control.BackgroundColor = Color.Transparent;
                 control.BorderStyle = BorderStyle.None;
                 control.Anchor = AnchorStyles.TopLeft;
+                Point rootSize = t.RootSize(data.Width, data.Height);
                 control.Location = new Point((int)MathF.Round(t.OffsetX), (int)MathF.Round(t.OffsetY));
-                control.Size = new Point(
-                    Math.Max(1, (int)MathF.Round(data.Width * t.ScaleX)),
-                    Math.Max(1, (int)MathF.Round(data.Height * t.ScaleY)));
+                control.Size = new Point(rootSize.X, rootSize.Y);
             }
         }
     }

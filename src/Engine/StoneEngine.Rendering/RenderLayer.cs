@@ -1,3 +1,4 @@
+using Microsoft.Xna.Framework;
 using StoneEngine.Core;
 using StoneEngine.Rendering.Lighting;
 using StoneEngine.Rendering.PostProcessing;
@@ -86,12 +87,16 @@ namespace StoneEngine.Rendering
         HashSet<Type> _allowedTypesCache = new HashSet<Type>();
         HashSet<Type> _excludedTypesCache = new HashSet<Type>();
 
-        private static readonly RenderLayer _background = new RenderLayer("Background", 0, RendererProcessMode.Batch);
-        private static readonly RenderLayer _default = new RenderLayer("Default", 50, RendererProcessMode.Batch);
-        private static readonly RenderLayer _foreground = new RenderLayer("Foreground", 100, RendererProcessMode.Batch);
-        private static readonly RenderLayer _lighting = new RenderLayer("Lighting", 200, RendererProcessMode.Batch) 
-        { 
-            NeedsInput = true 
+        private static readonly RenderLayer _background = new RenderLayer("Background", 0, RendererProcessMode.Batch)
+        { MaskBit = 1 << 0 };
+        private static readonly RenderLayer _default = new RenderLayer("Default", 50, RendererProcessMode.Batch)
+        { MaskBit = 1 << 1 };
+        private static readonly RenderLayer _foreground = new RenderLayer("Foreground", 100, RendererProcessMode.Batch)
+        { MaskBit = 1 << 2 };
+        private static readonly RenderLayer _lighting = new RenderLayer("Lighting", 200, RendererProcessMode.Batch)
+        {
+            NeedsInput = true,
+            MaskBit = 1 << 3
         };
         // CPU DrawCall 优化：UI 层原本走 Single（每个控件/每个文本/每个精灵都会触发一次
         // SpriteBatch.Begin/End + SetRenderTarget + 全屏 blit），100 Dummy × 每棵 3 个可渲染
@@ -99,10 +104,19 @@ namespace StoneEngine.Rendering
         // 与渲染状态的项自动复用同一次 Begin/End 内的 SpriteBatch 内部合批。
         // 注意：UI 层 ApplyCameraTransform=false / OutputToTexture=false，直接叠到屏幕，
         // 不参与 ping-pong，因此 Batch 合批对 CPU 提交的节省会完全落到驱动层。
+        // ★ 2026-12-12 结构改造：UI 改为「呈现后叠加」（PostPresent）。
+        //   旧实现把 UI 当普通图层画进<b>世界 RT（设计空间）</b>，再由 RenderManager 把该 RT
+        //   信箱缩放进呈现表面 ⇒ UI 被缩放了两次（排版按表面像素、绘制按设计空间），
+        //   编辑器视口里表现为"控件分辨率和位置严重错位"。
+        //   现在 UI 退出图层链，由 RenderManager 在世界 blit 到呈现表面<b>之后</b>直接画上去：
+        //   UI 坐标空间 == 呈现表面像素 == 窗口像素，1:1，永不缩放。
         private static readonly RenderLayer _ui = new RenderLayer("UI", 300, RendererProcessMode.Batch)
         {
             OutputToTexture = false,
-            ApplyCameraTransform = false
+            ApplyCameraTransform = false,
+            PerCamera = false,   // 全屏层：只画一次
+            MaskBit = 0,
+            PostPresent = true   // 呈现后叠加：不进图层链，画在呈现表面像素空间
         };
         // 后处理层：插在 Lighting(200) 与 UI(300) 之间，天然吃到"已打光场景 RT"，
         // 且 UI(OutputToTexture=false) 在其后 blit 到屏幕 → UI 完全不受后处理影响。
@@ -110,7 +124,9 @@ namespace StoneEngine.Rendering
         private static readonly RenderLayer _postProcessing = new RenderLayer("PostProcessing", 250, RendererProcessMode.Batch)
         {
             OutputToTexture = true,
-            ApplyCameraTransform = false
+            ApplyCameraTransform = false,
+            PerCamera = false,
+            MaskBit = 0
         };
 
         public static RenderLayer Background { get { return _background; } }
@@ -132,7 +148,9 @@ namespace StoneEngine.Rendering
         private static readonly RenderLayer _outputTransform = new RenderLayer("OutputTransform", 260, RendererProcessMode.Batch)
         {
             OutputToTexture = true,
-            ApplyCameraTransform = false
+            ApplyCameraTransform = false,
+            PerCamera = false,
+            MaskBit = 0
         };
         public static RenderLayer OutputTransform { get { return _outputTransform; } }
 
@@ -173,6 +191,95 @@ namespace StoneEngine.Rendering
         /// </summary>
         public bool ApplyCameraTransform { get; set; } = true;
 
+        // ============ 阶段 3：相机栈 + 层遮罩 ============
+
+        /// <summary>
+        /// 本层在相机层遮罩中的位（场景层=1/2/4/8…；全屏层=0 不参与遮罩）。
+        /// 相机 CullingMask 按位与本值：非 0 才绘制该层。
+        /// </summary>
+        public int MaskBit { get; set; }
+
+        /// <summary>
+        /// 是否逐相机绘制（阶段 3）。场景层 true；PostProcessing/OutputTransform/UI 等全屏层 false（只画一次）。
+        /// </summary>
+        public bool PerCamera { get; set; } = true;
+
+        // ============ 阶段 5：层内 Y 排序（2.5D 叠放） ============
+
+        /// <summary>
+        /// <b>层内按世界 Y 排序</b>（默认 <c>false</c> = 保持原次序，行为与历史完全一致）。
+        /// <para>
+        /// 语义（键序见 <see cref="RenderManager.CompareRenderablesForSort"/>）：
+        /// <list type="bullet">
+        /// <item>先比层内显式 <c>Order</c>（用户的强意愿：卡面 200 &lt; 文字 202 绝不被 Y 打乱）；</item>
+        /// <item>Order 相等时，<b>世界 Y 小的先画、大的后画</b>（Y 向下为正 ⇒ 越靠下离相机越近，盖在上面）；</item>
+        /// <item>任一侧不提供世界 Y（非 <see cref="ITransform2DRenderable"/>，如灯光）时跳过该键，回落原次序。</item>
+        /// </list>
+        /// </para>
+        /// <para>
+        /// ★ 代价：Y 排序会让同层不同渲染器类型交替出现，批渲染的“按类型连续合批”被打断
+        /// （每次类型切换都会 SubmitBatch + 换 RT）。适合<b>以 Sprite 为主的层</b>，
+        /// 不适合混排大量 Text/光照的层。
+        /// </para>
+        /// <para>
+        /// ★ 为什么不把 Y 放在 Order 之前：显式 Order 是用户在检查器里设的相对叠放意图，
+        /// 让 Y 覆盖它会出现“设了 Order 也不生效”的反直觉行为（计划原文的
+        /// “Layer.Order 之后插 WorldY”指的是<b>层序</b>——层序已在比较器外层决定）。
+        /// </para>
+        /// </summary>
+        public bool YSortEnabled { get; set; }
+
+        // ============ 阶段 5：视差（多平面滚动） ============
+
+        /// <summary>
+        /// <b>视差系数</b>（默认 <c>(1,1)</c> = 与相机同速，即普通世界层，行为与历史完全一致）。
+        /// <para>
+        /// 语义：本层内容相对相机的<b>跟随比例</b>。
+        /// <list type="bullet">
+        /// <item><c>(1,1)</c>：正常世界（跟着相机 1:1 移动）；</item>
+        /// <item><c>(0.5,0.5)</c>：以相机一半速度滚动 ⇒ 远景/云层；</item>
+        /// <item><c>(0,0)</c>：完全钉在相机上（原地不动的背景）；</item>
+        /// <item><c>&gt;1</c>：比相机更快 ⇒ 近景/前景（如 (1.2,1.2)）。</item>
+        /// </list>
+        /// </para>
+        /// <para>
+        /// 实现见 <see cref="RenderManager.ComputeLayerViewMatrix"/>：在视图矩阵左侧乘一个世界空间平移
+        /// <c>(1-p)·camPos</c>，于是屏幕坐标 = <c>W − p·camPos</c>。
+        /// </para>
+        /// <para>
+        /// ★ 限制（写清以免误用）：
+        /// <list type="number">
+        /// <item>平移在<b>世界轴</b>上做，相机旋转时不会跟着旋转（旋转相机 + 视差 = 观感偏移，
+        ///   游戏里请用不旋转的 2D 相机）；</item>
+        /// <item>视差层的内容仍会被相机 zoom 缩放（缩放是统一的后处理，不做分层）；</item>
+        /// <item>光照明暗按设计分辨率像素算（<see cref="Light2DRenderer"/> 坐标系），
+        ///   视差层若与光照层内容错位，应把光照层也跟着设成同一视差系数。</item>
+        /// </list>
+        /// </para>
+        /// </summary>
+        public Vector2 ParallaxFactor { get; set; } = Vector2.One;
+
+        /// <summary>本层是否启用视差（= <see cref="ParallaxFactor"/> 不是 (1,1) 的快查，避免比较开销）。</summary>
+        public bool HasParallax => ParallaxFactor.X != 1f || ParallaxFactor.Y != 1f;
+
+        /// <summary>
+        /// <b>呈现后叠加层</b>（默认 false）：为 true 时该层<b>不进入图层链</b>，
+        /// 由 <see cref="RenderManager"/> 把世界 blit 到呈现表面（视口 RT / 后备缓冲）<b>之后</b>
+        /// 直接画在同一表面上。
+        /// <para>
+        /// ★ 语义差别（这正是 UI 需要的）：
+        /// <list type="bullet">
+        /// <item>普通层：画进<b>世界 RT</b>（设计分辨率空间），随后整块信箱缩放进呈现表面
+        ///   ⇒ 内容被缩放了两次，且最终尺寸由窗口比例决定；</item>
+        /// <item>PostPresent 层：坐标空间 == <b>呈现表面像素</b>（编辑器视口 RT 像素 / 窗口像素），
+        ///   1:1 绘制，永不缩放。</item>
+        /// </list>
+        /// </para>
+        /// <para>绘制次序：世界 → PostPresent 层 → <see cref="RenderManager.Rendered"/> 事件
+        /// （编辑器网格/Gizmo/选中框），即叠加层永远在 UI 之上。</para>
+        /// </summary>
+        public bool PostPresent { get; set; }
+
         public IReadOnlySet<Type> AllowedTypes { get { return _allowedTypesCache; } }
 
         public IReadOnlySet<Type> ExcludedTypes { get { return _excludedTypesCache; } }
@@ -180,6 +287,7 @@ namespace StoneEngine.Rendering
         /// <summary>内置图层默认值快照（<b>按值拷贝</b>：内置层是单例，存引用会被后续修改污染）。</summary>
         private readonly record struct BuiltinState(int Order, bool Visible, bool NeedsInput,
             RendererProcessMode ProcessMode, bool OutputToTexture, bool ApplyCameraTransform,
+            int MaskBit, bool PerCamera, bool PostPresent, bool YSortEnabled, Vector2 ParallaxFactor,
             Type[] AllowedTypes, Type[] ExcludedTypes);   // ★ 数组为采集时的副本（值语义快照）
 
         /// <summary>内置层默认值表（键 = 层名）。</summary>
@@ -206,6 +314,7 @@ namespace StoneEngine.Rendering
                 _builtinDefaults[layer.Name] = new BuiltinState(
                     layer.Order, layer.Visible, layer.NeedsInput,
                     layer.ProcessMode, layer.OutputToTexture, layer.ApplyCameraTransform,
+                    layer.MaskBit, layer.PerCamera, layer.PostPresent, layer.YSortEnabled, layer.ParallaxFactor,
                     layer._allowedTypes.ToArray(), layer._excludedTypes.ToArray());
             }
         }
@@ -226,6 +335,11 @@ namespace StoneEngine.Rendering
             ProcessMode = d.ProcessMode;
             OutputToTexture = d.OutputToTexture;
             ApplyCameraTransform = d.ApplyCameraTransform;
+            MaskBit = d.MaskBit;
+            PerCamera = d.PerCamera;
+            PostPresent = d.PostPresent;
+            YSortEnabled = d.YSortEnabled;
+            ParallaxFactor = d.ParallaxFactor;
             // ★ 类型过滤集合也恢复（出厂白名单：Lighting=ILight2D、PostProcessing=PostProcessingPass）
             _allowedTypes.Clear();
             foreach (var t in d.AllowedTypes) _allowedTypes.Add(t);

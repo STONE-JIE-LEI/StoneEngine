@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using StoneEngine.Core;
 
@@ -54,6 +54,10 @@ namespace StoneEngine.Editor.Data
                     "编辑组合控件《{0}》（根面板 + 已知控件组合，保存 .comc）"),
                 [AssetCatalog.AssetKind.CanvasShape] = ("矢量画布编辑器",
                     "编辑矢量内容《{0}》（图元增删/拖拽/改色 + 图层 + 保存 .cvsh）"),
+                [AssetCatalog.AssetKind.NavGrid] = ("AI 工作台 · 导航网格",
+                    "在 AI 工作台中编辑《{0}》（导航网格绘制 / 从 TileMap 生成 / A* 路径测试 / 保存 .ainav）"),
+                [AssetCatalog.AssetKind.AIStateMachine] = ("AI 工作台 · 状态机",
+                    "在 AI 工作台中编辑《{0}》（状态 / 过渡 / 条件 / 参数测试 / 保存 .aifsm）"),
             };
 
         /// <summary>注入某资源种类的打开动作（由 <c>EditorUi</c> 构造时调用；重复注册以最后一次为准）。</summary>
@@ -129,6 +133,8 @@ namespace StoneEngine.Editor.Data
             ScenePropertyAssetType.StateMachine => AssetCatalog.AssetKind.StateMachine,
             ScenePropertyAssetType.Shader => AssetCatalog.AssetKind.Shader,
             ScenePropertyAssetType.CanvasShape => AssetCatalog.AssetKind.CanvasShape,
+            ScenePropertyAssetType.NavGrid => AssetCatalog.AssetKind.NavGrid,
+            ScenePropertyAssetType.AIStateMachine => AssetCatalog.AssetKind.AIStateMachine,
             _ => AssetCatalog.AssetKind.Other,
         };
     }

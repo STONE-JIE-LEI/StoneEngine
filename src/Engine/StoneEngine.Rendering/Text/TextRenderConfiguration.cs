@@ -60,6 +60,18 @@ namespace StoneEngine.Rendering.Text
         /// </summary>
         public Matrix? TransformMatrix;
 
+        /// <summary>
+        /// MSDF 字体（可选）：非 null 时文本改用距离场路径渲染（任意缩放锐利）。
+        /// null = 走位图字体（默认，行为不变）。
+        /// </summary>
+        public MsdfFont? MsdfFont;
+
+        /// <summary>
+        /// 文本超采样因子（1 = 关闭；由 TextRenderer 在持有缩放变换时自动推导，也可显式指定）。
+        /// 只影响字形栅格分辨率，不影响布局/位置（见 <see cref="TextSupersample"/>）。
+        /// </summary>
+        public float Supersample;   // <=0：由 TextRenderer 按变换缩放自动推导
+
         public TextRenderConfiguration()
         {
             SortMode = SpriteSortMode.Deferred;

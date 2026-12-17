@@ -14,17 +14,18 @@
 | 组件模型 | 组件延迟初始化队列（先 AddComponent 后挂场景 / 先挂场景后 AddComponent 均安全）、对象池（IPoolable）|
 | 渲染 | 虚拟分辨率 + 信箱/拉伸适配、SpriteBatch 扩展图元、Camera2D（像素对齐/平滑跟随/GetViewToScreenMatrix）、Sprite/Text/Canvas、2D 灯光（Point/Spot/Directional/Texture + 阴影）、后处理链、DebugDraw 世界空间叠层 |
 | 输入 | 输入层栈（DebugConsole → UI → GamePlayer）+ 消费模型、按键/鼠标/轴动作（InputAction）、事件订阅（MouseDown/Up/Move/Wheel/KeyDown/Up）|
-| 物理 | Aether Physics2D 封装：RigidBody2D + Box/Circle/Polygon 碰撞体、碰撞层/触发器/单边/传感器、射线（RaycastHit2D）、懒初始化同步 |
-| Tilemap | Setmx v6 加载/写入（RLE 分块）、Tiled 兼容加载、分块流式（千万级瓦片按相机半径装/卸）、碰撞/事件区/对象生成 Functional 组件、覆盖块（override）存档自包含 |
+| 物理 | Aether Physics2D 封装：RigidBody2D + Box/Circle/Polygon 碰撞体、碰撞层/触发器/单边/传感器、射线（RaycastHit2D）、懒初始化同步；可选**帧间渲染插值**（`PhysicsController.InterpolationEnabled`，opt-in，仅渲染期生效不改逻辑 Transform） |
+| Tilemap | Setmx v6 加载/写入（RLE 分块）、Tiled 兼容加载、分块流式（千万级瓦片按相机半径装/卸）、碰撞/事件区/对象生成 Functional 组件、覆盖块（override）存档自包含；覆盖块写盘走后台串行队列（同块合并 + `FlushPendingWrites`/`Save()` 落盘保证） |
 | 动画 | 剪辑播放器 Animator、状态机（AnimationStateMachine + 黑板/条件/过渡）、Tween 属性动画、轨道播放 TrackPlayer |
 | 音频 | 通道式音效（Category/3D 定位）、MusicPlayer、AudioFormat 加载 |
 | 粒子 | 发射器 + 曲线/渐变（ParticleEmitterData/Presets）、CPU 模拟 |
 | 触发器 | Trigger/TriggerTarget（Enter/Stay/Exit、区域形状裁剪、跨场景触发、可以存档持久化）|
+| AI | 网格寻路（NavGrid + A* 4/8 邻域 + 视线平滑 + 分帧寻路服务）、追击（Steering + ChaseAgent：直接追击↔寻路跟随/重寻路/卡住恢复）、感知（视锥/视线/听觉）、AI 状态机（黑板条件/AnyState/优先级，`.aifsm`）、轻量行为树；编辑器 AI 工作台（导航网格绘制/A* 测试/追击预览/状态机编辑）+ 视口 AI 叠加；演示工程 `templates/AIDemo` |
 | GUI | 即时/保留混合 2D GUI：Button/Label/Panel/TabControl/TextBox/ComboBox/ListBox/GameForm/RichTextBox 等、主题系统（XML 换肤不重建）、数据绑定 |
-| 脚本 | 运行时 C# 脚本（Roslyn 编译 + 热重载）、门面 API 沙箱 + 危险 API 扫描、脚本包加密分发 |
+| 脚本 | 运行时 C# 脚本（Roslyn 编译 + 热重载，**受信代码**：无内容扫描/沙箱，仅 ALC 拦截非白名单程序集与原生库）、脚本包加密分发（`.spak` AES-GCM，密钥内嵌入口程序集 = 混淆级） |
 | 存档 | 多槽位二进制存档、元数据/缩略图、Tilemap 覆盖块自包含、异步三阶段保存、版本迁移管道 |
 | 场景资产 | 声明式 `.scene.json`（节点树 + 组件属性）、SceneBuilder 文档→场景、组件工厂注册表、编辑器与运行时共用 |
-| 编辑器 | `StoneEngine.Editor`（ImGui 技术栈）：工程/场景管理、视口漫游与选择、层级树、属性检查器（[SceneProperty] 元数据）、F5 独立运行（构建游戏输出）/ F6 视口预览、撤销/重做、资源导入 |
+| 编辑器 | `StoneEngine.Editor`（ImGui 技术栈）：工程/场景管理、视口漫游与选择、层级树、属性检查器（[SceneProperty] 元数据）、F5 独立运行（构建游戏输出）/ F6 视口预览、撤销/重做、资源导入；视图 → 性能面板（最小 Profiler：FPS/帧耗时/固定步/分配/GC/内存/渲染统计） |
 | 工具 | `StoneEngine.Scaffold`（setup/smoke/verify-save/verify-sceneassets/verify-scene/verify-component-timing/new）、脚本打包器、API 文档生成器 |
 
 ---
@@ -50,7 +51,7 @@ StoneEngine/
 │   │   ├── StoneEngine.ImGui/       # L2 ImGui 集成（自持渲染后端 + 输入桥 + 剪贴板）
 │   │   ├── StoneEngine.SceneAssets/ # L2 场景资产（.scene.json 读写 + SceneBuilder + 组件工厂注册表）
 │   │   ├── StoneEngine.Script/      # L2 运行时脚本
-│   │   ├── StoneEngine.AI/          # L2 AI（占位/扩展点）
+│   │   ├── StoneEngine.AI/          # L2 AI（寻路/追击/感知/AI 状态机/行为树）
 │   │   ├── StoneEngine.Runtime/     # 启动器 + game.json 清单/窗口设置/输出校验
 │   │   ├── StoneEngine.Player/      # 新增：独立运行宿主（编辑器 F5 构建并启动）
 │   │   └── StoneEngine.Save/        # L3 存档编排模块
@@ -65,17 +66,20 @@ StoneEngine/
 │   ├── StoneEngine.ScriptPackager/  # 脚本打包/加密分发
 │   ├── ScriptApiDocGen/         # 脚本 API 文档生成
 │   ├── StoneEngine.ConsoleVerify/   # 无窗口控制台等价回归
+│   ├── StoneEngine.SelfCheck/   # 一键回归工具
+│   ├── StoneEngine.TilemapEditor/   # WinForms 瓦片地图编辑器（独立解决方案）
 │   └── stone-build-env.sh / recompile-shaders.sh
-├── StoneEngine.TilemapEditor/   # 独立工具（WinForms，原地保留）
-├── StoneEngine.EnvironmentalVariableSetup/  # 环境变量工具（原地保留）
 ├── docs/CodeWiki/               # 引擎技术文档（按主题编号，见 §文档索引）
-└── taskplans/                   # 功能实现方案（存档系统等）
+├── _temp/                       # 本地临时归档（已忽略，不提交）
+├── LICENSE                      # MIT 许可证
+├── CHANGELOG.md                 # 版本变更记录
+└── CONTRIBUTING.md              # 参与开发与验证说明
 ```
 
 **解决方案划分**
 - `src/Engine/StoneEngine.sln`：引擎项目 + 独立运行宿主 `StoneEngine.Player`，不含编辑器。
 - `src/Editor/StoneEngine.Editor.sln`：只含编辑器项目；引擎项目通过 `ProjectReference` 传递构建。
-- 工具项目（`StoneEngine.TilemapEditor`、`StoneEngine.EnvironmentalVariableSetup`、`tools/*`）保持独立解决方案。
+- 工具项目（`tools/StoneEngine.TilemapEditor` 及 `tools/*`）保持独立解决方案。
 
 ---
 
@@ -108,8 +112,9 @@ Rendering → Audio → InputPipeline → Resources → Script → Physics → T
 追加消费，否则对应子系统会静默禁用（`StoneEngine.Scaffold verify-save` 阶段 0 会枚举
 Core 中全部 `I*Initializer` 并逐一核对接线，遗漏报 FAIL）。
 
-> ⚠️ 存档等子系统请使用原生 `Services.AddService/GetService`，**勿走
-> `GameServiceLocator`**（其 `ScanAssembly` 存在已知 bug：`iface.GetType()` 应为 `iface`）。
+> ⚠️ 存档等子系统请使用原生 `Services.AddService/GetService`。`GameServiceLocator`
+> 仅保留兼容（2026-12-15 已修 `Get<T>()` 丢弃已注册实例导致重复实例化的问题、`ScanAssembly`
+> 的 `iface.GetType()` 旧 bug 也已修，但仍不建议新代码使用该静态门面）。
 
 ---
 
@@ -130,26 +135,31 @@ Core 中全部 `I*Initializer` 并逐一核对接线，遗漏报 FAIL）。
 
 ### 1. 环境
 
-- 需 .NET SDK **8.0.422**（`src/Engine`、`src/Editor` 与各项目目录均带 `global.json`；
-  请在对应目录执行构建，避免从仓库根 fallback 到系统高版本）。
-- 设置环境变量 `STONE_ENGINE_ROOT=D:\StoneEngine`（运行
-  `StoneEngine.EnvironmentalVariableSetup.exe` 或 `source tools/stone-build-env.sh`）。
-- 依赖走离线源 `C:\Users\STONE\.nuget\packages`；沙箱构建顺序：
-  `dotnet restore --source "C:\Users\STONE\.nuget\packages"` 然后 `dotnet build -c Debug --no-restore`。
+- 需 .NET SDK **8.0.422**（仓库根、`src/Engine`、`src/Editor` 均有 `global.json`）。
+- **不需要设置 `STONE_ENGINE_ROOT` 环境变量**：仓库根目录的 `Directory.Build.props` 会自动把
+  引擎根目录推导为当前仓库路径。只有把引擎源码放在仓库外、需要显式指定时，才设置
+  `STONE_ENGINE_ROOT` 覆盖（`source tools/stone-build-env.sh` 仍可用）。
+- 依赖使用标准 NuGet 还原。离线环境可把 `--source` 指向本地 NuGet 缓存（例如
+  `dotnet restore --source "<本地缓存目录>"`），再 `dotnet build -c Debug --no-restore`。
 
 ### 2. 构建
 
 ```bash
 # 引擎（含独立运行宿主）
 cd src/Engine
-dotnet restore StoneEngine.sln --source "C:\Users\STONE\.nuget\packages"
-dotnet build StoneEngine.sln -c Debug --no-restore
+dotnet build StoneEngine.sln -c Debug
 
 # 编辑器（会同时构建 Player 并复制 PlayerHost）
 cd ../Editor
-dotnet restore StoneEngine.Editor.sln --source "C:\Users\STONE\.nuget\packages"
-dotnet build StoneEngine.Editor.sln -c Debug --no-restore
+dotnet build StoneEngine.Editor.sln -c Debug
 ```
+
+> **自检代码独立工程（Tier 3 自检外移）**：产品编辑器 `StoneEngine.Editor`（Debug/Release）**均不编入** 10 个 `*SelfCheck.cs`
+> （约 13.6k 行），仅保留 `EditorApp.SelfCheckStubs.cs` 薄桩（调用自检入口打印“未包含自检代码”并以退出码 2 失败）。
+> 自检专用可执行 = 独立工程 `src/Editor/StoneEngine.Editor.SelfCheck/`（编译整套编辑器源码 + 自检分部）：
+> `dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfCheck.csproj -c Debug --no-restore`
+> ⇒ `src/Editor/StoneEngine.Editor.SelfCheck/bin/Debug/net8.0-windows/StoneEngine.Editor.exe --selfcheck --smoke=90`。
+> 一键工具 `tools/StoneEngine.SelfCheck` 会自动构建并运行该产物；`StoneEngine.Editor.sln` 已包含该工程。
 
 ### 2.1 工程目录
 
@@ -183,10 +193,12 @@ dotnet build StoneEngine.Editor.sln -c Debug --no-restore
 dotnet run --project tools/StoneEngine.Scaffold -- new MyGame --out ./
 ```
 
-或用模板 `templates/EmptyProject`（最小）与 `templates/EngineFunctionTestProject`
-（功能全量演示，右键 F5 运行）。
+生成的新工程会自动写入 `Directory.Build.props`（记录当前引擎源码根目录），后续 `dotnet run` / IDE 打开脚本工程无需手工配置 `STONE_ENGINE_ROOT`。
 
-### 4. 回归自检（无需图形设备，CI 可用）
+或用模板 `templates/EmptyProject`（最小）与 `templates/EngineFunctionTestProject`
+（功能全量演示，右键 F5 运行）。AI 模块演示见 `templates/AIDemo`（打开即显示 AI 工作台与 AI 调试叠加层）。
+
+### 4. 回归自检（CI 可用）
 
 ```bash
 # 一键：构建 + 引擎 ConsoleVerify + 编辑器 selfcheck + Player validate/smoke
@@ -198,6 +210,10 @@ dotnet run --project tools/StoneEngine.SelfCheck -- --m1
 dotnet run --project tools/StoneEngine.Scaffold -- verify-save          # 存档端到端
 dotnet run --project tools/StoneEngine.Scaffold -- verify-scene         # 清屏色解析
 dotnet run --project tools/StoneEngine.Scaffold -- verify-component-timing  # 组件时序
+
+# GitHub Actions 中同样会运行 ConsoleVerify 与编辑器 --selfcheck
+# 本地完整验证（需要指定一个可运行工程）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-all.ps1 -Project <你的工程目录>
 ```
 
 ---
@@ -224,3 +240,12 @@ dotnet run --project tools/StoneEngine.Scaffold -- verify-component-timing  # �
 | 16 | 组合场景（多场景 / 子场景：格式 + 装配 + 工作区）| [docs/CodeWiki/16-scene-graph.md](docs/CodeWiki/16-scene-graph.md) |
 | 17 | 独立 Play 运行与工程目录布局（F5/F6 / game.json / 输出目录）| [docs/CodeWiki/17-play-and-layout.md](docs/CodeWiki/17-play-and-layout.md) |
 | 18 | 引擎级配置与 EngineGame 组件检查器 | [docs/CodeWiki/18-engine-settings.md](docs/CodeWiki/18-engine-settings.md) |
+| 19 | AI 系统（寻路 / 追击 / 感知 / AI 状态机 / 行为树）| [docs/CodeWiki/19-ai.md](docs/CodeWiki/19-ai.md) |
+| 20 | 启动主页、最近项目与纹理拖拽 | [docs/CodeWiki/20-startup-and-dragdrop.md](docs/CodeWiki/20-startup-and-dragdrop.md) |
+
+---
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)。随引擎分发的第三方组件与字体许可详见
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

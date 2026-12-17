@@ -45,6 +45,14 @@ namespace StoneEngine.Nodes
 
         private bool _enabled;
 
+        /// <summary>
+        /// Enabled 是否被显式赋值过（场景构建/存档回填/脚本调用）。
+        /// ★ InitializeCore 的默认启用只能作用于「未显式设置」的节点：否则 SceneBuilder 写入的
+        /// data.Enabled=false 会在节点挂入场景树时被 InitializeSubtree → InitializeCore 无条件覆盖，
+        /// 表现为编辑器「启用」复选框改了没用（禁用节点仍更新/渲染）。
+        /// </summary>
+        private bool _enabledExplicitlySet;
+
         private int _updateOrder;
 
         private bool _isReadOnly;
@@ -175,7 +183,10 @@ namespace StoneEngine.Nodes
             }
         }
 
-        /// <summary>是否启用（禁用节点不更新其组件），修改时触发 <see cref="EnabledChanged"/>。</summary>
+        /// <summary>
+        /// 是否启用（禁用节点不更新其组件、不参与渲染收集），修改时触发 <see cref="EnabledChanged"/>。
+        /// <para>★ 显式赋值会被记住：初始化/重新挂树不会把 false 悄悄改回 true。</para>
+        /// </summary>
         public bool Enabled
         {
             get 
@@ -184,6 +195,7 @@ namespace StoneEngine.Nodes
             }
             set
             {
+                _enabledExplicitlySet = true;
                 _enabled = value;
                 OnEnabledChanged(this, EventArgs.Empty);
             }
@@ -694,7 +706,7 @@ namespace StoneEngine.Nodes
         }
 
         /// <summary>
-        /// 节点初始化：默认只做 <c>_enabled = true</c>。子类重写时通常在此：
+        /// 节点初始化：默认只对未显式设置 Enabled 的节点置 true（见 <see cref="InitializeCore"/>）。子类重写时通常在此：
         /// <list type="bullet">
         /// <item>构建结构：<c>AddComponent / AddChild</c>、设置 Sprite.Texture / RigidBody2D 形状 / 动画 Clip。</item>
         /// <item>设置组件间的事件订阅（如 Animator.Completed 回调）。</item>
@@ -744,13 +756,15 @@ namespace StoneEngine.Nodes
         void IInitializableDriver.Initialize() => InitializeCore();
 
         /// <summary>
-        /// 子类覆写：实现节点初始化逻辑。默认启用节点。
+        /// 子类覆写：实现节点初始化逻辑。默认仅对「尚未显式设置 Enabled」的节点启用。
+        /// <para>★ 2026-12-16：不能无条件 <c>_enabled = true</c> —— SceneBuilder 在挂树前写入
+        /// <c>data.Enabled=false</c>，挂树时 NodeTree.InitializeSubtree 会回调本方法，旧行为会把禁用状态擦掉。</para>
         /// <para>★ 2026-12-02：驱动面 <c>Initialize()</c> 改为显式接口实现 ⇒ 外部 <c>node.Initialize()</c> 编译失败；
         /// 子类请覆写本方法。</para>
         /// </summary>
         protected virtual void InitializeCore()
         {
-            _enabled = true;
+            if (!_enabledExplicitlySet) _enabled = true;
         }
 
         /// <summary>
@@ -1294,6 +1308,7 @@ namespace StoneEngine.Nodes
             _timeScale = 1.0f;
             _scaleMode = TimeScaleMode.Multiply;
             _enabled = true;
+            _enabledExplicitlySet = false; // 借出后恢复「默认启用」，仍允许调用方在挂树前显式禁用
             _updateOrder = 0;
 
             // ── 组件复位：允许 Components_Added 再次触发 LoadContent / Initialize ──
@@ -1315,6 +1330,7 @@ namespace StoneEngine.Nodes
             // ① 立即禁用节点自身，保证当前帧即便节点还在 Children 快照里
             // 也会被 UpdateNodeRecursive 第一行的 Enabled 判断跳过，不会再跑用户逻辑/物理更新。
             _enabled = false;
+            _enabledExplicitlySet = true; // 归还态保持禁用，直到下次 Rent 才恢复默认启用
 
             // ② 先复位组件（触发 Enabled=false → 组件自行从外部系统注销）。
             //    **必须在 RemoveChild 之前**（否则 OwnerScene 丢失导致注销查不到 Scene 绑定）。

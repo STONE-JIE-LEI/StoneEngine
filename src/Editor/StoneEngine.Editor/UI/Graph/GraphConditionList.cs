@@ -182,9 +182,11 @@ namespace StoneEngine.Editor.UI.Graph
         /// <param name="operatorLabel">运算符显示文本（来自 schema，如 <c>&gt;=</c>；为空则用原始取值）。</param>
         /// <param name="eventScopes">「作用对象」候选（来自 schema；用于事件条件的显示名）。</param>
         /// <param name="builtinEvents">「事件」候选（来自 schema；用于事件条件的显示名）。</param>
+        /// <param name="valueOptional">该行运算符是否无需比较值（来自 <see cref="GraphParamDef.ValueOptionalModes"/>；默认 false = 既有行为）。</param>
         public static string Summary(in GraphConditionRow row, string? operatorLabel,
             IReadOnlyList<GraphEnumOption>? eventScopes = null,
-            IReadOnlyList<GraphEnumOption>? builtinEvents = null)
+            IReadOnlyList<GraphEnumOption>? builtinEvents = null,
+            bool valueOptional = false)
         {
             if (row.IsEvent)
             {
@@ -207,6 +209,7 @@ namespace StoneEngine.Editor.UI.Graph
 
             string nameOfParam = string.IsNullOrWhiteSpace(row.Param) ? "（未命名）" : row.Param;
             string op = string.IsNullOrEmpty(operatorLabel) ? row.Mode : operatorLabel;
+            if (valueOptional) return $"{nameOfParam} {op}";
             string value = row.Value ?? string.Empty;
             if (value.Length == 0) return $"{nameOfParam} {op}（未填值）";
             return $"{nameOfParam} {op} {value}";

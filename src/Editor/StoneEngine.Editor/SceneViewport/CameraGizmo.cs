@@ -33,18 +33,27 @@ namespace StoneEngine.Editor.SceneViewport
 
         /// <summary>
         /// 相机视口的世界四角（<b>纯函数</b>，供自检几何断言）。
-        /// 用相机自身矩阵把设计空间四角逆变换回世界空间，顺序：左上 → 右上 → 右下 → 左下（沿视口边界）。
-        /// 相机未挂场景时 <see cref="Camera2D.Bounds"/> 回退引擎全局 BackBuffer 尺寸（与引擎渲染行为一致）。
+        /// 把<b>设计空间</b>矩形 <see cref="Camera2D.Bounds"/> 的四角经相机逆视图矩阵转回世界空间，
+        /// 顺序：左上 → 右上 → 右下 → 左下（沿视口边界）。
+        /// <para>
+        /// ★ 必须用 <see cref="Camera2D.DesignToWorld"/>，<b>不能</b>用 <see cref="Camera2D.ScreenToWorld"/>：
+        /// 后者收的是<b>窗口像素</b>，会把 Bounds（已是设计空间）再除以一次呈现缩放 ——
+        /// 实测编辑器里 1280×720 的取景框被算成 1138×633 且左上角不动、右侧/下侧内缩，
+        /// 表现就是「相机取景范围与实际不符」（用户报障）。而且这个错误还随视口大小漂移
+        /// （呈现缩放 = 呈现矩形/设计分辨率），所以取景框会"越拖越不对"。
+        /// </para>
         /// </summary>
         public static Vector2[] ComputeViewportCorners(Camera2D camera)
         {
-            var b = camera.Bounds;
+            // 运行时设计取景框（设计分辨率尺寸、以当前视口中心居中）：
+            // 编辑器自由比例视口下 Camera2D.Bounds 是视口 RT 像素空间，不能再直接当设计取景框用。
+            var b = camera.GetDesignFrameBounds();
             return new[]
             {
-                camera.ScreenToWorld(new Vector2(b.Left,  b.Top)),     // 左上
-                camera.ScreenToWorld(new Vector2(b.Right, b.Top)),     // 右上
-                camera.ScreenToWorld(new Vector2(b.Right, b.Bottom)),  // 右下
-                camera.ScreenToWorld(new Vector2(b.Left,  b.Bottom)),  // 左下
+                camera.DesignToWorld(new Vector2(b.Left,  b.Top)),     // 左上
+                camera.DesignToWorld(new Vector2(b.Right, b.Top)),     // 右上
+                camera.DesignToWorld(new Vector2(b.Right, b.Bottom)),  // 右下
+                camera.DesignToWorld(new Vector2(b.Left,  b.Bottom)),  // 左下
             };
         }
 

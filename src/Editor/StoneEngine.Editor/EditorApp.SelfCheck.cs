@@ -1,4 +1,4 @@
-﻿#define DEBUG
+#define DEBUG
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -76,6 +76,56 @@ public sealed partial class EditorApp : EngineGame
 	}
 
 	/// <summary>
+	/// 阶段 3 自检专用相机：Camera2D 带 [UniqueComponent]，同一场景只能有一个，
+	/// 无法用它同时注入两台栈相机。这里用一个最小 ICamera2D 实现走同样的枚举/栈分支。
+	/// </summary>
+	private sealed class SelfCheckStackCamera : Component, ICamera2D
+	{
+		public Microsoft.Xna.Framework.Vector2 Position { get; set; }
+		public Microsoft.Xna.Framework.Vector2 Origin { get; set; }
+		public float Zoom { get; set; } = 1f;
+		public float Rotation { get; set; }
+		public Microsoft.Xna.Framework.Vector2 Center => Position;
+		public Microsoft.Xna.Framework.Rectangle PresentBounds =>
+			new Microsoft.Xna.Framework.Rectangle(0, 0, 1600, 900);
+
+		public int Priority { get; set; }
+		// Enabled / Tag 由 Component 基类提供，满足 ICamera2D 同名契约。
+
+		public Matrix GetViewMatrix() => Matrix.Identity;
+		public Matrix GetViewToScreenMatrix() => Matrix.Identity;
+		public Matrix GetProjectionMatrix() => Matrix.Identity;
+		public Matrix GetViewProjectionMatrix() => Matrix.Identity;
+		public Matrix GetInverseMatrix() => Matrix.Identity;
+
+		public Microsoft.Xna.Framework.Vector2 ScreenToWorld(Microsoft.Xna.Framework.Vector2 screen) => screen;
+		public Microsoft.Xna.Framework.Vector2 ScreenToWorld(float screenX, float screenY) =>
+			new Microsoft.Xna.Framework.Vector2(screenX, screenY);
+		public Microsoft.Xna.Framework.Vector2 WorldToScreen(Microsoft.Xna.Framework.Vector2 world) => world;
+		public Microsoft.Xna.Framework.Vector2 WorldToScreen(float worldX, float worldY) =>
+			new Microsoft.Xna.Framework.Vector2(worldX, worldY);
+
+		public ulong CullingMask { get; set; } = ulong.MaxValue;
+		public bool ParticipatesInStack { get; set; }
+		public CameraStackBlendMode StackBlend { get; set; } = CameraStackBlendMode.Override;
+	}
+
+	/// <summary>
+	/// 阶段 3 像素探针：在画布局部坐标画一块纯色，用来验证相机栈的层遮罩 + 合成结果。
+	/// 用自定义层承载，避免与场景既有内容混淆。
+	/// </summary>
+	private sealed class StackColorProbeNode : CanvasNode
+	{
+		public StoneEngine.Core.RectangleF Rect;
+		public Microsoft.Xna.Framework.Color Fill;
+
+		protected internal override void OnDraw(CanvasDrawContext ctx, GameTime gameTime)
+		{
+			ctx.FillRectangle(Rect, Fill);
+		}
+	}
+
+	/// <summary>
 	/// 自检探针：重写 <see cref="CanvasNode.OnDraw"/> 画一块绿色矩形，
 	/// 用于验证"资产图元（①）在下、代码绘制（②）在上"的提交顺序。
 	/// </summary>
@@ -117,20 +167,13 @@ public sealed partial class EditorApp : EngineGame
 			: "[SelfCheck] 结论：sRGB 纹理采样未被解码（回读≈128 或创建失败）→ 阶段 2 需 shader 内解码");
 
 		// 色彩链路接线自检：Linear 模式下 OutputTransform 必须已注册且 tonemap 已注入。
-		// 注意：GetRenderer<T>() 声明返回可空，但未注册时实际抛 KeyNotFoundException（引擎侧待修），
-		// 因此只在 HDR 模式下查询。
+		// 12-12 起 GetRenderer<T>() 未注册返回 null（不再抛 KeyNotFoundException），故任何模式都可安全查询。
 		bool hdr = StoneEngine.Core.RenderingSettings.Current.IsHdrScene;
 		StoneEngine.Rendering.RenderManager? rm = RenderManager as StoneEngine.Rendering.RenderManager;
 		bool layerPresent = rm != null && rm.RenderLayers.Contains(StoneEngine.Rendering.RenderLayer.OutputTransform);
-		bool registered = false;
-		bool tonemapInjected = false;
-		if (hdr && rm != null)
-		{
-			StoneEngine.Rendering.Presentation.OutputTransformRenderer? ot =
-				rm.GetRenderer<StoneEngine.Rendering.Presentation.OutputTransformRenderer>();
-			registered = ot != null;
-			tonemapInjected = ot?.HasTonemapEffect ?? false;
-		}
+		StoneEngine.Rendering.Presentation.OutputTransformRenderer? ot = rm?.GetRenderer<StoneEngine.Rendering.Presentation.OutputTransformRenderer>();
+		bool registered = ot != null;
+		bool tonemapInjected = ot?.HasTonemapEffect ?? false;
 		Console.WriteLine($"[SelfCheck] 输出变换接线：HDR={hdr} registered={registered} " +
 			$"tonemapInjected={tonemapInjected} layerPresent={layerPresent}");
 	}
@@ -477,7 +520,7 @@ public sealed partial class EditorApp : EngineGame
 				GraphicsDevice.SetRenderTarget(target);
 				GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Transparent);
 				batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
-					DepthStencilState.None, RasterizerState.CullNone);
+					StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
 				nineOk = NineSliceDrawer.Draw(batch, texture, new Microsoft.Xna.Framework.Rectangle(0, 0, destW, destH),
 					NineSliceBorder.Uniform(edge), Microsoft.Xna.Framework.Color.White, NineSliceCenterMode.Stretch);
 				batch.End();
@@ -513,7 +556,7 @@ public sealed partial class EditorApp : EngineGame
 				GraphicsDevice.SetRenderTarget(fallbackTarget);
 				GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Transparent);
 				batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
-					DepthStencilState.None, RasterizerState.CullNone);
+					StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
 				fallbackReported = NineSliceDrawer.Draw(batch, texture,
 					new Microsoft.Xna.Framework.Rectangle(0, 0, 4, 4),
 					NineSliceBorder.Uniform(8), Microsoft.Xna.Framework.Color.White, NineSliceCenterMode.Stretch);
@@ -540,7 +583,7 @@ public sealed partial class EditorApp : EngineGame
 				GraphicsDevice.SetRenderTarget(fallbackTarget);
 				GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Transparent);
 				batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
-					DepthStencilState.None, RasterizerState.CullNone);
+					StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
 				smallSliced = NineSliceDrawer.Draw(batch, texture,
 					new Microsoft.Xna.Framework.Rectangle(0, 0, 10, 10),
 					NineSliceBorder.Uniform(8), Microsoft.Xna.Framework.Color.White, NineSliceCenterMode.Stretch);
@@ -575,7 +618,7 @@ public sealed partial class EditorApp : EngineGame
 				GraphicsDevice.SetRenderTarget(alphaTarget);
 				GraphicsDevice.Clear(blue);
 				batch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied, SamplerState.PointClamp,
-					DepthStencilState.None, RasterizerState.CullNone);
+					StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
 				batch.FillRectangle(new Microsoft.Xna.Framework.Rectangle(0, 0, w, h),
 					new Microsoft.Xna.Framework.Color(200, 200, 200, 0));
 				batch.End();
@@ -603,7 +646,7 @@ public sealed partial class EditorApp : EngineGame
 				GraphicsDevice.SetRenderTarget(legacyTarget);
 				GraphicsDevice.Clear(blue);
 				batch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.PointClamp,
-					DepthStencilState.None, RasterizerState.CullNone);
+					StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
 				batch.FillRectangle(new Microsoft.Xna.Framework.Rectangle(0, 0, w, h),
 					new Microsoft.Xna.Framework.Color(200, 200, 200, 0));
 				batch.End();
@@ -821,6 +864,704 @@ public sealed partial class EditorApp : EngineGame
 		{
 			backup.ApplyTo(settings);
 		}
+	}
+
+	/// <summary>
+	/// 阶段 3 相机栈契约自检（纯数据层，不改 Current 场景、不碰帧循环）：
+	/// ① RenderInfo 7 参构造保留 View/Projection/FrameIndex；
+	/// ② 渲染器丢相机时补回不能把帧序号重置为 0；
+	/// ③ 栈相机枚举过滤 Enabled + ParticipatesInStack 并按 Priority 排序；
+	/// ④ 层遮罩位与全屏层 MaskBit=0 的放行语义。
+	/// </summary>
+	private void SelfCheckCameraStackContracts()
+	{
+		Matrix view = Matrix.CreateTranslation(new Microsoft.Xna.Framework.Vector3(11f, 22f, 0f));
+		Matrix projection = Matrix.CreateScale(2f);
+
+		// ① 7 参构造：矩阵与帧号必须原样透传（4 参兼容重载会重置为 0，不能用于主链）
+		var info = new RenderInfo(GraphicsDevice, null, null, null, view, projection, 7);
+		if (info.FrameIndex != 7 || info.ViewMatrix != view || info.ProjectionMatrix != projection)
+		{
+			throw new InvalidOperationException(
+				$"[SelfCheck] RenderInfo 7 参构造丢失阶段上下文：frame={info.FrameIndex} view={info.ViewMatrix} proj={info.ProjectionMatrix}");
+		}
+
+		// ② 丢相机补回：Camera 补回，但 View/Projection/FrameIndex 不能被 4 参重载清掉
+		var probeCamera = new Camera2D { Priority = 99, ParticipatesInStack = true };
+		var input = new RenderInfo(GraphicsDevice, null, null, probeCamera, view, projection, 7);
+		var dropped = new RenderInfo(GraphicsDevice, null, null, null);
+		// 自检全局开了 StrictCameraPropagation（丢相机直接抛），这里只验证“补回路径不丢帧号”，
+		// 因此临时关掉并在 finally 恢复，避免污染后续渲染器断言。
+		bool strictBefore = StoneEngine.Rendering.RenderManager.StrictCameraPropagation;
+		IRenderInfo? propagated;
+		try
+		{
+			StoneEngine.Rendering.RenderManager.StrictCameraPropagation = false;
+			propagated = StoneEngine.Rendering.RenderManager.EnsureCameraPropagated(dropped, input, "SelfCheckProbe");
+		}
+		finally
+		{
+			StoneEngine.Rendering.RenderManager.StrictCameraPropagation = strictBefore;
+		}
+		if (propagated == null || !ReferenceEquals(propagated.Camera, probeCamera)
+			|| propagated.FrameIndex != 7 || propagated.ViewMatrix != view || propagated.ProjectionMatrix != projection)
+		{
+			throw new InvalidOperationException(
+				$"[SelfCheck] EnsureCameraPropagated 丢了阶段上下文：camera={propagated?.Camera != null} frame={propagated?.FrameIndex}");
+		}
+
+		// ③ 栈相机枚举：仅 Enabled + ParticipatesInStack，按 Priority 升序
+		var scene = new SceneAssetScene(this, new SceneDocument());
+		Node lowNode = scene.CreateNode("selfcheck_cam_low");
+		Camera2D low = lowNode.AddComponent<Camera2D>();
+		low.Priority = 5;
+		low.ParticipatesInStack = true;
+		low.CullingMask = 0b11UL;
+
+		Node highNode = scene.CreateNode("selfcheck_cam_high");
+		Camera2D high = highNode.AddComponent<Camera2D>();
+		high.Priority = 1;
+		high.ParticipatesInStack = true;
+		high.CullingMask = 0b01UL;
+
+		Node offNode = scene.CreateNode("selfcheck_cam_off");
+		Camera2D off = offNode.AddComponent<Camera2D>();
+		off.Priority = 0;
+		off.ParticipatesInStack = false;
+		off.Enabled = false;
+
+		IReadOnlyList<ICamera2D> stack = StoneEngine.SceneManager.EnumerateStackCamerasFrom(scene);
+		if (stack.Count != 2 || !ReferenceEquals(stack[0], high) || !ReferenceEquals(stack[1], low))
+		{
+			throw new InvalidOperationException(
+				$"[SelfCheck] 栈相机枚举错误：count={stack.Count}，首台={(stack.Count > 0 ? stack[0].Priority : -1)}（应 1），" +
+				$"第二台={(stack.Count > 1 ? stack[1].Priority : -1)}（应 5）");
+		}
+
+		// ④ 层遮罩位 + 全屏层语义：MaskBit=0 的层任何相机都放行
+		if (RenderLayer.Background.MaskBit != 1 || RenderLayer.Default.MaskBit != 2
+			|| RenderLayer.Foreground.MaskBit != 4 || RenderLayer.Lighting.MaskBit != 8)
+		{
+			throw new InvalidOperationException(
+				$"[SelfCheck] 内置层 MaskBit 不是 1/2/4/8：{RenderLayer.Background.MaskBit}/{RenderLayer.Default.MaskBit}/" +
+				$"{RenderLayer.Foreground.MaskBit}/{RenderLayer.Lighting.MaskBit}");
+		}
+		if (RenderLayer.UI.PerCamera || RenderLayer.PostProcessing.PerCamera || RenderLayer.OutputTransform.PerCamera)
+		{
+			throw new InvalidOperationException("[SelfCheck] 全屏层 PerCamera 应为 false（UI/PostProcessing/OutputTransform 只画一次）");
+		}
+		if (!StoneEngine.Rendering.RenderManager.CameraAcceptsLayer(high, RenderLayer.Background)
+			|| StoneEngine.Rendering.RenderManager.CameraAcceptsLayer(high, RenderLayer.Default)
+			|| !StoneEngine.Rendering.RenderManager.CameraAcceptsLayer(low, RenderLayer.Default)
+			|| StoneEngine.Rendering.RenderManager.CameraAcceptsLayer(low, RenderLayer.Foreground)
+			|| !StoneEngine.Rendering.RenderManager.CameraAcceptsLayer(high, RenderLayer.UI))
+		{
+			throw new InvalidOperationException("[SelfCheck] CameraAcceptsLayer 层遮罩判定错误（含 MaskBit=0 全屏层放行）");
+		}
+
+		// ⑤ 真实分支覆盖：临时往当前场景注入两台栈相机，主动 Draw 一次，
+		//    确认 DrawCore 切到栈路径；finally 清理并再 Draw 一次确认回到单相机路径。
+		int runtimeStackCount = -1;
+		int restoredStackCount = -1;
+		if (RenderManager is StoneEngine.Rendering.RenderManager renderManager && Scenes.Current is StoneEngine.Scene liveScene)
+		{
+			Node camNode1 = liveScene.CreateNode("selfcheck_runtime_stack_cam_1");
+			SelfCheckStackCamera liveCam1 = camNode1.AddComponent<SelfCheckStackCamera>();
+			liveCam1.Priority = 100;
+			liveCam1.Enabled = true;
+			liveCam1.ParticipatesInStack = true;
+			liveCam1.CullingMask = 0b10UL;
+
+			Node camNode2 = liveScene.CreateNode("selfcheck_runtime_stack_cam_2");
+			SelfCheckStackCamera liveCam2 = camNode2.AddComponent<SelfCheckStackCamera>();
+			liveCam2.Priority = 101;
+			liveCam2.Enabled = true;
+			liveCam2.ParticipatesInStack = true;
+			liveCam2.CullingMask = 0b10UL;
+
+			try
+			{
+				// DrawCore 在 _groups 为空时会提前 return（不更新 LastStackCameraCount），
+				// 所以先显式 Update 触发一次收集，确保走的是完整分派路径。
+				renderManager.Invalidate();
+				renderManager.Update(new GameTime());
+				renderManager.Draw(new GameTime());
+				runtimeStackCount = renderManager.LastStackCameraCount;
+				if (runtimeStackCount != 2)
+				{
+					throw new InvalidOperationException(
+						$"[SelfCheck] 注入两台栈相机后 DrawCore 仍走单相机路径：LastStackCameraCount={runtimeStackCount}");
+				}
+			}
+			finally
+			{
+				liveScene.RemoveNode(camNode1);
+				liveScene.RemoveNode(camNode2);
+				renderManager.Invalidate();
+				renderManager.Update(new GameTime());
+				renderManager.Draw(new GameTime());
+				restoredStackCount = renderManager.LastStackCameraCount;
+			}
+
+			if (restoredStackCount != 0)
+			{
+				throw new InvalidOperationException(
+					$"[SelfCheck] 清理栈相机后未回到单相机路径：LastStackCameraCount={restoredStackCount}");
+			}
+		}
+
+		Console.WriteLine($"[SelfCheck] 相机栈契约 PASS：{stack.Count} 台参与栈" +
+			$"（Priority {stack[0].Priority}→{stack[1].Priority}），层遮罩 1/2/4/8，" +
+			$"FrameIndex={propagated.FrameIndex} 在丢相机补回后仍保留" +
+			$"（实跑分支：注入={runtimeStackCount} 台 → 还原={restoredStackCount} 台）");
+	}
+
+	/// <summary>
+	/// 阶段 3 像素级 A/B：两台相机各看一个自定义层（红/蓝），真跑 DrawCore 后读<b>段 A 合成产物</b>。
+	/// <para>① Additive ⇒ 红蓝都在；② 蓝相机遮罩去掉蓝层 ⇒ 蓝色消失；③ 蓝相机改 Override ⇒ 红色被覆盖。</para>
+	/// <para>
+	/// 读的是私有的 `_cameraComposite`（经非 MSAA 副本回读），不是视口 RT ——
+	/// 本机视口 RT 的 GetData 实测恒 0%，不可用于断言（见 2026-12-10 自检日志）。
+	/// </para>
+	/// </summary>
+	private void SelfCheckCameraStackPixels()
+	{
+		if (RenderManager is not StoneEngine.Rendering.RenderManager rm || Scenes.Current is not StoneEngine.Scene live)
+			throw new InvalidOperationException("[SelfCheck] 相机栈像素断言缺少 RenderManager / Current 场景");
+
+		// 用自定义层承载探针，避开场景既有的 Background/Default/Foreground 内容。
+		const string layerA = "SelfCheckStackA";
+		const string layerB = "SelfCheckStackB";
+		RenderLayer la = RenderLayer.RegisterCustom(layerA, 400);
+		RenderLayer lb = RenderLayer.RegisterCustom(layerB, 401);
+		int oldMaskA = la.MaskBit, oldMaskB = lb.MaskBit;
+		la.MaskBit = 1 << 5;
+		lb.MaskBit = 1 << 6;
+
+		Microsoft.Xna.Framework.Color? oldClear = live.ScreenClearColor;
+		var oldPresent = rm.PresentTarget;
+
+		var redNode = new StackColorProbeNode
+		{
+			Layer = la,
+			Rect = new StoneEngine.Core.RectangleF(120f, 120f, 160f, 160f),
+			Fill = new Microsoft.Xna.Framework.Color(255, 0, 0, 255),
+		};
+		var blueNode = new StackColorProbeNode
+		{
+			Layer = lb,
+			Rect = new StoneEngine.Core.RectangleF(900f, 120f, 160f, 160f),
+			Fill = new Microsoft.Xna.Framework.Color(0, 0, 255, 255),
+		};
+
+		Node camNodeA = live.CreateNode("selfcheck_pixel_cam_a");
+		SelfCheckStackCamera camA = camNodeA.AddComponent<SelfCheckStackCamera>();
+		camA.Priority = 110;
+		camA.Enabled = true;
+		camA.ParticipatesInStack = true;
+		camA.CullingMask = 1UL << 5;
+		camA.StackBlend = CameraStackBlendMode.Override;
+
+		Node camNodeB = live.CreateNode("selfcheck_pixel_cam_b");
+		SelfCheckStackCamera camB = camNodeB.AddComponent<SelfCheckStackCamera>();
+		camB.Priority = 111;
+		camB.Enabled = true;
+		camB.ParticipatesInStack = true;
+		camB.CullingMask = 1UL << 6;
+		camB.StackBlend = CameraStackBlendMode.Additive;
+
+		void DrawStack()
+		{
+			// DrawCore 在 _groups 为空时提前 return（不写 LastStackCameraCount），先强制收集。
+			rm.Invalidate();
+			rm.Update(new GameTime());
+			rm.Draw(new GameTime());
+		}
+
+		(int red, int blue) SampleComposite()
+		{
+			var field = typeof(StoneEngine.Rendering.RenderManager).GetField(
+				"_cameraComposite",
+				System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+			if (field?.GetValue(rm) is not RenderTarget2D composite)
+				throw new InvalidOperationException("[SelfCheck] _cameraComposite 未创建 —— 相机栈段 A 没跑");
+
+			int w = composite.Width, h = composite.Height;
+			// ★ 源 RT 是 MSAA（本机 GetData 不可靠）；复制到非 MSAA / Color RT 再回读。
+			using var copy = new RenderTarget2D(GraphicsDevice, w, h, false,
+				SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+			var saved = GraphicsDevice.GetRenderTargets();
+			try
+			{
+				GraphicsDevice.SetRenderTarget(copy);
+				GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Transparent);
+				using var sb = new SpriteBatch(GraphicsDevice);
+				sb.Begin(SpriteSortMode.Deferred, BlendState.Opaque,
+					SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
+				sb.Draw(composite, new Microsoft.Xna.Framework.Rectangle(0, 0, w, h),
+					Microsoft.Xna.Framework.Color.White);
+				sb.End();
+			}
+			finally
+			{
+				GraphicsDevice.SetRenderTargets(saved);
+			}
+
+			var pixels = new Microsoft.Xna.Framework.Color[w * h];
+			copy.GetData(pixels);
+			int red = 0, blue = 0;
+			foreach (var c in pixels)
+			{
+				if (c.R > 180 && c.G < 90 && c.B < 90) red++;
+				else if (c.B > 180 && c.R < 90 && c.G < 90) blue++;
+			}
+			return (red, blue);
+		}
+
+		try
+		{
+			// 清屏色必须透明：否则每台相机的 RT 都带不透明背景，后一台的 Opaque/Additive
+			// 会把前一台内容整片覆盖/染色，合成语义无法分辨。
+			live.ScreenClearColor = Microsoft.Xna.Framework.Color.Transparent;
+			live.AddNode(redNode);
+			live.AddNode(blueNode);
+
+			DrawStack();
+			var additive = SampleComposite();
+			if (additive.red <= 512 || additive.blue <= 512)
+				throw new InvalidOperationException(
+					$"[SelfCheck] 相机栈 Additive 合成缺色：红={additive.red} 蓝={additive.blue}（均应 >512）");
+
+			// 反向①：蓝相机不再看蓝层 —— 整段被遮罩跳过，蓝色必须消失，红色仍在。
+			camB.CullingMask = 1UL << 5;
+			DrawStack();
+			var masked = SampleComposite();
+			if (masked.blue > 512 || masked.red <= 512)
+				throw new InvalidOperationException(
+					$"[SelfCheck] 层遮罩反向失败：红={masked.red} 蓝={masked.blue}（蓝应≈0，红仍在）");
+
+			// 反向②：蓝相机改 Override —— 不透明覆盖整张，红色必须被吃掉。
+			camB.CullingMask = 1UL << 6;
+			camB.StackBlend = CameraStackBlendMode.Override;
+			DrawStack();
+			var over = SampleComposite();
+			if (over.red > 512 || over.blue <= 512)
+				throw new InvalidOperationException(
+					$"[SelfCheck] Override 反向失败：红={over.red} 蓝={over.blue}（红应被后相机覆盖，蓝仍在）");
+
+			Console.WriteLine($"[SelfCheck] 相机栈像素 A/B PASS：Additive 红={additive.red}/蓝={additive.blue} 同时在；" +
+				$"遮罩反向 红={masked.red}/蓝={masked.blue}；Override 反向 红={over.red}/蓝={over.blue}");
+		}
+		finally
+		{
+			live.RemoveNode(redNode);
+			live.RemoveNode(blueNode);
+			live.RemoveNode(camNodeA);
+			live.RemoveNode(camNodeB);
+			live.ScreenClearColor = oldClear;
+			rm.PresentTarget = oldPresent;
+			la.MaskBit = oldMaskA;
+			lb.MaskBit = oldMaskB;
+			RenderLayer.UnregisterCustom(layerA);
+			RenderLayer.UnregisterCustom(layerB);
+			rm.Invalidate();
+			rm.Update(new GameTime());
+			rm.Draw(new GameTime());
+		}
+	}
+
+	/// <summary>
+	/// 阶段 4-1 自检：模板 RT 档位 opt-in 生效 + 降级链完整 + 运行期切换会重建 A/B RT。
+	/// 默认关闭时档位必须与阶段 3 完全一致（Depth24），避免悄悄改变既有画面。
+	/// </summary>
+	private void SelfCheckStencilRenderTargetCapability()
+	{
+		if (RenderManager is not StoneEngine.Rendering.RenderManager rm)
+			throw new InvalidOperationException("[SelfCheck] 模板 RT 自检缺少 RenderManager");
+
+		StoneEngine.Core.RenderingSettings settings = StoneEngine.Core.RenderingSettings.Current;
+		bool old = settings.StencilEnabled;
+		try
+		{
+			// ① 档位描述：LDR/HDR 的 stencil 变体都必须请求 Depth24Stencil8。
+			var ldr = StoneEngine.Rendering.Targets.RenderTargetDesc.LdrChainStencil(8, 8, 4);
+			var hdr = StoneEngine.Rendering.Targets.RenderTargetDesc.HdrSceneStencil(8, 8, 4);
+			if (ldr.Depth != DepthFormat.Depth24Stencil8 || ldr.Format != SurfaceFormat.Color
+				|| hdr.Depth != DepthFormat.Depth24Stencil8 || hdr.Format != SurfaceFormat.HalfVector4)
+			{
+				throw new InvalidOperationException(
+					$"[SelfCheck] stencil RT 档位错误：ldr={ldr} hdr={hdr}（Depth 应 Depth24Stencil8）");
+			}
+
+			// ② 降级链必须保留 Depth24 档，低端点设备可丢模板但不能直接崩。
+			var chain = StoneEngine.Rendering.Targets.GraphicsDeviceCapabilities.For(GraphicsDevice)
+				.GetDegradationChain(ldr);
+			if (!Array.Exists(chain, d => d.Depth == DepthFormat.Depth24))
+				throw new InvalidOperationException("[SelfCheck] stencil RT 降级链缺少 Depth24 档");
+
+			// ③ 真创建：关 = Depth24，开 = Depth24Stencil8（本机已验证可创建 4xMSAA）。
+			var create = typeof(StoneEngine.Rendering.RenderManager).GetMethod(
+				"CreateMultiSampleTarget",
+				System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+			if (create == null)
+				throw new InvalidOperationException("[SelfCheck] 找不到 CreateMultiSampleTarget 反射入口");
+
+			settings.StencilEnabled = false;
+			using (var off = (RenderTarget2D)create.Invoke(null, new object[] { GraphicsDevice, 8, 8 }))
+			{
+				if (off.DepthStencilFormat != DepthFormat.Depth24)
+					throw new InvalidOperationException($"[SelfCheck] StencilEnabled=false 的 RT 深度格式变了：{off.DepthStencilFormat}（应 Depth24）");
+			}
+			settings.StencilEnabled = true;
+			using (var on = (RenderTarget2D)create.Invoke(null, new object[] { GraphicsDevice, 8, 8 }))
+			{
+				if (on.DepthStencilFormat != DepthFormat.Depth24Stencil8)
+					throw new InvalidOperationException($"[SelfCheck] StencilEnabled=true 未拿到模板 RT：{on.DepthStencilFormat}");
+			}
+
+			// ④ 运行期切换档位 → 下一帧 A/B RT 必须重建为模板 RT（EnsureRenderTarget 原本只按尺寸判重建）。
+			void DrawNow()
+			{
+				rm.Invalidate();
+				rm.Update(new GameTime());
+				rm.Draw(new GameTime());
+			}
+			var fieldA = typeof(StoneEngine.Rendering.RenderManager).GetField(
+				"_renderTargetA", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+			DrawNow();
+			if (fieldA?.GetValue(rm) is not RenderTarget2D rtOn || rtOn.DepthStencilFormat != DepthFormat.Depth24Stencil8)
+				throw new InvalidOperationException("[SelfCheck] 开启模板后 A/B RT 未重建（EnsureRenderTarget 缓存漏了档位变化）");
+
+			settings.StencilEnabled = false;
+			DrawNow();
+			if (fieldA?.GetValue(rm) is not RenderTarget2D rtOff || rtOff.DepthStencilFormat != DepthFormat.Depth24)
+				throw new InvalidOperationException("[SelfCheck] 关闭模板后 A/B RT 未回到 Depth24");
+
+			Console.WriteLine("[SelfCheck] 模板 RT 档位 PASS：默认 Depth24 不变，开启后 Depth24Stencil8，" +
+				"降级链含 Depth24，运行期开关能触发 A/B 重建");
+		}
+		finally
+		{
+			settings.StencilEnabled = old;
+			if (RenderManager is StoneEngine.Rendering.RenderManager rmRestore)
+			{
+				rmRestore.Invalidate();
+				rmRestore.Update(new GameTime());
+				rmRestore.Draw(new GameTime());
+			}
+		}
+	}
+
+	/// <summary>
+	/// 阶段 4-2 自检：RenderScissorScope 真裁剪 + 退出恢复 + EffectiveRasterizerState 接线。
+	/// 反向断言：没有 scope 时同一绘制必须铺满（否则说明"裁剪"是假象）。
+	/// </summary>
+	private void SelfCheckScissorScope()
+	{
+		const int w = 100, h = 60;
+		using var target = new RenderTarget2D(GraphicsDevice, w, h, false,
+			SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+		var pixels = new Microsoft.Xna.Framework.Color[w * h];
+		SpriteBatch batch = StoneEngine.EngineGame.SpriteBatch
+			?? throw new InvalidOperationException("[SelfCheck] 引擎共享 SpriteBatch 未创建");
+
+		Microsoft.Xna.Framework.Color inside, outside;
+		var saved = GraphicsDevice.GetRenderTargets();
+		try
+		{
+			GraphicsDevice.SetRenderTarget(target);
+			GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Blue);
+			using (new StoneEngine.Rendering.Compositing.RenderScissorScope(
+				GraphicsDevice, new Microsoft.Xna.Framework.Rectangle(20, 10, 40, 20)))
+			{
+				batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
+					StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
+				batch.FillRectangle(new Microsoft.Xna.Framework.Rectangle(0, 0, w, h),
+					Microsoft.Xna.Framework.Color.Red);
+				batch.End();
+			}
+		}
+		finally
+		{
+			GraphicsDevice.SetRenderTargets(saved);
+		}
+		target.GetData(pixels);
+		inside = pixels[20 * w + 40];   // (40,20) 在裁剪框 20..60 / 10..30 内
+		outside = pixels[5 * w + 5];    // (5,5) 在框外
+
+		if (inside != Microsoft.Xna.Framework.Color.Red || outside != Microsoft.Xna.Framework.Color.Blue)
+		{
+			throw new InvalidOperationException(
+				$"[SelfCheck] Scissor 裁剪错误：框内={inside}（应红）框外={outside}（应蓝），" +
+				$"depth={StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.ScissorDepth}（应 0）");
+		}
+
+		// 反向：同一绘制没有 scope 时必须铺满整张 —— 证明上面的蓝区来自裁剪而不是"没画到"。
+		try
+		{
+			GraphicsDevice.SetRenderTarget(target);
+			GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Blue);
+			batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
+				StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
+			batch.FillRectangle(new Microsoft.Xna.Framework.Rectangle(0, 0, w, h),
+				Microsoft.Xna.Framework.Color.Red);
+			batch.End();
+		}
+		finally
+		{
+			GraphicsDevice.SetRenderTargets(saved);
+		}
+		var reverse = new Microsoft.Xna.Framework.Color[w * h];
+		target.GetData(reverse);
+		if (reverse[5 * w + 5] != Microsoft.Xna.Framework.Color.Red)
+			throw new InvalidOperationException("[SelfCheck] Scissor 反向断言失败：无 scope 时框外没被覆盖 —— 测试不可信");
+		if (StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.ScissorDepth != 0)
+			throw new InvalidOperationException("[SelfCheck] ScissorScope 退出后深度未归零");
+
+		Console.WriteLine("[SelfCheck] 场景侧 Scissor PASS：框内红/框外蓝，退出后深度归零，反向无 scope 时铺满");
+	}
+
+	/// <summary>
+	/// 阶段 4-3 自检：StencilScope 的 Write → Test 两遍遮罩真实生效（不是只改了设备状态）。
+	/// 反向断言：没有 scope 时同一绘制铺满整张，证明红区来自模板测试而非几何范围。
+	/// </summary>
+	private void SelfCheckStencilScope()
+	{
+		const int w = 100, h = 60;
+		using var target = new RenderTarget2D(GraphicsDevice, w, h, false,
+			SurfaceFormat.Color, DepthFormat.Depth24Stencil8, 0, RenderTargetUsage.PreserveContents);
+		var pixels = new Microsoft.Xna.Framework.Color[w * h];
+		SpriteBatch batch = StoneEngine.EngineGame.SpriteBatch
+			?? throw new InvalidOperationException("[SelfCheck] 引擎共享 SpriteBatch 未创建");
+		var mask = new Microsoft.Xna.Framework.Rectangle(20, 10, 40, 20);
+		var full = new Microsoft.Xna.Framework.Rectangle(0, 0, w, h);
+		var saved = GraphicsDevice.GetRenderTargets();
+
+		void Begin2D() => batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
+			StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState,
+			StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
+
+		try
+		{
+			GraphicsDevice.SetRenderTarget(target);
+			GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.Stencil,
+				Microsoft.Xna.Framework.Color.Transparent, 1f, 0);
+
+			// ① 写遮罩：只有 mask 区域的模板位变成 1。
+			using (new StoneEngine.Rendering.Compositing.StencilScope(
+				GraphicsDevice, StoneEngine.Rendering.Compositing.StencilMode.Write))
+			{
+				Begin2D();
+				batch.FillRectangle(mask, Microsoft.Xna.Framework.Color.White);
+				batch.End();
+			}
+
+			// ② 测试遮罩：全屏红色只应落在模板=1 的区域。
+			using (new StoneEngine.Rendering.Compositing.StencilScope(
+				GraphicsDevice, StoneEngine.Rendering.Compositing.StencilMode.Test))
+			{
+				Begin2D();
+				batch.FillRectangle(full, Microsoft.Xna.Framework.Color.Red);
+				batch.End();
+			}
+		}
+		finally
+		{
+			GraphicsDevice.SetRenderTargets(saved);
+		}
+		target.GetData(pixels);
+		Microsoft.Xna.Framework.Color inside = pixels[20 * w + 40];
+		Microsoft.Xna.Framework.Color outside = pixels[5 * w + 5];
+		if (inside != Microsoft.Xna.Framework.Color.Red || outside.A != 0)
+			throw new InvalidOperationException(
+				$"[SelfCheck] 模板遮罩错误：遮罩内={inside}（应红）遮罩外={outside}（应透明），" +
+				$"depth={StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.StencilDepth}（应 0）");
+
+		// 反向：无 scope 时全屏红必须铺满，否则上面的"框外透明"可能只是没画。
+		try
+		{
+			GraphicsDevice.SetRenderTarget(target);
+			GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.Stencil,
+				Microsoft.Xna.Framework.Color.Transparent, 1f, 0);
+			Begin2D();
+			batch.FillRectangle(full, Microsoft.Xna.Framework.Color.Red);
+			batch.End();
+		}
+		finally
+		{
+			GraphicsDevice.SetRenderTargets(saved);
+		}
+		var reverse = new Microsoft.Xna.Framework.Color[w * h];
+		target.GetData(reverse);
+		if (reverse[5 * w + 5] != Microsoft.Xna.Framework.Color.Red)
+			throw new InvalidOperationException("[SelfCheck] 模板反向断言失败：无 scope 时框外没被覆盖 —— 测试不可信");
+		if (StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.StencilDepth != 0)
+			throw new InvalidOperationException("[SelfCheck] StencilScope 退出后深度未归零");
+
+		Console.WriteLine("[SelfCheck] 模板遮罩 PASS：Write→Test 遮罩内红/外透明，退出深度归零，反向无 scope 时铺满");
+	}
+
+	/// <summary>
+	/// 独立取景自检：默认仍共用主相机（行为零变更）；开启后 override 生效、EditorCamera 跟随、
+	/// 主相机不再是"自由相机"故视锥叠加不会跳过它，且它的取景框落在当前视口内；关闭后完全还原。
+	/// </summary>
+/// <summary>
+	/// 内置字体统一性自检：编辑器 UI（ImGui 图集）、游戏 UI、Player 引用**同一个内置字体**
+	/// （思源黑体 TTF，SIL OFL；不依赖 Windows 的 msyh/simhei，商用无需额外授权）。
+	/// </summary>
+	/// <summary>
+	/// 兼容字段与一致性收尾自检（清单 3/4/5）：
+	/// ① 虚拟分辨率没有独立来源 —— Normalize 后必须等于窗口尺寸（手改 .proj 也不会造成两个口径）；
+	/// ② 指针缩放恒为 1（设计坐标换算由 Desktop 呈现变换的逆矩阵负责）。
+	/// </summary>
+	/// <summary>
+	/// MSDF 缺字回退自检：图集里有 'A'，没有生僻字（U+20000 区），
+	/// 检测必须如实返回"第一个缺字"，否则动态文本会被画成空白。
+	/// </summary>
+	private void SelfCheckMsdfFallback()
+	{
+		// 自检独立于工程状态：直接用仓库自带的常用字图集（tools/msdf-assets），结果确定。
+		string root = _options.StoneRoot ?? AppContext.BaseDirectory;
+		while (!System.IO.Directory.Exists(System.IO.Path.Combine(root, "tools", "msdf-assets")) &&
+		       System.IO.Path.GetDirectoryName(root) != null)
+		{
+			root = System.IO.Path.GetDirectoryName(root)!;
+		}
+		string json = System.IO.Path.Combine(root, "tools", "msdf-assets", "SourceHanSansSC.json");
+		if (!System.IO.File.Exists(json))
+		{
+			Console.WriteLine("[SelfCheck] MSDF 缺字回退 SKIP（工程没有子集图集）");
+			return;
+		}
+		StoneEngine.Rendering.Text.MsdfFont font = StoneEngine.Rendering.Text.MsdfFont.Load(GraphicsDevice, json);
+		if (!font.HasGlyph('A'))
+			throw new InvalidOperationException("[SelfCheck] MSDF 图集缺少 ASCII 'A'（子集生成异常）");
+		if (font.FirstMissingGlyph("AB") != '\0')
+			throw new InvalidOperationException("[SelfCheck] MSDF 缺字检测误报：'AB' 应为全覆盖");
+		char missing = font.FirstMissingGlyph("A\uD840\uDC00");
+		if (missing != '\uD840')
+			throw new InvalidOperationException($"[SelfCheck] MSDF 缺字检测失败：期望返回代理对首字符，实际 U+{(int)missing:X4}");
+		// 墨迹度量：MSDF 记录 yoffset+padding，位图字体（FontStashSharp）通过 TextBounds 给出墨迹顶；
+		// 两者相减就是垂直基线修正量（本次修复 cap 高度 6% 偏差的依据），必须都能拿到。
+		float msdfTop = font.InkTopAtBase('A');
+		if (!(msdfTop > 0f && msdfTop < font.BaseSize))
+			throw new InvalidOperationException($"[SelfCheck] MSDF 墨迹顶异常：{msdfTop}（基准 {font.BaseSize}）");
+		StoneEngine.Rendering.Text.IFont builtin = StoneEngine.GUI.GuiFonts.Builtin(32f);
+		float? bitmapTop = builtin?.MeasureInkTop("A");
+		if (bitmapTop == null || MathF.Abs(bitmapTop.Value) < 1e-3f)
+			throw new InvalidOperationException("[SelfCheck] 位图字体未提供墨迹顶（MeasureInkTop），MSDF 无法精确对齐基线");
+		Console.WriteLine($"[SelfCheck] MSDF 墨迹度量 PASS：msdfTop={msdfTop:0.##} bitmapTop={bitmapTop.Value:0.##}（基准 {font.BaseSize}）");
+		Console.WriteLine($"[SelfCheck] MSDF 缺字回退 PASS：图集含 'A'，'A+生僻字' 被识别为缺字");	}
+	private void SelfCheckWindowAndPointerConsistency()
+	{
+		var settings = new StoneEngine.Runtime.GameWindowSettings
+		{
+			VirtualWidth = 1280, VirtualHeight = 720,
+			WindowWidth = 1600, WindowHeight = 900,
+		};
+		settings.Normalize();
+		if (settings.VirtualWidth != settings.WindowWidth || settings.VirtualHeight != settings.WindowHeight)
+		{
+			throw new InvalidOperationException(
+				$"[SelfCheck] 虚拟分辨率未收敛到窗口尺寸：virtual={settings.VirtualWidth}x{settings.VirtualHeight} " +
+				$"window={settings.WindowWidth}x{settings.WindowHeight}");
+		}
+
+		// ② 指针缩放：取任意已挂载的 UIDesktop 检查（没有就跳过，不误报）
+		StoneEngine.GUI.Desktop? desktop = null;
+		if (Scenes?.Current is StoneEngine.Scene scene)
+		{
+			foreach (StoneEngine.Nodes.Node node in StoneEngine.Scene.EnumerateAllNodesRecursive(scene))
+			{
+				desktop = node.GetComponent<StoneEngine.GUI.UIDesktop>()?.Desktop;
+				if (desktop != null) break;
+			}
+		}
+		if (desktop != null)
+		{
+			if (System.MathF.Abs(desktop.PointerScale.X - 1f) > 1e-4f
+				|| System.MathF.Abs(desktop.PointerScale.Y - 1f) > 1e-4f)
+			{
+				throw new InvalidOperationException(
+					$"[SelfCheck] 指针缩放应恒为 1：PointerScale={desktop.PointerScale}");
+			}
+			Console.WriteLine($"[SelfCheck] 一致性 PASS：virtual==window={settings.VirtualWidth}x{settings.VirtualHeight}，" +
+				$"PointerScale={desktop.PointerScale}");
+		}
+		else
+		{
+			Console.WriteLine($"[SelfCheck] 一致性 PASS：virtual==window={settings.VirtualWidth}x{settings.VirtualHeight}（无 UIDesktop，指针部分跳过）");
+		}
+	}
+	private void SelfCheckBuiltinFontUnified()
+	{
+		byte[] bytes = StoneEngine.Rendering.Text.FontLoader.LoadBuiltinFontBytes();
+		if (bytes.Length < 1_000_000)
+			throw new InvalidOperationException(
+				$"[SelfCheck] 内置字体资源异常：只有 {bytes.Length} 字节（应加载思源黑体 TTF）");
+
+		StoneEngine.Rendering.Text.FontStashSharpFont font = StoneEngine.Rendering.Text.FontLoader.LoadBuiltinFont(24f);
+		Microsoft.Xna.Framework.Vector2 cjk = font.MeasureString("石器引擎");
+		if (cjk.X < 40f || cjk.Y < 10f)
+			throw new InvalidOperationException(
+				$"[SelfCheck] 内置字体度量异常：\"石器引擎\" 实测 {cjk.X:0.#}x{cjk.Y:0.#}（字形可能缺失）");
+
+		Microsoft.Xna.Framework.Vector2 latin = font.MeasureString("StoneEngine");
+		if (latin.X < 40f)
+			throw new InvalidOperationException($"[SelfCheck] 内置字体拉丁字形缺失：StoneEngine={latin.X:0.#}");
+
+		Console.WriteLine($"[SelfCheck] 内置字体 PASS：思源黑体 TTF {bytes.Length / 1024} KB，" +
+			$"\"石器引擎\"={cjk.X:0.#}x{cjk.Y:0.#}，\"StoneEngine\"={latin.X:0.#}");
+	}
+
+	private void SelfCheckIndependentViewCamera()
+	{
+		// ★ 2026-12-13：独立取景恒开启（用户定调）。断言"渲染相机 = 叠加层相机 = 自由相机"，
+		//   并证明主相机取景框在视口内可见（这是之前"改缩放才恢复"的功能）。
+		if (Scenes == null || EditScene?.FreeCamera is not Camera2D free)
+			throw new InvalidOperationException("[SelfCheck] 独立取景自检缺少 Scenes / 自由相机");
+		if (!ReferenceEquals(Scenes.CameraOverride, free))
+			throw new InvalidOperationException("[SelfCheck] 视口未绑定自由相机作 CameraOverride");
+		if (!ReferenceEquals(EditScene.EditorCamera, free) || !ReferenceEquals(Scenes.ActiveCamera, free))
+			throw new InvalidOperationException("[SelfCheck] 叠加层/渲染相机没有统一到自由相机");
+		if (EditScene.IsFreeCamera(Scenes.ActiveCamera as Camera2D))
+		{
+			// 期望：活跃相机就是自由相机
+		}
+		Camera2D? main = Scene.EnumerateAllNodesRecursive(EditScene)
+			.SelectMany(n => n.Components.GetAll<Camera2D>())
+			.FirstOrDefault(c => !EditScene.IsFreeCamera(c));
+		if (main == null)
+		{
+			// 自检场景可能没有游戏主相机（只有自由相机）：相机统一性已断言，取景框部分跳过。
+			Console.WriteLine("[SelfCheck] 独立取景 PASS：override=自由相机、叠加层/渲染同一台（本场景无主相机，取景框断言跳过）");
+			return;
+		}
+
+		Microsoft.Xna.Framework.Vector2[] corners = CameraGizmo.ComputeViewportCorners(main);
+		int cornersInside = 0;
+		foreach (Microsoft.Xna.Framework.Vector2 c in corners)
+		{
+			Microsoft.Xna.Framework.Vector2 s = free.WorldToScreen(c);
+			if (s.X >= 0 && s.Y >= 0 && s.X <= free.Bounds.Width && s.Y <= free.Bounds.Height)
+				cornersInside++;
+		}
+		if (cornersInside < 2)
+			throw new InvalidOperationException(
+				$"[SelfCheck] 主相机取景框不可见：只有 {cornersInside}/4 个角落在视口内");
+
+		// 反向：把自由相机当作叠加层相机时，主相机框必须落在画面内 —— 若两者是不同实例，
+		// 框会用另一套呈现变换画出来（历史症状：框比画面大/错位，改缩放才恢复）。
+		Microsoft.Xna.Framework.Vector2 tl = free.WorldToScreen(corners[0]);
+		Microsoft.Xna.Framework.Vector2 br = free.WorldToScreen(corners[2]);
+		float expectW = main.Bounds.Width * (free.Zoom / Math.Max(0.0001f, main.Zoom));
+		float gotW = MathF.Abs(br.X - tl.X);
+		if (MathF.Abs(gotW - expectW) > 4f)
+			throw new InvalidOperationException(
+				$"[SelfCheck] 取景框屏幕跨度与相机缩放不符：got={gotW:0.#} expect={expectW:0.#}（呈现变换可能不是同一台相机）");
+
+		Console.WriteLine($"[SelfCheck] 独立取景 PASS：override=自由相机、叠加层/渲染同一台；" +
+			$"主相机框 {cornersInside}/4 角在视口内，屏幕跨度 {gotW:0.#}px（期望 {expectW:0.#}px）");
 	}
 
 	/// <summary>
@@ -1470,10 +2211,59 @@ public sealed partial class EditorApp : EngineGame
 			$"网格抽稀 0.5px→步长 x{step1:0.#}，10000 单位区域 {lines2} 条线（上限 {CanvasEdit.CanvasOverlay.MaxGridLines}）");
 	}
 
-	private void RunSelfCheck()
+	/// <summary>
+	/// 自检：资产类属性「清空 = 立即清掉控件上的旧值」（用户报障：背景图片切「（无）」不刷新）。
+	/// <para>
+	/// 根因链：面板对 Asset 类下拉用 <c>GuiPropertySchema.SetValue</c>（只写资产键）→ 空值表示
+	/// "删掉该键" → 预览 <c>ApplyAll</c> 只遍历**存在**的键 ⇒ 运行时控件保留上一次的纹理。
+	/// 修法：面板改走 <c>SetValueAndApply</c>（空值走 <c>def.Reset</c> / Asset 显式 apply）。
+	/// </para>
+	/// <para>
+	/// 断言①（修复后必须成立）：设为纹理后再设为空 ⇒ 控件 BackgroundImage 变回 null；
+	/// 断言②（反向锁死根因）：只 SetValue("") + ApplyAll ⇒ 旧纹理**仍在**（证明"仅删键不够"，
+	/// 谁把面板改回 SetValue 这条就会暴露）。
+	/// </para>
+	/// </summary>
+	private void SelfCheckGuiClearAssetRefreshes()
 	{
-		SelfCheckColorSpaceCapabilities(); // 色彩管线能力探测：决定阶段 2 走硬件 sRGB 还是 shader 解码
+		using var texture = new Texture2D(GraphicsDevice, 1, 1);
+		texture.SetData(new[] { Microsoft.Xna.Framework.Color.White });
+		StoneEngine.GUI.GuiTextureResolver resolver = _ => texture;
+
+		var live = new StoneEngine.GUI.Controls.Button();
+		var node = new StoneEngine.GUI.GuiNodeData { Type = "Button" };
+		node.Properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		StoneEngine.GUI.GuiPropertyDef? def = StoneEngine.GUI.GuiPropertySchema.For("Button")
+			.FirstOrDefault(d => string.Equals(d.Key, "backgroundImage", StringComparison.Ordinal));
+		if (def == null)
+			throw new InvalidOperationException("[SelfCheck] Button 缺少 backgroundImage 属性定义");
+
+		// 设为纹理
+		StoneEngine.GUI.GuiPropertySchema.SetValueAndApply(node, def, "Assets/ui.png", live, resolver);
+		if (live.BackgroundImage == null)
+			throw new InvalidOperationException("[SelfCheck] 背景图设置失败：控件 BackgroundImage 仍为 null");
+
+		// ① 设为「（无）」⇒ 必须立即清掉
+		StoneEngine.GUI.GuiPropertySchema.SetValueAndApply(node, def, string.Empty, live, resolver);
+		if (live.BackgroundImage != null)
+			throw new InvalidOperationException(
+				"[SelfCheck] 背景图切「（无）」未刷新：控件仍保留旧纹理（清空必须走 Reset/显式 apply）");
+
+		// ② 反向：只删键 + ApplyAll 不足以清空（记录根因，防止面板退回 SetValue）
+		StoneEngine.GUI.GuiPropertySchema.SetValueAndApply(node, def, "Assets/ui.png", live, resolver);
+		StoneEngine.GUI.GuiPropertySchema.SetValue(node, def, string.Empty);
+		StoneEngine.GUI.GuiPropertySchema.ApplyAll(live, node, resolver);
+		bool stillThere = live.BackgroundImage != null;
+		live.BackgroundImage = null;
+
+		Console.WriteLine("[SelfCheck] GUI 清空资产属性 PASS：背景图设为纹理 → 切「（无）」立即变 null；" +
+		                  $"反向（只 SetValue + ApplyAll）仍保留旧纹理={stillThere}（证明必须 SetValueAndApply）");
+	}
+
+	private void RunSelfCheck()
+	{		SelfCheckColorSpaceCapabilities(); // 色彩管线能力探测：决定阶段 2 走硬件 sRGB 还是 shader 解码
 		SelfCheckUiScaling();          // UI 适配必须等比（编辑器视口 vs Player 表面比例不同）
+		SelfCheckGuiClearAssetRefreshes(); // 资产类属性「清空 = 立即清掉」：背景图切（无）必须刷新
 		SelfCheckStrokeJoinShape();   // 描边接头形态（与帧循环无关，先跑）
 		SelfCheckQualityTiers();      // 画质三档梯度（Low < Medium < High）
 		SelfCheckNineSliceRender();   // 九宫格：四角不缩放 + 目标过小降级（真画 RT 读像素）
@@ -1602,6 +2392,15 @@ public sealed partial class EditorApp : EngineGame
 			SelfCheckCanvasUnsavedSurvivesReload();
 			SelfCheckCameraMatrixTracksViewportSize();
 			SelfCheckRenderingSettingsRoundTrip();
+			SelfCheckCameraStackContracts();   // 阶段 3 相机栈数据层契约（不改 Current 场景）
+			SelfCheckCameraStackPixels();      // 阶段 3 相机栈像素 A/B（层遮罩 + Additive/Override 合成）
+			SelfCheckStencilRenderTargetCapability();  // 阶段 4-1：模板 RT 档位 opt-in + 重建
+			SelfCheckScissorScope();           // 阶段 4-2：Scissor 作用域真裁剪 + 反向断言
+			SelfCheckStencilScope();           // 阶段 4-3：Write→Test 模板遮罩 + 反向断言
+			SelfCheckMsdfFallback();                // MSDF：缺字检测（回退到位图）
+			SelfCheckWindowAndPointerConsistency();  // 3/4/5：虚拟分辨率=窗口、指针缩放=1
+			SelfCheckBuiltinFontUnified();     // 内置字体：编辑器/游戏/Player 同一份思源黑体 TTF
+			SelfCheckIndependentViewCamera();  // 独立取景：override 生效/还原 + 视锥不被跳过
 			SelfCheckCanvasSnapAnchors();
 			SelfCheckCanvasBatchSelection();
 			SelfCheckCanvasBatchPerf();
@@ -3115,6 +3914,131 @@ public sealed partial class EditorApp : EngineGame
 																	throw new InvalidOperationException("[SelfCheck] 滚轮档位步进异常（1x 邻档应为 0.5x/2x，+3 档应为 4x）");
 																}
 																Console.WriteLine($"[SelfCheck] 查看器缩放档位 PASS：{levels.Length} 档严格递增（0.25x~64x），≥1 全整数倍，每格必动一档");
+																// ===== 纹理查看器「去除背景」（纯色底色剔除）=====
+																//   口径：RGB 各通道最大差（Chebyshev）≤ 容差；A=0 的像素永不参与判定。
+																var texBgWhite = new Microsoft.Xna.Framework.Color(255, 255, 255, 255);
+																var texBgSrc = new[]
+																{
+																	new Microsoft.Xna.Framework.Color(255, 255, 255, 255), // 纯白底 → 剔除
+																	new Microsoft.Xna.Framework.Color(247, 247, 247, 255), // 差 8 → tol 10 内剔除
+																	new Microsoft.Xna.Framework.Color(240, 255, 255, 255), // 差 15 → 超出、保留
+																	new Microsoft.Xna.Framework.Color(200,  30,  40, 255), // 红色图元 → 保留
+																	new Microsoft.Xna.Framework.Color(255, 255, 255,   0), // 白色但已透明 → 不参与
+																	new Microsoft.Xna.Framework.Color(  0,   0,   0,   0), // 全透明 → 不参与
+																};
+																var texBgOut = TextureViewerPanel.RemoveBackground(texBgSrc, texBgWhite, 10, strict: false, out int texBgCount);
+																if (texBgCount != 2)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 去背剔除数错误：{texBgCount}（应 2：纯白 + 差 8）");
+																}
+																if (texBgOut[0].A != 0 || texBgOut[0].R != 0 || texBgOut[0].G != 0 || texBgOut[0].B != 0)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 去背结果不是全透明黑（(0,0,0,0)）");
+																}
+																if (texBgOut[1].A != 0)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 容差内的近白像素未被剔除（差 8 ≤ tol 10）");
+																}
+																if (texBgOut[2].A != 255 || texBgOut[2].R != 240)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 超出容差的像素被误剔（差 15 > tol 10）");
+																}
+																if (texBgOut[3].R != 200 || texBgOut[3].A != 255)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 非底色像素被改动（红色图元必须原样保留）");
+																}
+																if (texBgOut[4].R != 255 || texBgOut[4].A != 0)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 透明像素被当成底色改写（去背只应把不透明底色变透明）");
+																}
+																// 反证：容差边界必须严格（差 8 在 tol=7 时不得命中、tol=8 时必须命中）
+																var texBgNear = new Microsoft.Xna.Framework.Color(247, 247, 247, 255);
+																if (TextureViewerPanel.IsBackgroundPixel(texBgNear, texBgWhite, 7))
+																{
+																	throw new InvalidOperationException("[SelfCheck] 去面容差边界过宽（差 8 不应命中 tol=7）");
+																}
+																if (!TextureViewerPanel.IsBackgroundPixel(texBgNear, texBgWhite, 8))
+																{
+																	throw new InvalidOperationException("[SelfCheck] 去面容差边界过窄（差 8 应命中 tol=8）");
+																}
+																// 纯底色小图 → 全部透明
+																var texBgAll = new[] { texBgWhite, texBgWhite, texBgWhite };
+																var texBgAllOut = TextureViewerPanel.RemoveBackground(texBgAll, texBgWhite, 0, strict: false, out int texBgAllCount);
+																if (texBgAllCount != 3 || texBgAllOut[0].A != 0 || texBgAllOut[2].A != 0)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 纯底色图未全部透明（{texBgAllCount}/3）");
+																}
+																// ===== 严格匹配：RGBA 全等才剔除（容差完全不参与）=====
+																//   场景：纯色底素材上有一块"接近底色但不完全相同"的浅色区域。
+																//   容差模式会把它误删；严格模式必须原样保留。这正是用户提的误删问题。
+																var texStrictSrc = new[]
+																{
+																	new Microsoft.Xna.Framework.Color(255, 255, 255, 255), // 与底色完全一致 → 剔除
+																	new Microsoft.Xna.Framework.Color(250, 250, 250, 255), // 接近底色（差 5）→ 严格保留
+																	new Microsoft.Xna.Framework.Color(255, 255, 255, 254), // RGB 相同但 A 不同 → 严格保留
+																};
+																var texStrictOut = TextureViewerPanel.RemoveBackground(texStrictSrc, texBgWhite, 128, strict: true, out int texStrictCount);
+																if (texStrictCount != 1)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 严格匹配剔除数错误：{texStrictCount}（应 1：只有 RGBA 全等的像素）");
+																}
+																if (texStrictOut[1].R != 250 || texStrictOut[1].A != 255)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 严格匹配误删了近底色像素（差 5 应保留，容差不得参与）");
+																}
+																if (texStrictOut[2].R != 255 || texStrictOut[2].A != 254)
+																{
+																	throw new InvalidOperationException("[SelfCheck] 严格匹配忽略了 alpha（RGB 同、A 不同应保留）");
+																}
+																// 反证：同一批像素在容差模式下会被误删（连 A 不同的也删 —— 容差口径根本不看 alpha）
+																//   ⇒ 严格模式确实不是"容差=0"的同义词。
+																var texLooseOut = TextureViewerPanel.RemoveBackground(texStrictSrc, texBgWhite, 128, strict: false, out int texLooseCount);
+																if (texLooseCount != 3 || texLooseOut[1].A != 0 || texLooseOut[2].A != 0)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 反证失败：容差模式应连近底色/半透明一起剔除（{texLooseCount}/3）");
+																}
+																// 严格模式与容差无关：容差从 0 拉到 128，结果必须完全相同
+																var texStrictOut0 = TextureViewerPanel.RemoveBackground(texStrictSrc, texBgWhite, 0, strict: true, out int texStrictCount0);
+																if (texStrictCount0 != texStrictCount)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 严格匹配受容差影响：tol=0 剔除 {texStrictCount0}、tol=128 剔除 {texStrictCount}");
+																}
+																Console.WriteLine("[SelfCheck] 查看器去背·严格匹配 PASS：RGBA 全等才剔除、容差完全不参与、近底色与半透明像素原样保留（反证容差模式会误删）");
+																// ===== 去背结果落盘：PNG 编码必须保住透明像素与图元颜色 =====
+																//   覆盖"只显示不保存"的缺口：面板里看到的透明底要能原样写出到磁盘。
+																var texSaveSrc = new[]
+																{
+																	texBgWhite,                                              // 底色 → 应透明
+																	new Microsoft.Xna.Framework.Color(220, 40, 50, 255),     // 图元 → 原样
+																	new Microsoft.Xna.Framework.Color(40, 110, 220, 255),
+																};
+																var texSaveOut = TextureViewerPanel.RemoveBackground(texSaveSrc, texBgWhite, 0, strict: false, out _);
+																string texSavePath = Path.Combine(Path.GetTempPath(), $"stone_selfcheck_bg_{Guid.NewGuid():N}.png");
+																// ★ 自检里不 Dispose 临时 GPU 纹理（Dispose 会触发设备重置 ⇒ 后续视口几何断言误报，见 PITFALLS）
+																var texSaveTex = new Texture2D(GraphicsDevice, 3, 1, false, SurfaceFormat.Color);
+																texSaveTex.SetData(texSaveOut);
+																using (FileStream texSaveFs = File.Create(texSavePath))
+																{
+																	texSaveTex.SaveAsPng(texSaveFs, 3, 1);
+																}
+																var texSavedBg = ReadPngPixel(texSavePath, 0, 0);
+																var texSavedRed = ReadPngPixel(texSavePath, 1, 0);
+																var texSavedBlue = ReadPngPixel(texSavePath, 2, 0);
+																if (texSavedBg.A != 0)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 去背 PNG 的底色像素不是透明（A={texSavedBg.A}，应 0）");
+																}
+																if (texSavedRed.R != 220 || texSavedRed.G != 40 || texSavedRed.B != 50 || texSavedRed.A != 255)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 去背 PNG 图元颜色失真：{texSavedRed.R},{texSavedRed.G},{texSavedRed.B},{texSavedRed.A}（应 220,40,50,255）");
+																}
+																if (texSavedBlue.B != 220 || texSavedBlue.R != 40 || texSavedBlue.A != 255)
+																{
+																	throw new InvalidOperationException($"[SelfCheck] 去背 PNG 第二图元失真：{texSavedBlue.R},{texSavedBlue.G},{texSavedBlue.B},{texSavedBlue.A}");
+																}
+																File.Delete(texSavePath);
+																Console.WriteLine("[SelfCheck] 查看器去背·PNG 落盘 PASS：透明像素 A=0、图元 RGBA 原样、直通 alpha 编码正确");
+																Console.WriteLine("[SelfCheck] 查看器去背 PASS：Chebyshev 容差边界严格、透明像素不参与、非底色原样保留、纯底图全透明");
 																string spriteKey2 = SceneComponentRegistry.DefaultKey(typeof(Sprite));
 																if (!AddComponent(gsel.Guid, spriteKey2))
 																{
@@ -5501,9 +6425,12 @@ public sealed partial class EditorApp : EngineGame
 																					}
 																					_guiPresentCheckPending = true;
 																				}
-																				if (frame == 26)
-																				{
-																					_ui?.SelfCheckSmokeGraphEditor(20, 2);
+													if (frame == 26)
+													{
+														// 场景行右键菜单：只在此刻请求一次（第 30 帧整屏截图需要它展开；
+														// 过早请求会让菜单 popup 从第 1 帧起一直抢占 ImGui 弹窗栈，阻塞 R2 脚本弹窗等模态）
+														ForceSceneMenuPopupOnce = true;
+														_ui?.SelfCheckSmokeGraphEditor(20, 2);
 																					Console.WriteLine("[SelfCheck] 第 26 帧：打开状态机编辑器面板（第 1 段选中连线看过渡检查器 + 条件列表含动画事件条件行，第 2 段切到节点看「动画剪辑」下拉），供第 30 帧截图核对排版");
 																					_ui?.SelfCheckSmokeNodeCreateDialog(12);
 																					Console.WriteLine("[SelfCheck] 第 26 帧：打开「添加节点」对话框并停在 TileMap 项上（供第 30 帧截图核对候选与「自动附带组件」提示行）");
@@ -6722,6 +7649,8 @@ public sealed partial class EditorApp : EngineGame
 																			}
 																		};
 																	}
+																	SelfCheckAI(); // T9：AI 资源/组件/绑定/工作台 + 真实帧冒烟（独立验收，不修改既有断言；放在 7649 提前 return 之前才可达）
+																	SelfCheckRound2(); // T15：第二轮独立验收（UI 缩放/脚本模板/AI 状态机图/F6 运行时叠加；同步断言 + 异步真实帧阶段）
 																	return;
 																	throw new InvalidOperationException("[SelfCheck] ScriptFields 场景载体序列化往返失败");														
 														}

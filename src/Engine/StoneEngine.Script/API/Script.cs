@@ -10,7 +10,7 @@ namespace StoneEngine.Script.API
     /// <para>
     /// 脚本访问引擎分两条路：<b>静态全局关键对象</b>用 <see cref="ScriptEnvironment.CurrentGame"/> /
     /// <see cref="ScriptEnvironment.ActiveScene"/>；<b>本实例上下文快照</b>用 <see cref="GameHost"/> /
-    /// <see cref="CurrentScene"/>。历史简称门面 <see cref="SE"/> 只保留 Log / Events / Reload。
+    /// <see cref="CurrentScene"/>。全局日志 / 事件 / 重载通过 <see cref="ScriptEnvironment"/> 访问。
     /// </para>
     /// </summary>
     public abstract class Script

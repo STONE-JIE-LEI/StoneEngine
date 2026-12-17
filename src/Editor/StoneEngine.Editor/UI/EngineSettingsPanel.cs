@@ -27,6 +27,8 @@ namespace StoneEngine.Editor.UI
 
         public void Draw()
         {
+            // 取证：把面板拉到前台（否则被同停靠区的「视口」标签盖住，整窗截图看不到内容）。
+            if (_app.IsPanelShot && _app.PanelShotId == "engine") ImGuiNET.ImGui.SetNextWindowFocus();
             if (!_app.Flags.ShowEngineSettings) return;
             bool open = _app.Flags.ShowEngineSettings;
             if (!ImGuiNET.ImGui.Begin("引擎设置", ref open))
@@ -55,14 +57,21 @@ namespace StoneEngine.Editor.UI
                 return;
             }
 
-            var targets = EngineSettingsApplier.Describe(_app);
-            if (targets.Count == 0)
+            // ★ 2026-12-13：渲染相关组件不再单列，统一并入「渲染管线」面板 （避免"渲染"两处入口）。
+            var allTargets = EngineSettingsApplier.Describe(_app);
+            static bool IsRenderTarget(EngineSettingsTarget t)
+                => t.Target is StoneEngine.Rendering.RenderManager
+                   || (t.Target.GetType().Namespace?.StartsWith("StoneEngine.Rendering", StringComparison.Ordinal) ?? false);
+            var renderTargets = allTargets.Where(IsRenderTarget).ToList();
+            var targets = allTargets.Where(t => !IsRenderTarget(t)).ToList();
+            if (targets.Count == 0 && renderTargets.Count == 0)
             {
                 ImGuiNET.ImGui.TextDisabled("当前引擎没有可配置的 EngineGame 组件。");
                 return;
             }
 
-            if (string.IsNullOrEmpty(_selectedKey) || targets.All(t => t.Key != _selectedKey))
+            if (_app.IsPanelShot && _app.PanelShotId == "engine" && _selectedKey != RenderKey) _selectedKey = RenderKey;
+            if (string.IsNullOrEmpty(_selectedKey) || (targets.All(t => t.Key != _selectedKey) && _selectedKey != RenderKey))
                 _selectedKey = targets[0].Key;
 
             EngineSettings settings = project.EngineSettings ??= new EngineSettings();
@@ -82,13 +91,25 @@ namespace StoneEngine.Editor.UI
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip($"{DisplayName(target.Target.GetType())}\n{target.Target.GetType().FullName}");
             }
+            ImGuiNET.ImGui.Separator();
+            if (ImGuiNET.ImGui.Selectable("渲染管线", string.Equals(_selectedKey, RenderKey, StringComparison.Ordinal)))
+                _selectedKey = RenderKey;
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip("渲染管线：色彩管线（全局）/ 光照 / 后处理 / 精灵·文字");
             ImGuiNET.ImGui.EndChild();
 
             ImGuiNET.ImGui.SameLine();
             ImGuiNET.ImGui.BeginChild("##engine_properties",
                 new System.Numerics.Vector2(0f, height), ImGuiChildFlags.Borders);
-            var selected = targets.First(t => t.Key == _selectedKey);
-            DrawTarget(selected, settings);
+            if (string.Equals(_selectedKey, RenderKey, StringComparison.Ordinal))
+            {
+                DrawRenderingSettings(project, renderTargets);
+            }
+            else
+            {
+                var selected = targets.First(t => t.Key == _selectedKey);
+                DrawTarget(selected, settings);
+            }
             ImGuiNET.ImGui.EndChild();
 
             ImGuiNET.ImGui.Separator();
@@ -124,6 +145,215 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.TextDisabled("配置在 F6 预览 / F5 独立运行时生效；编辑器编辑态不会被修改。");
             }
+        }
+
+        private const string RenderKey = "__render__";
+
+        /// <summary>
+        /// 渲染面板（2026-12-13 从「运行设置」迁入「引擎设置」）。
+        /// <para>
+        /// 组织原则（用户定调）：<b>按渲染器分子面板，只放真实可调的旋钮</b>，没有旋钮的渲染器不占位置。
+        /// 色彩管线是全局（决定图层 RT 格式）；光照 / 后处理 / 精灵文字各自独立。
+        /// </para>
+        /// </summary>
+        private void DrawRenderingSettings(StoneEngine.Editor.Data.EditorProject project, System.Collections.Generic.List<EngineSettingsTarget> renderTargets)
+        {
+            ImGuiNET.ImGui.TextUnformatted("渲染");
+            ImGuiNET.ImGui.TextDisabled("场景 → 屏幕的整条管线：全局色彩管线 + 各渲染器设置（改动即时生效）");
+            ImGuiNET.ImGui.Separator();
+
+            StoneEngine.Core.RenderingSettings s = StoneEngine.Core.RenderingSettings.Current;
+            var rm = _app.RenderManager as StoneEngine.Rendering.RenderManager;
+
+            // ---------- ① 色彩管线（全局） ----------
+            if (ImGuiNET.ImGui.CollapsingHeader("色彩管线（全局）###render_pipeline", ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                ImGuiNET.ImGui.Indent();
+                ImGuiNET.ImGui.Text($"色彩空间：{(s.IsLinear ? "Linear（HDR + tonemap）" : "Legacy（gamma / 8bit）")}");
+                ImGuiNET.ImGui.SameLine();
+                if (ImGuiNET.ImGui.SmallButton("复制 --linear##cs"))
+                    ImGuiNET.ImGui.SetClipboardText("--linear");
+                ImGuiNET.ImGui.Text($"HDR 场景链：{(s.IsHdrScene ? "启用（HalfVector4）" : "关闭（8bit）")}");
+                ImGuiNET.ImGui.TextDisabled("色彩空间 / HDR 决定图层 RT 格式，需重启编辑器（--linear）；随构建写入 game.json。");
+
+                string[] tonemaps = { "Reinhard", "ACES", "Off" };
+                int tonemap = s.Tonemap switch
+                {
+                    StoneEngine.Core.TonemapMode.Aces => 1,
+                    StoneEngine.Core.TonemapMode.Off => 2,
+                    _ => 0,
+                };
+                if (ImGuiNET.ImGui.Combo("Tonemap", ref tonemap, tonemaps, tonemaps.Length))
+                {
+                    s.Tonemap = tonemap switch
+                    {
+                        1 => StoneEngine.Core.TonemapMode.Aces,
+                        2 => StoneEngine.Core.TonemapMode.Off,
+                        _ => StoneEngine.Core.TonemapMode.Reinhard,
+                    };
+                }
+                if (!s.IsLinear)
+                    ImGuiNET.ImGui.TextDisabled("（Legacy 模式下 tonemap / 曝光不参与输出）");
+
+                float exposure = s.Exposure;
+                if (ImGuiNET.ImGui.SliderFloat("曝光", ref exposure, 0.05f, 4f, "%.2f"))
+                    s.Exposure = exposure;
+
+                bool stencil = s.StencilEnabled;
+                if (ImGuiNET.ImGui.Checkbox("启用模板位（Stencil）", ref stencil))
+                    s.StencilEnabled = stencil;
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("开 = 图层 RT 用 Depth24Stencil8（供 IStencilRenderable）；关 = Depth24（默认）\n" +
+                                              "改它会立刻重建 A/B 渲染目标（本帧一次）");
+                ImGuiNET.ImGui.Unindent();
+            }
+
+            // ---------- ② 光照 ----------
+            StoneEngine.Rendering.Lighting.Light2DRenderer? light =
+                rm?.GetRenderer<StoneEngine.Rendering.Lighting.Light2DRenderer>();
+            if (light != null
+                && ImGuiNET.ImGui.CollapsingHeader("光照（Light2DRenderer）###render_light", ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                ImGuiNET.ImGui.Indent();
+                bool ambient = light.AmbientLightEnabled;
+                if (ImGuiNET.ImGui.Checkbox("启用环境光", ref ambient))
+                    light.AmbientLightEnabled = ambient;
+                Microsoft.Xna.Framework.Color ambientColor = light.AmbientLightColor;
+                var rgb = new System.Numerics.Vector3(ambientColor.R / 255f, ambientColor.G / 255f, ambientColor.B / 255f);
+                if (ImGuiNET.ImGui.ColorEdit3("环境光颜色", ref rgb))
+                    light.AmbientLightColor = new Microsoft.Xna.Framework.Color(rgb.X, rgb.Y, rgb.Z, 1f);
+
+                float pseudo = light.PseudoNormalStrength;
+                if (ImGuiNET.ImGui.SliderFloat("伪法线强度", ref pseudo, 0f, 8f, "%.2f"))
+                    light.PseudoNormalStrength = pseudo;
+                ImGuiNET.ImGui.TextDisabled("0 = 关闭（推荐）；1~2 给纯色精灵一点方向感；>3 细节贴图会出噪点。");
+
+                string[] qualities = { "Soft（推荐）", "Hard", "Disabled" };
+                int quality = light.ShadowQuality switch
+                {
+                    StoneEngine.Rendering.Lighting.Shadows.ShadowQuality.Hard => 1,
+                    StoneEngine.Rendering.Lighting.Shadows.ShadowQuality.Disabled => 2,
+                    _ => 0,
+                };
+                if (ImGuiNET.ImGui.Combo("阴影质量", ref quality, qualities, qualities.Length))
+                {
+                    light.ShadowQuality = quality switch
+                    {
+                        1 => StoneEngine.Rendering.Lighting.Shadows.ShadowQuality.Hard,
+                        2 => StoneEngine.Rendering.Lighting.Shadows.ShadowQuality.Disabled,
+                        _ => StoneEngine.Rendering.Lighting.Shadows.ShadowQuality.Soft,
+                    };
+                }
+                int dirDistance = light.DirectionalShadowDistance;
+                if (ImGuiNET.ImGui.DragInt("平行光阴影距离(px)", ref dirDistance, 8f, 64, 2048))
+                    light.DirectionalShadowDistance = dirDistance;
+                ImGuiNET.ImGui.Unindent();
+            }
+
+            // ---------- ③ 后处理 ----------
+            StoneEngine.Rendering.PostProcessing.PostProcessingRenderer? post =
+                rm?.GetRenderer<StoneEngine.Rendering.PostProcessing.PostProcessingRenderer>();
+            if (post != null
+                && ImGuiNET.ImGui.CollapsingHeader("后处理（PostProcessingRenderer）###render_post", ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                ImGuiNET.ImGui.Indent();
+                if (post.Effects.Count == 0)
+                    ImGuiNET.ImGui.TextDisabled("（效果链为空：在工程里配置后处理，或通过 PostProcessingSettings 注入）");
+                foreach (StoneEngine.Rendering.PostProcessing.PostProcessingEffect baseEffect in post.Effects.Ordered)
+                {
+                    bool enabled = baseEffect.Enabled;
+                    if (ImGuiNET.ImGui.Checkbox($"{baseEffect.Name}##effect_{baseEffect.Name}", ref enabled))
+                        baseEffect.Enabled = enabled;
+                    ImGuiNET.ImGui.Indent();
+                    if (baseEffect is StoneEngine.Rendering.PostProcessing.BloomEffect bloom)
+                    {
+                        float threshold = bloom.Threshold;
+                        if (ImGuiNET.ImGui.SliderFloat($"阈值##{baseEffect.Name}", ref threshold, 0f, 2f, "%.2f"))
+                            bloom.Threshold = threshold;
+                        float intensity = bloom.Intensity;
+                        if (ImGuiNET.ImGui.SliderFloat($"强度##{baseEffect.Name}", ref intensity, 0f, 3f, "%.2f"))
+                            bloom.Intensity = intensity;
+                        float radius = bloom.Radius;
+                        if (ImGuiNET.ImGui.SliderFloat($"半径##{baseEffect.Name}", ref radius, 0.5f, 4f, "%.2f"))
+                            bloom.Radius = radius;
+                    }
+                    else if (baseEffect is StoneEngine.Rendering.PostProcessing.ColorGradingEffect grade)
+                    {
+                        float contrast = grade.Contrast;
+                        if (ImGuiNET.ImGui.SliderFloat($"对比度##{baseEffect.Name}", ref contrast, 0.5f, 2f, "%.2f"))
+                            grade.Contrast = contrast;
+                        float saturation = grade.Saturation;
+                        if (ImGuiNET.ImGui.SliderFloat($"饱和度##{baseEffect.Name}", ref saturation, 0f, 2f, "%.2f"))
+                            grade.Saturation = saturation;
+                        float vignette = grade.Vignette;
+                        if (ImGuiNET.ImGui.SliderFloat($"暗角##{baseEffect.Name}", ref vignette, 0f, 1f, "%.2f"))
+                            grade.Vignette = vignette;
+                    }
+                    ImGuiNET.ImGui.Unindent();
+                }
+                ImGuiNET.ImGui.Unindent();
+            }
+
+            // ---------- ④ 精灵 / 文字 ----------
+            if (ImGuiNET.ImGui.CollapsingHeader("精灵 / 文字（Sprite · Text）###render_sprite"))
+            {
+                ImGuiNET.ImGui.Indent();
+                int msaa = StoneEngine.Rendering.RenderManager.MultiSampleCount;
+                if (ImGuiNET.ImGui.DragInt("多重采样(MSAA)", ref msaa, 1f, 0, 8))
+                    StoneEngine.Rendering.RenderManager.MultiSampleCount = Math.Clamp(msaa, 0, 8);
+                ImGuiNET.ImGui.TextDisabled("作用于图层离屏 RT（0 = 关；4 为默认，边缘更平滑，显存 ×N）。");
+
+                bool cull = StoneEngine.Rendering.FrustumCulling2D.Options.Enabled;
+                if (ImGuiNET.ImGui.Checkbox("视锥剔除", ref cull))
+                    StoneEngine.Rendering.FrustumCulling2D.Options.Enabled = cull;
+                string[] modes = { "Aabb（只算包围盒）", "Obb（含旋转）", "None（全不剔除）" };
+                int modeIndex = StoneEngine.Rendering.FrustumCulling2D.Options.Mode switch
+                {
+                    StoneEngine.Rendering.CullingMode.Aabb => 0,
+                    StoneEngine.Rendering.CullingMode.Obb => 1,
+                    _ => 2,
+                };
+                if (ImGuiNET.ImGui.Combo("剔除精度", ref modeIndex, modes, modes.Length))
+                {
+                    StoneEngine.Rendering.FrustumCulling2D.Options.Mode = modeIndex switch
+                    {
+                        0 => StoneEngine.Rendering.CullingMode.Aabb,
+                        1 => StoneEngine.Rendering.CullingMode.Obb,
+                        _ => StoneEngine.Rendering.CullingMode.None,
+                    };
+                }
+                float padding = StoneEngine.Rendering.FrustumCulling2D.Options.PaddingPixels;
+                if (ImGuiNET.ImGui.DragFloat("剔除余量(px)", ref padding, 1f, 0f, 256f, "%.0f"))
+                    StoneEngine.Rendering.FrustumCulling2D.Options.PaddingPixels = MathF.Max(0f, padding);
+                ImGuiNET.ImGui.Unindent();
+            }
+
+            ImGuiNET.ImGui.Separator();
+            if (_app.IsPlaying) ImGuiNET.ImGui.BeginDisabled();
+            if (ImGuiNET.ImGui.Button("保存渲染设置到工程"))
+                _app.SaveRenderingSettingsToProject();
+            if (_app.IsPlaying) ImGuiNET.ImGui.EndDisabled();
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("从工程重新读取"))
+            {
+                (project.Rendering ??= new StoneEngine.Core.RenderingSettingsSnapshot()).ApplyTo(s);
+                ImGuiNET.ImGui.TextDisabled("已重新应用工程值（色彩空间仍需重启生效）。");
+            }
+            // 引擎里的渲染组件（RenderManager / 各渲染器的 [SceneProperty]）并入本面板，避免两个"渲染"入口。
+            if (renderTargets.Count > 0)
+            {
+                ImGuiNET.ImGui.Separator();
+                foreach (EngineSettingsTarget target in renderTargets)
+                {
+                    string header = "渲染组件：" + DisplayName(target.Target.GetType()) + "###render_comp_" + target.Key;
+                    if (!ImGuiNET.ImGui.CollapsingHeader(header)) continue;
+                    ImGuiNET.ImGui.Indent();
+                    DrawTarget(target, project.EngineSettings ??= new EngineSettings());
+                    ImGuiNET.ImGui.Unindent();
+                }
+            }
+
+            ImGuiNET.ImGui.TextDisabled("保存后：F5 构建会把当前设置写入 game.json，Player 启动时应用。");
         }
 
         private void DrawTarget(EngineSettingsTarget target, EngineSettings settings)

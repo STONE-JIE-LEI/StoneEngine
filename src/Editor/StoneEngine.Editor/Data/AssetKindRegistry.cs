@@ -21,6 +21,8 @@ public static class AssetKindRegistry
         AssetKind.Texture => typeof(Microsoft.Xna.Framework.Graphics.Texture2D),
         AssetKind.Json or AssetKind.Gui or AssetKind.CompositeControl
             or AssetKind.Theme or AssetKind.NodeTemplate or AssetKind.LevelCatalog => typeof(string),
+        // AI 资产（.ainav / .aifsm）：运行时按原始 UTF-8 字节装载（SceneAIBinder 走 IResourceManager.Load<byte[]> 再交 AI 资产 IO 解析）
+        AssetKind.NavGrid or AssetKind.AIStateMachine => typeof(byte[]),
         _ => typeof(byte[]),
     };
 
@@ -32,6 +34,8 @@ public static class AssetKindRegistry
             or AssetKind.Theme or AssetKind.NodeTemplate or AssetKind.LevelCatalog => "string",
         AssetKind.Audio => "AudioClip",
         AssetKind.Shader => "Shader",
+        // AI 资产（.ainav / .aifsm）：清单类型与运行时注册类型同源 = byte[]
+        AssetKind.NavGrid or AssetKind.AIStateMachine => "byte[]",
         _ => "byte[]",
     };
 
@@ -72,6 +76,11 @@ public static class AssetKindRegistry
         [".cvsh"] = AssetKind.CanvasShape,
         [".sntpl"] = AssetKind.NodeTemplate,
         [".lvlset"] = AssetKind.LevelCatalog,
+        // AI 资产：.ainav = 导航网格（NavGrid），.aifsm = AI 状态机（与动画状态机 .asm 独立）
+        [".ainav"] = AssetKind.NavGrid,
+        [".aifsm"] = AssetKind.AIStateMachine,
+        // MSDF 字体描述（BMFont JSON，图集 PNG 同名页）；与 .ttf/.otf 同属字体类资源
+        [".msdf"] = AssetKind.Font,
     };
 
     // 与上面字典一一对应的稳定顺序（UI/导入过滤用；新增扩展名时两处一起加）
@@ -84,6 +93,8 @@ public static class AssetKindRegistry
         ".ttf", ".otf",
         ".anim", ".sepa", ".sepps", ".sntpl", ".lvlset",
         ".asm", ".ppef", ".cvsh", ".uith", ".fx",
+        ".msdf",
+        ".ainav", ".aifsm",
     };
 
     /// <summary>自检：字典与顺序表是否一一对应（漏加一处会静默丢扩展名）。</summary>

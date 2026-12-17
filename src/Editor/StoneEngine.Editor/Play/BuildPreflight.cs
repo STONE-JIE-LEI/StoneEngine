@@ -374,7 +374,17 @@ namespace StoneEngine.Editor.Play
             }
         }
 
-        /// <summary>是否属于需要做"资产存在性"检查的引用类型（脚本/回调这类非资产字段排除）。</summary>
+        /// <summary>
+        /// 是否属于需要做"资产存在性"检查的引用类型（脚本/回调这类非资产字段排除）。
+        /// <para>
+        /// AI 资产 <see cref="ScenePropertyAssetType.NavGrid"/>（<c>.ainav</c>）与
+        /// <see cref="ScenePropertyAssetType.AIStateMachine"/>（<c>.aifsm</c>）由 AI 组件上的
+        /// <c>[SceneProperty(AssetType=…)]</c> 自动纳入：<see cref="ScanHost"/> 反射组件属性 →
+        /// 本判据放行 → 检查 <c>assets.json</c> 是否登记（缺失记 error）。前提是
+        /// <see cref="PlayBuildRequest.Registry"/> 已扫描 StoneEngine.AI 程序集
+        /// （<see cref="HeadlessBuild.CreateRegistry"/> 与编辑器 <c>Registry</c> 均已包含）。
+        /// </para>
+        /// </summary>
         private static bool IsAssetKind(ScenePropertyAssetType assetType)
             => assetType != ScenePropertyAssetType.None &&
                assetType != ScenePropertyAssetType.Script &&

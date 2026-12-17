@@ -362,7 +362,7 @@ namespace StoneEngine.Rendering.Canvas
                               * Matrix.CreateScale(supersample, supersample, 1f);
 
                 batch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
-                    EffectiveSampler, DepthStencilState.None, RasterizerState.CullNone,
+                    EffectiveSampler, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState,
                     effect: null, transformMatrix: transform);
 
                 Owner.SubmitDraw(new CanvasDrawContext(batch)
@@ -406,7 +406,7 @@ namespace StoneEngine.Rendering.Canvas
 
                 SpriteBatch batch = EngineGame.SpriteBatch!;
                 batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp,
-                    DepthStencilState.None, RasterizerState.CullNone);
+                    StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 // 目标是逻辑尺寸：SSAA 时这里就是"2× 缩回 1×"的超采样平均，MSAA 时是 resolve
                 batch.Draw(rt, new Rectangle(0, 0, logicalW, logicalH), Color.White);
                 batch.End();

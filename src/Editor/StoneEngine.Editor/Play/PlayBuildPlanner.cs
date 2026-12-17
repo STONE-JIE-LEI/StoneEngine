@@ -99,8 +99,9 @@ namespace StoneEngine.Editor.Play
                 EngineSettings = project.EngineSettings?.Clone() ?? new EngineSettings(),
                 PostProcessing = project.PostProcessing?.Clone() ?? new PostProcessingSettings(),
                 // 渲染设置取<b>当前运行时值</b>（所见即所得）：用户在编辑器里用 --linear / 热键调好的画面，
-                // 构建出的 Player 必须一致。长期值由「保存到工程」(Ctrl+Alt+S) 落到 project.Rendering。
-                Rendering = RenderingSettingsSnapshot.From(RenderingSettings.Current),
+                // ★ 单一真源（2026-12-13）：project.Rendering 是唯一长期来源。
+                //   构建前先把当前运行值固化进工程快照（所见即所得），再只从该快照写 game.json。
+                Rendering = (project.Rendering = RenderingSettingsSnapshot.From(RenderingSettings.Current)),
                 SourceProject = Path.Combine(project.RootPath, project.Name + EditorProject.FileExtension),
                 BuiltAtUtc = DateTime.UtcNow,
             };

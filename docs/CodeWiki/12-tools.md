@@ -1,15 +1,13 @@
 # 12. 工具与验证
 
-工程配套工具集中在 `tools/`，用于环境、回归自检、脚本打包与文档生成。
+工程配套工具集中在 `tools/`，用于回归自检、脚本打包、文档生成与独立编辑器。
 
 ## 环境
 
-- `STONE_ENGINE_ROOT`：引擎根环境变量。模板工程经 `$(STONE_ENGINE_ROOT)\src\Engine\...`
-  引用引擎项目（禁止相对路径）。
-- `StoneEngine.EnvironmentalVariableSetup(.exe)`：一键持久化该环境变量
-  （Scaffold `setup` 会调用）。
-- `tools/stone-build-env.sh`：沙箱构建环境（补齐 HOME/APPDATA 等 Windows 环境变量，
-  避免 NuGet `LoadDefaultSettings` 崩；`STONE_ENGINE_ROOT=D:\StoneEngine`）。
+- `STONE_ENGINE_ROOT`：引擎根环境变量。仓库根 `Directory.Build.props` 会自动推导为当前仓库路径，
+  模板工程经 `$(STONE_ENGINE_ROOT)\src\Engine\...` 引用引擎项目；只有引擎源码在仓库外时才需显式覆盖。
+- `tools/stone-build-env.sh`：构建环境（补齐 Windows 环境变量，避免 NuGet `LoadDefaultSettings` 崩；
+  可通过环境变量覆盖引擎根目录）。
   ⚠️ 该脚本会把 PATH 收敛到 git 的 bin（无 grep/head/find），source 后需重建 PATH
   才能用 coreutils。
 - `tools/recompile-shaders.sh`：**已自动化**（构建期 `tools/StoneEngine.Shaders` 共享 targets 自动编译
@@ -46,7 +44,7 @@ dotnet run --project tools/StoneEngine.SelfCheck -- --engine --editor --configur
 
 | 命令 | 功能 |
 |---|---|
-| `setup` | 设置 STONE_ENGINE_ROOT（调用 EnvironmentalVariableSetup）|
+| `setup` | 为当前进程设置 STONE_ENGINE_ROOT（可选；Directory.Build.props 已自动推导）|
 | `smoke` / `verify` | 冒烟：探测全部引擎模块公共 API 可用 |
 | `verify-save` | 存档系统端到端自检（13 阶段，**无需图形设备**，CI 回归）|
 | `verify-scene` | 场景清屏色解析自检（子场景覆盖/继承/暂停，10 断言）|
@@ -67,7 +65,7 @@ Tilemap 自包含（删覆盖块目录仍恢复）→ 跨进程骨架匹配 → 
 
 ## StoneEngine.TilemapEditor（瓦片地图编辑器）
 
-`StoneEngine.TilemapEditor/`（WinForms）：编辑 `.xml` 地图源文件，并导出 `.setmx` 运行时二进制格式。
+`tools/StoneEngine.TilemapEditor/`（WinForms）：编辑 `.xml` 地图源文件，并导出 `.setmx` 运行时二进制格式。
 `SetmxExporter` **复用引擎**的 `XmlMapLoader.Construct`（XML→TileMapData）+ `SetmxWriter.Write`，
 使 .setmx 与引擎直接从 .xml 加载的结果一致（firstgid / PerTile / 路径相对化逻辑同源）。
 

@@ -20,6 +20,8 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
     <!-- GuiEventBridge：把 .gui 控件事件接到 [EventCallback]（GUI 不反向依赖 SceneAssets，无环） -->
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
+    <!-- SceneAIBinder：把 .ainav/.aifsm 绑到 ChaseAgentComponent/AIPerceptionComponent/AIStateMachineComponent（AI 不反向依赖 SceneAssets，无环） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
   </ItemGroup>
 
 </Project>

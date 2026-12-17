@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    StoneEngine.Editor.SelfCheck（2026-12-15，Tier 3 自检外移 · T3）：
+    = 编辑器自检专用可执行文件。编译**整套编辑器源码**（..\StoneEngine.Editor\**\*.cs）+ 10 个 *SelfCheck.cs 分部
+    （仅排除产品薄桩 EditorApp.SelfCheckStubs.cs），因此无需改动私有成员可见性/测试钩子；
+    产品 StoneEngine.Editor 工程则不编入任何自检文件（见其 csproj 的 Compile Remove）。
+    · 程序集名沿用 StoneEngine.Editor：引擎 InternalsVisibleTo("StoneEngine.Editor") 与资源解析保持同口径；
+    · 输出在独立目录 StoneEngine.Editor.SelfCheck\bin\<Config>\net8.0-windows\，与产品 bin 互不覆盖；
+    · 不需要 PlayerHost/LauncherHost 复制（自检只调用 BuildPreflight 纯逻辑与进程内 F6，不跑 F5 构建）。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>StoneEngine.Editor</RootNamespace>
+    <AssemblyName>StoneEngine.Editor</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);STONE_EDITOR_SELFCHECK</DefineConstants>
+    <Description>StoneEngine 编辑器自检专用构建（整套编辑器源码 + *SelfCheck.cs；产品 Editor 不含自检代码）。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\StoneEngine.Editor\**\*.cs"
+             Exclude="..\StoneEngine.Editor\bin\**;..\StoneEngine.Editor\obj\**;..\StoneEngine.Editor\EditorApp.SelfCheckStubs.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.ImGui\StoneEngine.ImGui.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Save\StoneEngine.Save.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Runtime\StoneEngine.Runtime.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Packaging\StoneEngine.Packaging.csproj" />
+  </ItemGroup>
+
+</Project>

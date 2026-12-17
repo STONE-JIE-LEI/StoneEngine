@@ -100,11 +100,25 @@ internal static class Program
 
     private static void RunEditor(string root, string configuration, string logRoot, List<string> failures)
     {
-        string exe = Path.Combine(root, "src", "Editor", "StoneEngine.Editor", "bin",
+        // 自检是独立工程（StoneEngine.Editor.SelfCheck：整套编辑器源码 + *SelfCheck.cs 另编一个 Exe）；
+        // 产品 StoneEngine.Editor 不编入任何自检源文件（仅薄桩），这里先按需构建独立自检产物再运行。
+        string project = Path.Combine(root, "src", "Editor", "StoneEngine.Editor.SelfCheck", "StoneEngine.Editor.SelfCheck.csproj");
+        string exe = Path.Combine(root, "src", "Editor", "StoneEngine.Editor.SelfCheck", "bin",
             configuration, "net8.0-windows", "StoneEngine.Editor.exe");
-        if (!File.Exists(exe))
+        if (!File.Exists(project))
         {
-            failures.Add($"编辑器不存在，请先 --build：{exe}");
+            failures.Add($"编辑器自检工程不存在：{project}");
+            return;
+        }
+
+        var build = RunProcess("dotnet",
+            $"build \"{project}\" -c {configuration} --no-restore --nologo",
+            Path.GetDirectoryName(project)!, 600_000,
+            Path.Combine(logRoot, "build-editor-selfcheck.log"));
+        if (build.ExitCode != 0 || !File.Exists(exe))
+        {
+            failures.Add($"编辑器自检工程构建失败：{exe}");
+            PrintTail("editor-selfcheck-build", build);
             return;
         }
 

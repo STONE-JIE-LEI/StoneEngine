@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -44,11 +44,14 @@ namespace StoneEngine.Editor.SceneViewport
             //   否则 128px 的参考网格会和瓦片格子的网格叠在一起，视觉完全乱掉（用户明确反馈过）。
             bool showGrid = true, tileEditMode = false, showPhysics = false;
             bool showTriggers = false, showLights = false, showParticles = false;
-            bool showCameras = false, showAudioListener = false;
+            bool showCameras = false, showAudioListener = false, showAllCameras = false;
             bool hideGridForGui = false;
+            bool showAIDebug = false;
+            EditorApp? aiEditorApp = null;
             uint gridRgb = 0xFFFFFF;
             if (app is EditorApp editorAppForGrid)
             {
+                aiEditorApp = editorAppForGrid;
                 showGrid = editorAppForGrid.Flags.ShowGrid;
                 gridRgb = editorAppForGrid.Flags.GridColorRgb;
                 tileEditMode = editorAppForGrid.TileEditMode;
@@ -57,8 +60,14 @@ namespace StoneEngine.Editor.SceneViewport
                 showTriggers = editorAppForGrid.Flags.ShowTriggerOverlay;
                 showLights = editorAppForGrid.Flags.ShowLightOverlay;
                 showParticles = editorAppForGrid.Flags.ShowParticleBounds;
-                showCameras = editorAppForGrid.Flags.ShowCameraFrustum;
+                // 独立取景开启时必须显示相机视锥 —— 否则切到自由相机后仍看不到主相机取景框。
+                // ★ 2026-12-13 用户定调：主相机取景框**不再常驻**。
+                //   常态只在选中该相机（组件 gizmo）时画；「视图 → 视口叠加 → 相机视锥」仍可强制全显。
+                showAllCameras = editorAppForGrid.Flags.ShowCameraFrustum;
+                showCameras = showAllCameras
+                              || (selected?.GetComponent<Camera2D>() != null);
                 showAudioListener = editorAppForGrid.Flags.ShowAudioListener;
+                showAIDebug = editorAppForGrid.Flags.ShowAIDebug;
             }
             if (showGrid && !tileEditMode && !hideGridForGui)
             {
@@ -78,9 +87,13 @@ namespace StoneEngine.Editor.SceneViewport
             if (showParticles)
                 DrawParticleBoundsOverlay(spriteBatch, scene, selected);
             if (showCameras)
-                DrawCameraFrustumOverlay(spriteBatch, scene);
+                DrawCameraFrustumOverlay(spriteBatch, scene, selected, showAllCameras);
             if (showAudioListener)
                 DrawAudioListenerOverlay(spriteBatch, scene, selected);
+            // AI 调试叠加（视图 → 视口叠加 → AI 调试）：仅当前选中节点挂了 AI 组件时产生图形，
+            // 未选中/无 AI 组件/开关关闭时零影响；画在选中框之前，保证原有选中框仍在最上层。
+            if (showAIDebug && aiEditorApp != null)
+                AIOverlay.Draw(aiEditorApp, spriteBatch, scene, selected);
 
             if (selected != null
                 && !(selected is IEditorNodePolicy policy && policy.IsTransformLocked))
@@ -738,20 +751,26 @@ namespace StoneEngine.Editor.SceneViewport
             }
         }
 
-        /// <summary>非编辑相机的视锥叠加（编辑自由相机本身不画，避免和窗口边界重合）。</summary>
-        private static void DrawCameraFrustumOverlay(SpriteBatch sb, EditorScene scene)
+        /// <summary>
+        /// 相机视锥叠加。★ 只跳过编辑器自由相机（它与视口边界重合，画了没意义）；
+        /// 游戏主相机即使正被视口使用也要画 —— 独立取景模式下它才终于能被看见。
+        /// </summary>
+        private static void DrawCameraFrustumOverlay(SpriteBatch sb, EditorScene scene, Node? selected, bool showAll)
         {
             var cam = scene.EditorCamera;
             if (cam == null) return;
             using var g = DebugDraw.World(sb, cam);
             float thick = Math.Max(1f, cam.ScreenLengthToWorld(1.2f));
+            Camera2D? selectedCamera = selected?.GetComponent<Camera2D>();
 
             foreach (var node in StoneEngine.Scene.EnumerateAllNodesRecursive(scene))
             {
                 if (node.Transform == null) continue;
                 foreach (var camera in node.Components.GetAll<Camera2D>())
                 {
-                    if (ReferenceEquals(camera, scene.EditorCamera)) continue;
+                    if (scene.IsFreeCamera(camera)) continue;
+                    // 常态只画"选中的那台"；显式开「相机视锥」才全画（调试用）。
+                    if (!showAll && !ReferenceEquals(camera, selectedCamera)) continue;
                     Vector2[] corners;
                     try { corners = CameraGizmo.ComputeViewportCorners(camera); }
                     catch { continue; }

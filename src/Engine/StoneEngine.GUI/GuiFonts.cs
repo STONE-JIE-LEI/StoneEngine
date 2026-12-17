@@ -34,6 +34,20 @@ namespace StoneEngine.GUI
         }
 
         /// <summary>内置字体（按字号缓存；无图形设备时调用会抛，仅在有设备时使用）。</summary>
+        /// <summary>
+        /// 全局 MSDF 字体（opt-in）：设置后所有 GUI 文本改走距离场路径（任意缩放锐利）。
+        /// null = 位图字体（默认，行为不变）。由宿主在设备就绪后加载。
+        /// </summary>
+        /// <summary>按资产名加载 .msdf 字体（宿主注入；null = 不支持 .msdf 字体资产）。</summary>
+        public static Func<string, StoneEngine.Rendering.Text.MsdfFont?>? MsdfProvider { get; set; }
+
+        private static readonly Dictionary<IFont, StoneEngine.Rendering.Text.MsdfFont> MsdfByFont =
+            new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>查询"某个字体实例对应的 MSDF 字体"（控件显式指定 .msdf 资产时由 ResolveFor 登记）。</summary>
+        public static StoneEngine.Rendering.Text.MsdfFont? MsdfForFont(IFont? font)
+            => font != null && MsdfByFont.TryGetValue(font, out var msdf) ? msdf : null;
+        public static StoneEngine.Rendering.Text.MsdfFont? MsdfFont { get; set; }
         public static IFont Builtin(float size)
         {
             int key = Math.Max(1, (int)MathF.Round(size <= 0f ? 16f : size));
@@ -82,6 +96,22 @@ namespace StoneEngine.GUI
                 System.Globalization.CultureInfo.InvariantCulture);
             FontState state = ControlFonts.GetOrCreateValue(control);
             if (string.Equals(state.Key, key, StringComparison.Ordinal) && state.Font != null) return state.Font;
+
+            // ★ .msdf 字体资产：产出一个位图字体实例作为"回退字体"（缺字/旋转等场景），
+            //   同时登记 实例→MsdfFont，TextRenderer 会优先走距离场路径。
+            if (assetName!.EndsWith(".msdf", StringComparison.OrdinalIgnoreCase))
+            {
+                string assetKey = assetName;
+                IFont fallback = Builtin(px);        // 回退：内置思源黑体（图集缺字时保证不空白）
+                StoneEngine.Rendering.Text.MsdfFont? msdf = null;
+                try { msdf = MsdfProvider?.Invoke(assetKey); } catch { msdf = null; }
+                if (msdf == null) return fallback;   // 解析失败：退化为普通字体（不报错）
+                MsdfByFont[fallback] = msdf;
+                var msdfState = ControlFonts.GetOrCreateValue(control);
+                msdfState.Key = key;
+                msdfState.Font = fallback;
+                return fallback;
+            }
 
             IFont? baseFont = ResolveBase(assetName, px);
             if (baseFont == null) return null;

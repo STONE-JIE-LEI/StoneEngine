@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace StoneEngine.Tilemap.Chunking
@@ -39,9 +40,10 @@ namespace StoneEngine.Tilemap.Chunking
     /// <item>块数据本身存放在各图层的 <see cref="ChunkedTileGrid"/>，本类只做调度与持久化；</item>
     /// <item>加载来源优先级：存档覆盖块 &gt; v6 源文件（按 <see cref="TileMapData.LayerChunkOffsets"/>
     ///       偏移读取）&gt; 零填充空块；</item>
-    /// <item>卸载规则：脏块先写存档覆盖再丢弃，干净块直接丢弃（重载可从源还原）；</item>
-    /// <item>单游戏线程设计：所有调度在 <see cref="Update"/> 内同步分帧执行，
-    ///       <see cref="SaveChunkAsync"/> 签名预留异步、本期同步实现。</item>
+    /// <item>卸载规则：脏块先取字节入队落盘再丢弃，干净块直接丢弃（重载可从源还原）；
+    ///       覆盖块写盘由单后台写任务串行完成（同块合并），未落盘字节由读取/快照路径优先消费；</item>
+    /// <item>单游戏线程调度：加载/卸载调度在 <see cref="Update"/> 内同步分帧执行；
+    ///       <see cref="SaveChunkAsync"/> 为真异步（返回写完可等待的 Task），<see cref="Save"/> 等待全部落盘。</item>
     /// </list>
     /// </para>
     /// </summary>
@@ -65,6 +67,32 @@ namespace StoneEngine.Tilemap.Chunking
         private readonly Queue<(int LayerIndex, int Cx, int Cy)> _unloadQueue = new();
         private readonly HashSet<(int LayerIndex, int Cx, int Cy)> _loadQueued = new();
         private readonly HashSet<(int LayerIndex, int Cx, int Cy)> _unloadQueued = new();
+
+        // —— 覆盖块异步写队列 ——
+        // 目标：卸载脏块/保存单块时主线程只做内存拷贝 + 入队，磁盘写由单个后台任务串行完成；
+        // 同块（同 key）在真正写入前再次入队 ⇒ 只保留最新字节（合并写）。
+        // 一致性保证：
+        //   · 读取（LoadChunkInternal）先查 _pendingWrites（未落盘的新字节优先于磁盘旧文件）；
+        //   · 快照（CaptureOverrides）合并 pending（已卸载块的最新修改不丢）；
+        //   · 切换目录/显式 Save()/LoadOverrides 前 FlushPendingWrites() 等待清空。
+        private sealed class PendingChunkWrite
+        {
+            public byte[] Bytes = Array.Empty<byte>();
+            public string Directory = string.Empty;
+            public readonly List<TaskCompletionSource<bool>> Waiters = new();
+        }
+
+        private readonly object _writeSync = new();
+        private readonly Queue<(int LayerIndex, int Cx, int Cy)> _writeQueue = new();
+        private readonly HashSet<(int LayerIndex, int Cx, int Cy)> _writeQueued = new();
+        private readonly Dictionary<(int LayerIndex, int Cx, int Cy), PendingChunkWrite> _pendingWrites = new();
+        private Task? _writeWorkerTask;
+
+        /// <summary>仍在排队或写入中的覆盖块写任务数（观测用）。</summary>
+        public int PendingWriteCount
+        {
+            get { lock (_writeSync) return _pendingWrites.Count; }
+        }
 
         // 当前帧相机所在的 chunk 中心（去抖校验用）
         private int _centerCx;
@@ -287,8 +315,20 @@ namespace StoneEngine.Tilemap.Chunking
 
             bool loaded = false;
 
-            // 1) 存档覆盖块优先
-            if (_saveDirectory != null)
+            // 1a) 待落盘的异步覆盖块优先（同一块刚卸载/保存但后台还没写完 → 直接读内存里的最新字节，
+            //     避免读回磁盘上的旧内容而丢失最近的修改）
+            if (_saveDirectory != null && TryGetPendingOverride(layerIndex, cx, cy, out var pendingData))
+            {
+                if (pendingData != null)
+                    grid.LoadChunkData(cx, cy, pendingData);
+                else
+                    grid.EnsureChunkLoaded(cx, cy);   // 行为 null 编码的空覆盖
+                grid.MarkChunkClean(cx, cy);
+                loaded = true;
+            }
+
+            // 1b) 存档覆盖块优先（磁盘）
+            if (!loaded && _saveDirectory != null)
             {
                 var path = GetOverridePath(layerIndex, cx, cy);
                 if (File.Exists(path) && TryReadOverride(path, out _, out _, out var overrideData))
@@ -362,13 +402,16 @@ namespace StoneEngine.Tilemap.Chunking
         //  存档（覆盖块）
         // ============================================================
 
-        /// <summary>设置存档目录（null 关闭存档）。</summary>
+        /// <summary>设置存档目录（null 关闭存档）。<b>切换目录前会等待旧目录的排队写入落盘</b>，避免写错目录或丢块。</summary>
         public void SetSaveDirectory(string? path)
         {
-            _saveDirectory = string.IsNullOrWhiteSpace(path) ? null : path;
+            string? next = string.IsNullOrWhiteSpace(path) ? null : path;
+            if (!string.Equals(next, _saveDirectory, StringComparison.Ordinal))
+                FlushPendingWrites();
+            _saveDirectory = next;
         }
 
-        /// <summary>把所有已装载脏块写入存档目录并清脏标记。</summary>
+        /// <summary>把所有已装载脏块写入存档目录并清脏标记；**等待全部排队写入落盘后返回**（显式保存语义）。</summary>
         public void Save()
         {
             if (_map == null) return;
@@ -381,6 +424,34 @@ namespace StoneEngine.Tilemap.Chunking
                         SaveChunk(li, cx, cy);
                 }
             }
+            FlushPendingWrites();
+        }
+
+        /// <summary>
+        /// 等待所有覆盖块异步写入完成（队列为空且无在写任务）。
+        /// </summary>
+        /// <param name="timeoutMs">超时毫秒；≤0 表示无限等待。</param>
+        /// <returns>全部落盘返回 true；超时返回 false（后台写线程仍会继续写完）。</returns>
+        public bool FlushPendingWrites(int timeoutMs = 10000)
+        {
+            var sw = Stopwatch.StartNew();
+            lock (_writeSync)
+            {
+                while (_pendingWrites.Count > 0)
+                {
+                    if (timeoutMs > 0)
+                    {
+                        int remaining = timeoutMs - (int)sw.ElapsedMilliseconds;
+                        if (remaining <= 0) return false;
+                        Monitor.Wait(_writeSync, remaining);
+                    }
+                    else
+                    {
+                        Monitor.Wait(_writeSync);
+                    }
+                }
+            }
+            return true;
         }
 
         /// <summary>
@@ -435,7 +506,22 @@ namespace StoneEngine.Tilemap.Chunking
         {
             var merged = new Dictionary<(int Layer, int Cx, int Cy), ChunkOverride>();
 
-            // ① 磁盘上的历史覆盖块
+            // ① 先取异步写队列快照（与后台写线程互斥）。
+            //    ★ 顺序必须「先快照、后扫磁盘」：后台线程写完文件后会移除 pending。
+            //      若先扫磁盘（旧文件）→ 后台恰好完成并移除 pending → 再取 pending 为空，就会漏掉最新修改。
+            //      先取快照则：pending 未完成 → ② 覆盖磁盘旧值；已完成 → 快照仍带同内容或扫到新文件，结果一致。
+            List<((int Layer, int Cx, int Cy) Key, byte[] Bytes)>? pendingSnapshot = null;
+            lock (_writeSync)
+            {
+                if (_pendingWrites.Count > 0)
+                {
+                    pendingSnapshot = new List<((int Layer, int Cx, int Cy) Key, byte[] Bytes)>(_pendingWrites.Count);
+                    foreach (var kv in _pendingWrites)
+                        pendingSnapshot.Add((kv.Key, kv.Value.Bytes));
+                }
+            }
+
+            // ② 磁盘上的历史覆盖块
             if (_saveDirectory != null && Directory.Exists(_saveDirectory))
             {
                 foreach (string path in Directory.GetFiles(_saveDirectory, OverrideSearchPattern))
@@ -458,7 +544,27 @@ namespace StoneEngine.Tilemap.Chunking
                 }
             }
 
-            // ② 内存中的脏块（更新，覆盖 ①）
+            // ③ 写队列快照覆盖磁盘（已卸载块的最新内容；内存脏块 ④ 会覆盖同一 key）
+            if (pendingSnapshot != null)
+            {
+                foreach (var (key, bytes) in pendingSnapshot)
+                {
+                    var grid = GetGrid(key.Layer);
+                    if (grid == null || !grid.ContainsChunk(key.Cx, key.Cy)) continue;
+                    if (!TryParseOverrideBytes(bytes, out ushort cw, out ushort ch, out ushort[]? gids)) continue;
+                    merged[key] = new ChunkOverride
+                    {
+                        LayerIndex = key.Layer,
+                        ChunkX = key.Cx,
+                        ChunkY = key.Cy,
+                        Width = cw,
+                        Height = ch,
+                        Gids = gids
+                    };
+                }
+            }
+
+            // ④ 内存中的脏块（更新，覆盖 ② / ③）
             if (_map != null)
             {
                 for (int li = 0; li < _map.Layers.Count; li++)
@@ -540,50 +646,180 @@ namespace StoneEngine.Tilemap.Chunking
             return applied;
         }
 
-        /// <summary>保存单个块（脏块卸载前自动调用；文件不存在则创建）。</summary>
+        /// <summary>
+        /// 保存单个块（脏块卸载前自动调用；文件不存在则创建）。
+        /// <para>异步实现：主线程拷贝块字节后入队即返回，磁盘写由后台串行任务完成；
+        /// 需要确保落盘请调用 <see cref="FlushPendingWrites"/> 或使用 <see cref="Save"/> / <see cref="SaveChunkAsync"/>。</para>
+        /// </summary>
         public void SaveChunk(int layerIndex, int cx, int cy)
         {
-            if (_saveDirectory == null) return;
+            EnqueueChunkSave(layerIndex, cx, cy, out _);
+        }
+
+        /// <summary>入队保存单个块；返回 false 表示未启用存档目录/块不存在。</summary>
+        private bool EnqueueChunkSave(int layerIndex, int cx, int cy, out Task? completion)
+        {
+            completion = null;
+            if (_saveDirectory == null) return false;
             var grid = GetGrid(layerIndex);
-            if (grid == null) return;
+            if (grid == null) return false;
 
             var data = grid.GetChunkGidCopy(cx, cy);
             int cw = data != null ? grid.ChunkWidth(cx) : 0;
             int ch = data != null ? grid.ChunkHeight(cy) : 0;
 
-            if (!WriteOverrideFile(layerIndex, cx, cy, BuildChunkBytes(data, cw, ch)))
-                return;
+            if (!EnqueueOverrideWrite(layerIndex, cx, cy, BuildChunkBytes(data, cw, ch), out completion))
+                return false;
             grid.MarkChunkClean(cx, cy);
+            return true;
         }
 
         /// <summary>把字节写到覆盖块文件；失败返回 false（不抛）。</summary>
+        /// <remarks>
+        /// 原子写：先写同目录 <c>.tmp</c> 再整体替换目标文件，避免写到一半崩溃/断电留下半截覆盖块
+        /// （读档时会被 <see cref="LoadOverrides"/> 误当成有效数据）。
+        /// </remarks>
         private bool WriteOverrideFile(int layerIndex, int cx, int cy, byte[] bytes)
+            => _saveDirectory != null && WriteOverrideFileAt(_saveDirectory, layerIndex, cx, cy, bytes);
+
+        /// <summary>按指定目录原子写覆盖块（同步版本；异步写队列后台线程共用同一实现）。</summary>
+        private static bool WriteOverrideFileAt(string directory, int layerIndex, int cx, int cy, byte[] bytes)
         {
-            if (_saveDirectory == null) return false;
+            string? tmpPath = null;
             try
             {
-                Directory.CreateDirectory(_saveDirectory);
-                File.WriteAllBytes(GetOverridePath(layerIndex, cx, cy), bytes);
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, $"L{layerIndex}_C{cx}_{cy}{OverrideExtension}");
+                tmpPath = path + ".tmp";
+                File.WriteAllBytes(tmpPath, bytes);
+                File.Move(tmpPath, path, overwrite: true);
+                tmpPath = null;
                 return true;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[ChunkManager] 块 ({cx},{cy}) 存档失败：{ex.Message}");
+                if (tmpPath != null)
+                {
+                    try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                }
                 return false;
             }
         }
 
-        /// <summary>异步保存单块（本期同步实现，签名预留）。</summary>
+        /// <summary>
+        /// 异步保存单块：入队后返回的任务在后台写入完成时结束（返回值 true=写盘成功）。
+        /// 未启用存档目录/块不存在 ⇒ 返回已完成任务。
+        /// </summary>
         public Task SaveChunkAsync(int layerIndex, int cx, int cy)
         {
-            SaveChunk(layerIndex, cx, cy);
-            return Task.CompletedTask;
+            if (!EnqueueChunkSave(layerIndex, cx, cy, out Task? completion) || completion == null)
+                return Task.CompletedTask;
+            return completion;
+        }
+
+        // ==================== 异步写队列内部 ====================
+
+        /// <summary>入队一次覆盖块写（不抛）。同块合并：真正写入前再次入队只保留最新字节。</summary>
+        private bool EnqueueOverrideWrite(int layerIndex, int cx, int cy, byte[] bytes, out Task? completion)
+        {
+            completion = null;
+            string? dir = _saveDirectory;
+            if (dir == null) return false;
+
+            var key = (layerIndex, cx, cy);
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            completion = tcs.Task;
+
+            lock (_writeSync)
+            {
+                if (_pendingWrites.TryGetValue(key, out var pending) && _writeQueued.Contains(key))
+                {
+                    // 还没被后台线程取走：直接替换为最新字节（合并写），任务挂到同一批次上
+                    pending.Bytes = bytes;
+                    pending.Directory = dir;
+                    pending.Waiters.Add(tcs);
+                }
+                else
+                {
+                    // 无待写任务，或旧任务正在写入中（不能改它的 Bytes）⇒ 新建待写项排在后面，旧任务写完后会再写最新字节
+                    var next = new PendingChunkWrite { Bytes = bytes, Directory = dir };
+                    next.Waiters.Add(tcs);
+                    _pendingWrites[key] = next;
+                    _writeQueued.Add(key);
+                    _writeQueue.Enqueue(key);
+                }
+
+                EnsureWriteWorkerLocked();
+                Monitor.PulseAll(_writeSync);
+            }
+            return true;
+        }
+
+        private void EnsureWriteWorkerLocked()
+        {
+            if (_writeWorkerTask != null) return;
+            _writeWorkerTask = Task.Factory.StartNew(WriteLoop, CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        /// <summary>后台写线程：串行消费队列；空闲 500ms 自动退出（下次入队重启），不常驻线程。</summary>
+        private void WriteLoop()
+        {
+            while (true)
+            {
+                (int LayerIndex, int Cx, int Cy) key;
+                PendingChunkWrite? pending;
+                lock (_writeSync)
+                {
+                    while (_writeQueue.Count == 0)
+                    {
+                        if (!Monitor.Wait(_writeSync, 500) && _writeQueue.Count == 0)
+                        {
+                            _writeWorkerTask = null;
+                            Monitor.PulseAll(_writeSync);
+                            return;
+                        }
+                    }
+                    key = _writeQueue.Dequeue();
+                    _writeQueued.Remove(key);
+                    if (!_pendingWrites.TryGetValue(key, out pending)) continue;
+                }
+
+                bool ok = WriteOverrideFileAt(pending.Directory, key.LayerIndex, key.Cx, key.Cy, pending.Bytes);
+
+                lock (_writeSync)
+                {
+                    if (_pendingWrites.TryGetValue(key, out var current) && ReferenceEquals(current, pending))
+                        _pendingWrites.Remove(key);
+                    foreach (var waiter in pending.Waiters)
+                        waiter.TrySetResult(ok);
+                    pending.Waiters.Clear();
+                    Monitor.PulseAll(_writeSync);
+                }
+            }
+        }
+
+        /// <summary>读取某块尚未落盘的最新覆盖块字节（供 LoadChunkInternal 优先于磁盘旧文件）；无则返回 false。</summary>
+        private bool TryGetPendingOverride(int layerIndex, int cx, int cy, out ushort[]? data)
+        {
+            data = null;
+            byte[]? bytes = null;
+            lock (_writeSync)
+            {
+                if (_pendingWrites.TryGetValue((layerIndex, cx, cy), out var pending))
+                    bytes = pending.Bytes;
+            }
+            if (bytes == null) return false;
+            return TryParseOverrideBytes(bytes, out _, out _, out data);
         }
 
         /// <summary>启动时把存档目录中的覆盖块应用到底层网格（覆盖块内容视为已修改）。</summary>
         internal void LoadOverrides()
         {
-            if (_map == null || _saveDirectory == null || !Directory.Exists(_saveDirectory)) return;
+            if (_map == null || _saveDirectory == null) return;
+            FlushPendingWrites();   // 先把待写覆盖块落盘，再按目录扫描（避免漏读最新修改）
+            if (!Directory.Exists(_saveDirectory)) return;
 
             foreach (var path in Directory.GetFiles(_saveDirectory, OverrideSearchPattern))
             {
@@ -638,10 +874,18 @@ namespace StoneEngine.Tilemap.Chunking
         /// <returns>是否成功解析。</returns>
         private static bool TryReadOverride(string path, out ushort cw, out ushort ch, out ushort[]? data)
         {
+            return TryParseOverrideBytes(File.ReadAllBytes(path), out cw, out ch, out data);
+        }
+
+        /// <summary>
+        /// 解析 STCH 覆盖块字节（文件读取 / 异步待写队列 / 快照合并共用同一实现）。
+        /// 宽或高为 0 ⇒ 合法"空覆盖"（<see cref="BuildChunkBytes"/> 对 null 数据的编码，9 字节）。
+        /// </summary>
+        private static bool TryParseOverrideBytes(byte[] bytes, out ushort cw, out ushort ch, out ushort[]? data)
+        {
             cw = ch = 0;
             data = null;
-            byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length < 13
+            if (bytes.Length < 9
                 || bytes[0] != (byte)'S' || bytes[1] != (byte)'T'
                 || bytes[2] != (byte)'C' || bytes[3] != (byte)'H'
                 || bytes[4] != 1)

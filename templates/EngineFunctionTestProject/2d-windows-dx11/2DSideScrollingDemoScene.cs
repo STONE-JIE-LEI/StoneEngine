@@ -12,7 +12,7 @@ namespace GameDemo
 {
     public class _2DSideScrollingDemoScene : Scene
     {
-        private TileMap _map;
+        private TileMap? _map;
 
         public _2DSideScrollingDemoScene(EngineGame game) : base(game)
         {
@@ -22,9 +22,15 @@ namespace GameDemo
         protected override void InitializeCore()
         {
             base.InitializeCore();
+            var setmxDir = TilemapDemoAssets.FindSetmxDirectory("new_map2.setmx");
+            if (setmxDir == null)
+            {
+                Console.WriteLine("[2DSideScrollingDemoScene] SKIP：未找到 new_map2.setmx；请设置 STONE_SETMX_DIR 指向演示地图目录。");
+                return;
+            }
             ResourceContext rcx = new ResourceContext()
             {
-                BaseDirectory = "D:\\StoneEngine\\StoneEngine.TilemapEditor\\bin\\Debug\\net8.0-windows\\setmxs",
+                BaseDirectory = setmxDir,
                 Uri = "new_map2.setmx",
                 GraphicsDevice = Game.GraphicsDevice
             };

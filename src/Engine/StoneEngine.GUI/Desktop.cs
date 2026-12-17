@@ -42,32 +42,32 @@ namespace StoneEngine.GUI
         protected IFormControls _dialogForm = null;
         protected Point _designSize;
 
+        /// <summary>设计画布覆盖（null = 设计 == 表面，旧行为逐字节不变）。</summary>
+        private Point? _designSizeOverride;
+        /// <summary>设计→表面的缩放模式（Stretch / Fit），仅在 DesignSizeOverride 存在时生效。</summary>
+        private GuiScaleMode _presentMode = GuiScaleMode.Stretch;
+        /// <summary>上一次 UpdateTransform 时的表面尺寸（EnsureSurfaceUpToDate 用它判变化）。</summary>
+        private Point _lastSurfaceSize;
+
         /// <summary>
-        /// IME 消息拦截器：子类化游戏窗口，拦截 WM_IME_COMPOSITION，
+        /// IME 共享钩子（与 ImGui 共用同一窗口级实例）：拦截 WM_IME_COMPOSITION，
         /// 提取中文输入法组合结果字符并注入到 OnKeyPress 派发链。
-        /// 在构造函数中 Attach，在 Dispose 中 Detach。
         /// </summary>
         private IMEWindowHook? _imeHook;
 
+        /// <summary>本桌面在共享 IME 钩子上的消费者（持有焦点判定、字符回传与候选框定位）。</summary>
+        private IMEWindowHook.Consumer? _imeConsumer;
+
         /// <summary>
-        /// 是否允许本桌面安装 IME 钩子（默认 <c>true</c>）。
+        /// 是否允许本桌面注册共享 IME 钩子的消费者（默认 <c>true</c>）。
         /// <para>★ 缩略图 / 主题预览 / 组合控件预览这类<b>没有输入焦点</b>的辅助桌面必须设 <c>false</c>：
-        /// 多个 <see cref="NativeWindow"/> 子类化同一窗口会互相覆盖 WndProc 链，
-        /// 辅助桌面每次重建都会把真实 UI 的钩子挤掉 —— 表现就是"一有改动就重新挂载、输入法图标狂闪"。</para>
-        /// <para>与"禁用 IME"是两件事：设 false 只是<b>不装钩子</b>，真实桌面照常挂载、设计态也能输入中文。</para>
+        /// 本桌面也会成为共享钩子的一个 IME 消费者，参与焦点归属仲裁与窗口级 IME 启停；
+        /// 辅助桌面若参与其中，会在重建/更新时抢走真实输入焦点 —— 表现为输入法图标乱闪、
+        /// 真实桌面或 ImGui 的输入被关掉。</para>
+        /// <para>与"禁用 IME"是两件事：设 false 只是<b>不注册消费者</b>，真实桌面与 ImGui
+        /// 仍共用共享钩子，设计态也能输入中文。</para>
         /// </summary>
         public bool ImeHookEnabled { get; set; } = true;
-
-        /// <summary>启动期 IME 钩子重挂总次数（兜底：MonoGame 完成 WndProc 子类化链后才可用）。
-        /// 原每帧重挂 120 次过于频繁，会触发系统输入法反复关联/解除关联，导致输入法图标闪烁；
-        /// 改为每 <see cref="IME_INITIAL_REATTACH_INTERVAL"/> 帧挂一次，总计兜底次数等效。</summary>
-        private const int IME_INITIAL_REATTACH_TOTAL = 20;
-        /// <summary>启动期两次重挂之间的帧间隔（降频因子）。</summary>
-        private const int IME_INITIAL_REATTACH_INTERVAL = 6;
-        /// <summary>启动期已完成的重挂次数（<b>进程级</b>：第二个及以后的 Desktop 不再重复暖机）。</summary>
-        private static int _imeInitReattachCount;
-        /// <summary>启动期帧计数器（按间隔降频，进程级）。</summary>
-        private static int _imeInitFrameCounter;
 
         /// <summary>
         /// 引擎文本渲染器实例（由 UIDesktop 从 RenderManager 获取并注入）。
@@ -104,7 +104,7 @@ namespace StoneEngine.GUI
         public Point Location => Point.Zero;
 
         /// <summary>桌面边界（从原点开始，尺寸 = 窗口 BackBuffer）。</summary>
-        public Rectangle Bounds { get { return new Rectangle(Location, Size); } }
+        public Rectangle Bounds { get { return new Rectangle(Location, _designSize); } }
 
         /// <summary>
         /// Desktop 工作区尺寸 = 当前 Graphics BackBuffer 像素尺寸。
@@ -139,17 +139,75 @@ namespace StoneEngine.GUI
             }
         }
 
+        /// <summary>呈现表面尺寸（视口 RT / 后备缓冲；= Size，语义更明确的别名）。</summary>
+        public Point SurfaceSize => Size;
+
         /// <summary>
-        /// 鼠标屏幕坐标 → 表面坐标的平移（编辑器视口面板在窗口内的原点；Player 恒为 0）。
-        /// <para>★ 视口 RT 以 1:1 显示在面板里，所以只需减去面板原点，无需缩放。</para>
+        /// 设计画布尺寸（布局空间；null = 设计 == 表面）。
+        /// <para>★ 这是"UI 统一绘制模型"的核心：控件坐标永远在设计画布里，缩放交给呈现变换。</para>
+        /// </summary>
+        public Point? DesignSizeOverride
+        {
+            get => _designSizeOverride;
+            set
+            {
+                if (Nullable.Equals(_designSizeOverride, value)) return;
+                _designSizeOverride = value;
+                if (_core?.GraphicsDevice != null) UpdateTransform();
+            }
+        }
+
+        /// <summary>设计→表面的缩放模式（仅在 <see cref="DesignSizeOverride"/> 存在时生效）。</summary>
+        public GuiScaleMode PresentationMode
+        {
+            get => _presentMode;
+            set
+            {
+                if (_presentMode == value) return;
+                _presentMode = value;
+                if (_core?.GraphicsDevice != null) UpdateTransform();
+            }
+        }
+
+        /// <summary>当前"设计 → 表面"的呈现变换（供宿主/自检断言；设计==表面时为单位变换）。</summary>
+        public GuiDesignTransform Presentation { get; private set; } = GuiDesignTransform.Identity;
+
+        /// <summary>
+        /// 统一配置 UI 的"呈现表面 + 设计画布 + 缩放模式"（编辑器视口与 Player 走同一个入口）。
+        /// <para>
+        /// 只做一次 <see cref="UpdateTransform"/>（尺寸/模式都没变时零开销），不会因为逐帧调用而重建布局。
+        /// </para>
+        /// </summary>
+        public void ConfigurePresentation(Point surfaceSize, Point designSize, GuiScaleMode mode)
+        {
+            bool changed = !Nullable.Equals(_surfaceSizeOverride, surfaceSize)
+                           || !Nullable.Equals(_designSizeOverride, designSize)
+                           || _presentMode != mode;
+            _surfaceSizeOverride = surfaceSize;
+            _designSizeOverride = designSize;
+            _presentMode = mode;
+            if (changed && _core?.GraphicsDevice != null) UpdateTransform();
+        }
+        /// <summary>
+        /// 鼠标屏幕坐标 → 表面坐标的平移（编辑器视口面板在窗口内的原点 + 世界呈现矩形原点；Player 恒为 0）。
         /// </summary>
         public Point PointerOffset { get; set; }
 
+        /// <summary>
+        /// 鼠标屏幕坐标 → 表面坐标的缩放（默认 1:1）。
+        /// <para>
+        /// ★ 只有当"表面"不等于"面板像素"时才需要：编辑器把 UI 画进世界 RT（设计空间）后，
+        /// 鼠标在窗口里是面板像素，必须除以世界呈现缩放才能落回设计空间。
+        /// 未设置时 = (1,1)，Player 与旧行为完全不变。
+        /// </para>
+        /// </summary>
+        public Vector2 PointerScale { get; set; } = Vector2.One;
+
         /// <summary>桌面宽度（= BackBuffer 宽）。</summary>
-        public int Width { get { return Size.X; } }
+        public int Width { get { return _designSize.X; } }
 
         /// <summary>桌面高度（= BackBuffer 高）。</summary>
-        public int Height { get { return Size.Y; } }
+        public int Height { get { return _designSize.Y; } }
 
         /// <summary>当前拥有焦点的控件（可为 null）。</summary>
         public Control FocusedControl { get { return _focusedControl; } }
@@ -203,6 +261,15 @@ namespace StoneEngine.GUI
         public event EventHandler? LayoutChanged;
 
         /// <summary>
+        /// 文本光栅倍率变化（2→3→4）：宿主据此把 <see cref="StoneEngine.Rendering.Text.FontLoader.UiRasterScale"/>
+        /// 调上去并重建界面树，使字形图集密度跟上屏幕像素。
+        /// </summary>
+        public event EventHandler? TextRasterFactorChanged;
+
+        /// <summary>当前文本光栅倍率（= clamp(ceil(呈现缩放), 2, 4)）。</summary>
+        public int TextRasterFactor { get; private set; } = 2;
+
+        /// <summary>
         /// 创建 UI 桌面：订阅引擎窗口 TextInput（向焦点控件派发字符输入）、
         /// DeviceResetting/ClientSizeChanged（尺寸变化时更新变换与重排锚定布局）。
         /// </summary>
@@ -224,34 +291,38 @@ namespace StoneEngine.GUI
             // IME 输入拦截：子类化游戏窗口，拦截 WM_IME_COMPOSITION，
             // 提取中文输入法组合结果字符，走与 TextInput 相同的 OnKeyPress 派发路径。
             // 解决 MonoGame WindowsDX 不处理 WM_IME_* 消息导致中文输入法无法输入的问题。
-            // ★ 懒安装：<b>不</b>在构造里装钩子 —— 调用方常用对象初始化器
+            // ★ 懒注册：<b>不</b>在构造里注册 IME 消费者 —— 调用方常用对象初始化器
             //   `new Desktop(app) { ImeHookEnabled = false }`，初始化器在构造之后才执行；
-            //   构造期装钩子会让"应该禁用的辅助桌面"也装上。改到首次 Update 时安装。
+            //   构造期注册会让"应该禁用的辅助桌面"也参与 IME 仲裁。改到首次 Update 时注册。
             _core.GraphicsDevice.DeviceResetting += GraphicsDevice_DeviceResetting;
             _core.Window.ClientSizeChanged += Window_ClientSizeChanged;
             UpdateTransform();
         }
 
         /// <summary>
-        /// 安装 IME 钩子（幂等）。只有 <see cref="ImeHookEnabled"/> 为 true 才装；
-        /// 真正挂载仍由 <see cref="UpdateImeHook"/> 在窗口句柄就绪后完成。
+        /// 注册共享 IME 钩子的消费者（幂等）。只有 <see cref="ImeHookEnabled"/> 为 true 才注册；
+        /// 真正挂载窗口子类化由 <see cref="UpdateImeHook"/> 每帧驱动。
         /// </summary>
         private void EnsureImeHook()
         {
             if (!ImeHookEnabled || _imeHook != null) return;
-            _imeHook = new IMEWindowHook();
-            // 诊断：正常场景下全进程只应打印 1 次（真实 UI 桌面）；
-            // 若频繁出现，说明有辅助桌面误开了 ImeHookEnabled（会抢挂 WndProc 链）。
+            _imeHook = IMEWindowHook.Shared;
+            // 诊断：仅真正参与输入的真实桌面会打印（辅助桌面 ImeHookEnabled=false，不注册）。
             Console.WriteLine("[GUI] IME 钩子安装：" + (Name ?? "Desktop"));
-            _imeHook.CompositionPositionProvider = GetCompositionPosition;
-            _imeHook.TextReceived += (s, c) =>
-            {
-                if (_focusedControl != null && Core.IsActive)
+            _imeConsumer = _imeHook.RegisterConsumer(
+                "GUI:" + (Name ?? "Desktop"),
+                // 本桌面当前是否想要文本输入：焦点控件处于输入态且本桌面可交互。
+                () => ImeHookEnabled && InputEnabled && Core.IsActive
+                      && _focusedControl is ITextInputControl textInput && textInput.IsInputting,
+                c =>
                 {
-                    // IME 字符没有对应物理键，用 Keys.None
-                    _focusedControl.OnKeyPress(s, new GuiTextInputEventArgs(c, Microsoft.Xna.Framework.Input.Keys.None));
-                }
-            };
+                    if (_focusedControl != null && Core.IsActive)
+                    {
+                        // IME 字符没有对应物理键，用 Keys.None
+                        _focusedControl.OnKeyPress(this, new GuiTextInputEventArgs(c, Microsoft.Xna.Framework.Input.Keys.None));
+                    }
+                },
+                GetCompositionPosition);
         }
 
         private void Window_ClientSizeChanged(object sender, EventArgs e)
@@ -263,14 +334,9 @@ namespace StoneEngine.GUI
         }
 
         /// <summary>
-        /// 每帧维护 IME 钩子：
-        /// <list type="bullet">
-        /// <item>启动期前若干次：按 <see cref="IME_INITIAL_REATTACH_INTERVAL"/> 帧间隔
-        ///   限频重挂 <see cref="IME_INITIAL_REATTACH_TOTAL"/> 次 —— 兜底覆盖 MonoGame
-        ///   窗口 WndProc 子类化链尚未就绪的情况，同时避免每帧重挂引起
-        ///   系统输入法反复关联/解除关联造成的图标闪烁；</item>
-        /// <item>此后仅当窗口句柄变化（全屏/重建）时重挂。</item>
-        /// </list>
+        /// 每帧驱动共享 IME 钩子：维护窗口子类化、按"所有消费者（本桌面 + ImGui 等）需求并集"
+        /// 启停窗口级 IME，并让组合/候选窗口贴合当前文本光标。
+        /// 未注册消费者的辅助桌面（预览/缩略图）直接跳过，不碰输入法。
         /// </summary>
         private void UpdateImeHook()
         {
@@ -280,53 +346,16 @@ namespace StoneEngine.GUI
             try { handle = _core.Window.Handle; }
             catch { return; }
             if (handle == IntPtr.Zero) return;
-
-            bool handleChanged = _imeHook.Handle != handle;
-            bool withinStartup = _imeInitReattachCount < IME_INITIAL_REATTACH_TOTAL;
-
-            if (handleChanged)
-            {
-                ReattachImeHook();
-                return;
-            }
-
-            if (withinStartup)
-            {
-                _imeInitFrameCounter++;
-                if (_imeInitFrameCounter >= IME_INITIAL_REATTACH_INTERVAL)
-                {
-                    _imeInitFrameCounter = 0;
-                    _imeInitReattachCount++;
-                    ReattachImeHook();
-                }
-            }
+            // 共享钩子内部会同时评估 ImGui 等其它消费者：只要任一方在输入，
+            // 窗口 IME 就保持启用（旧实现由本方法单独 DisableIme 会把 ImGui 的输入法也关掉）。
+            _imeHook.UpdateState(handle);
         }
 
         /// <summary>
-        /// 按焦点文本控件的输入状态启用/停用输入法。
-        /// 焦点控件为处于输入状态的 <see cref="ITextInputControl"/> 时启用 IME，
-        /// 否则停用（避免玩家操作时弹出候选词框/被迫切英文）。
-        /// </summary>
-        private void UpdateImeEnableState()
-        {
-            if (_imeHook == null) return;
-            bool inputting = _focusedControl is ITextInputControl textInput && textInput.IsInputting;
-            if (inputting)
-            {
-                _imeHook.EnableIme();
-            }
-            else
-            {
-                _imeHook.DisableIme();
-            }
-        }
-
-        /// <summary>
-        /// 重挂 IME 钩子到当前 <see cref="EngineGame.Window"/> 的句柄。
+        /// 强制重挂共享 IME 钩子到当前 <see cref="EngineGame.Window"/> 的句柄。
         /// <para>
-        /// 经验：MonoGame 在窗口展示早期才完成其自身的 WndProc 子类化链，首次挂载（构造期或懒挂第一次）
-        /// 往往落在尚未就绪的链上，导致输入法静默失效；唯有<b>再次</b> Detach+Attach（重新子类化并重确保 IMC）
-        /// 才能建立可用链。因此本方法<b>无条件重挂</b>。
+        /// 焦点落到文本控件 / 窗口尺寸变化（全屏重建）时调用，保证钩子落在当前真实窗口句柄
+        /// 与 MonoGame 就绪的 WndProc 链上。
         /// </para>
         /// </summary>
         private void ReattachImeHook()
@@ -336,53 +365,69 @@ namespace StoneEngine.GUI
             try { handle = _core.Window.Handle; }
             catch { return; }
             if (handle == IntPtr.Zero) return;
-
-            // 重挂前保存启用状态，重挂后恢复——避免每次重挂都被 Attach 内部强制开 IME，
-            // 再被 UpdateImeEnableState 立刻关 IME，造成系统输入法图标反复关联/解除的闪烁。
-            bool wasEnabled = _imeHook.IsEnabled;
-            _imeHook.Detach();
-            _imeHook.Attach(handle, preserveEnabled: wasEnabled);
-            if (wasEnabled)
-                _imeHook.EnableIme();
-            else
-                _imeHook.DisableIme();
+            _imeHook.ForceReattach(handle);
         }
 
         ~Desktop() => Dispose();
 
         private void GraphicsDevice_DeviceResetting(object sender, EventArgs e) => UpdateTransform();
 
-        protected void UpdateTransform()
+        /// <summary>
+        /// 表面尺寸跟随：窗口缩放（Player）/ 视口 RT 尺寸变化（编辑器）之后，桌面必须按<b>新</b>尺寸
+        /// 重新布局 —— 根面板铺满新表面、锚定随动、命中换算与新尺寸一致。
+        /// <para>
+        /// ★ 旧实现只在 <see cref="SurfaceSizeOverride"/> 变化或设备重置时更新：Player 里拖动/最大化窗口
+        /// 只改了后备缓冲，<c>_designSize</c> 与控件布局都停在旧尺寸 ⇒
+        /// "放大窗口 UI 直接错位"（用户实测）。每帧两次 int 比较即可，无需挂窗口事件。
+        /// </para>
+        /// </summary>
+        internal void EnsureSurfaceUpToDate()
         {
-            // UI 层坐标系 = 真实 BackBuffer 像素空间（Stretch填满策略，与WinForms/WPF一致）。
+            if (_core?.GraphicsDevice == null) return;
+            if (Size == _lastSurfaceSize) return;
+            UpdateTransform();
+        }
+
+                protected void UpdateTransform()
+        {
+            // ★ 2026-12-12 深夜：UI 统一绘制模型（这次是"一份逻辑、多表面"的唯一真源）。
             //
-            // 关键修正：_designSize 必须始终同步为当前 BackBuffer 尺寸，而非构造时一次性值。
-            // 这样 scaleX/scaleY 恒等于 1，_globalTransform 恒等于 Identity，
-            // 控件 Location/Size（布局坐标）= 绘制时 SpriteBatch 使用的坐标 = 鼠标坐标（ScreenLocationToDesign 变换后）
-            // = PerformLayout 用于锚定的参考尺寸（Desktop.Width/Height），全部统一在同一空间，
-            // 避免"锚定用大尺寸+渲染再乘Scale"的二重缩放导致控件尺寸越拉越夸张。
-            // 同步设计尺寸到当前表面（Stretch策略：设计分辨率=当前实际分辨率；
-            // 编辑器视口 RT 通过 SurfaceSizeOverride 覆盖，保证 UI 与视口像素一一对应）。
+            //   布局空间 = **设计画布**（_designSize，来自 DesignSizeOverride 或 = 表面尺寸）；
+            //   绘制空间 = **呈现表面**（视口 RT / 后备缓冲）；
+            //   两者之间的缩放/居中由 _globalTransform 表达（与世界的呈现矩形同一套规则），
+            //   UIDrawContext 已按该矩阵绘制并把裁剪矩形从设计坐标换算到屏幕坐标。
+            //
+            //   因此：编辑器视口、GUI 编辑预览、Play 运行时**画的是同一套代码**，
+            //   差别只有"表面尺寸"和"呈现缩放"——这正是用户要的"只按窗口大小呈现不同尺度"。
             if (_core?.GraphicsDevice == null) return;
             Point surface = Size;
-            _designSize = surface;
+            _lastSurfaceSize = surface;
 
-            float scaleX = surface.X / (float)DesignSize.X;   // = 1.0
-            float scaleY = surface.Y / (float)DesignSize.Y;   // = 1.0
-            float scale = MathF.Min(scaleX, scaleY);                // = 1.0
+            Point design = _designSizeOverride ?? surface;
+            if (design.X < 1 || design.Y < 1) design = surface;
+            _designSize = design;
 
-            // 无LetterBox偏移（UI直接占满BackBuffer，游戏场景的CalculateViewport不影响UI）
-            float offsetX = 0f;
-            float offsetY = 0f;
+            // 设计 → 表面：Stretch（两轴各自拉伸）/ Fit（等比居中）；设计 == 表面时恒等。
+            GuiDesignTransform presentation = GuiDesignTransform.Compute(
+                design.X, design.Y, surface.X, surface.Y,
+                _designSizeOverride == null ? GuiScaleMode.None : _presentMode);
+            Presentation = presentation;
+            _globalTransform = Matrix.CreateScale(presentation.ScaleX, presentation.ScaleY, 1f)
+                             * Matrix.CreateTranslation(presentation.OffsetX, presentation.OffsetY, 0f);
 
-            _globalTransform =
-                Matrix.CreateScale(scale) *
-                Matrix.CreateTranslation(offsetX, offsetY, 0.0f);
+            // 文本动态超采样：N ≈ 屏幕像素/设计像素；绘制时 1/N 画回设计空间 ⇒ 位置不变、采样变密。
+            TextSupersampleScale = MathF.Max(presentation.ScaleX, presentation.ScaleY);
+            // 文本光栅倍率：屏幕像素比基准 2× 更高时才需要重建字形图集（2→3→4）。
+            int rasterFactor = Math.Clamp((int)MathF.Ceiling(TextSupersampleScale), 2, 4);
+            if (rasterFactor != TextRasterFactor)
+            {
+                TextRasterFactor = rasterFactor;
+                TextRasterFactorChanged?.Invoke(this, EventArgs.Empty);
+            }
 
-            // BackBuffer尺寸改变 → 对所有顶级控件按锚定规则重新布局（父容器参考=Desktop.Width/Height=当前BackBuffer尺寸）
+            // 锚定以**设计画布**为基准（Width/Height = _designSize）⇒ 窗口变化只放大缩小，不改控件相对布局。
             PerformLayout();
-            // 通知订阅者（UIDesktop）按新尺寸重新适配设计分辨率（Fit/Stretch）。
-            // 放在 PerformLayout 之后：锚定已就位，重新适配会以新尺寸重写布局并重新捕获边距。
+            // 通知订阅者（UIDesktop）：宿主可借此重放资产布局（仍是设计坐标）。
             LayoutChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -399,6 +444,12 @@ namespace StoneEngine.GUI
             }
         }
 
+        /// <summary>
+        /// 当前文本超采样因子（1 = 关闭）。由呈现缩放推导（ceil(max(sx,sy))，夹在 [1,4]），
+        /// 供 <see cref="UIDrawContext"/> 用"字号×N + 1/N 缩放"方式绘制文本：
+        /// 位置与度量不变，字形采样数接近屏幕像素数。
+        /// </summary>
+        public float TextSupersampleScale { get; private set; }
         /// <summary>获取全局设计坐标变换矩阵（绘制与坐标换算用）。</summary>
         private UIThemeData _theme;
 
@@ -421,6 +472,8 @@ namespace StoneEngine.GUI
         public Point ScreenLocationToDesign(Point screenPos)
         {
             Vector2 pos = new Vector2(screenPos.X - PointerOffset.X, screenPos.Y - PointerOffset.Y);
+            pos.X *= PointerScale.X;
+            pos.Y *= PointerScale.Y;
             Matrix inv = Matrix.Invert(_globalTransform);
             return Vector2.Transform(pos, inv).ToPoint();
         }
@@ -455,6 +508,8 @@ namespace StoneEngine.GUI
         public Point DesignLocationToScreen(Point design)
         {
            Vector2 screen = Vector2.Transform(design.ToVector2(), _globalTransform);
+           screen.X /= MathF.Abs(PointerScale.X) > 1e-6f ? PointerScale.X : 1f;
+           screen.Y /= MathF.Abs(PointerScale.Y) > 1e-6f ? PointerScale.Y : 1f;
            return new Point((int)MathF.Round(screen.X) + PointerOffset.X, (int)MathF.Round(screen.Y) + PointerOffset.Y);
         }
 
@@ -462,10 +517,12 @@ namespace StoneEngine.GUI
         public Rectangle ScreenRectToDesign(Rectangle screenRect)
         {
             var inv = Matrix.Invert(_globalTransform);
-            Vector2 topLeft = Vector2.Transform(
-                new Vector2(screenRect.Left - PointerOffset.X, screenRect.Top - PointerOffset.Y), inv);
-            Vector2 botRight = Vector2.Transform(
-                new Vector2(screenRect.Right - PointerOffset.X, screenRect.Bottom - PointerOffset.Y), inv);
+            Vector2 topLeft = new Vector2(screenRect.Left - PointerOffset.X, screenRect.Top - PointerOffset.Y);
+            Vector2 botRight = new Vector2(screenRect.Right - PointerOffset.X, screenRect.Bottom - PointerOffset.Y);
+            topLeft.X *= PointerScale.X; topLeft.Y *= PointerScale.Y;
+            botRight.X *= PointerScale.X; botRight.Y *= PointerScale.Y;
+            topLeft = Vector2.Transform(topLeft, inv);
+            botRight = Vector2.Transform(botRight, inv);
             return new Rectangle(
                 (int)topLeft.X,
                 (int)topLeft.Y,
@@ -494,6 +551,8 @@ namespace StoneEngine.GUI
         internal void Update(GameTime gameTime, in InputSnapshot snapshot)
         {
             if (!IsEnable) return;
+            // ★ 先跟表面尺寸：窗口刚被放大/缩小时，本帧的命中换算与布局都必须是新尺寸。
+            EnsureSurfaceUpToDate();
             // ★ 数据绑定必须在 InputEnabled 早退之前 tick：GUI 编辑模式只渲染不交互，
             //   若放到后面，编辑器视口里的绑定永远不会刷新。
             GuiBindings.Tick(this);
@@ -545,25 +604,31 @@ namespace StoneEngine.GUI
             }
             _previousHoveredControl = _currentHoveredControl;
 
-            // IME 钩子维护：启动期无条件限频重挂若干次（不依赖 IsActive/手动操作），
-            // 并随时检测窗口句柄变化（全屏/重建）立即重挂，确保落在 MonoGame 就绪的
-            // WndProc 子类化链与正确的窗口句柄上（见 ReattachImeHook 注释）。
+            // IME 钩子维护：启动期限频重挂、检测窗口句柄变化（全屏/重建），
+            // 并按"所有消费者（本桌面 + ImGui 等）需求并集"启停窗口 IME、
+            // 让候选/组合窗口跟随当前文本光标。只输入时才启用，其余时间保持停用。
             EnsureImeHook();   // 对象初始化器已执行完，ImeHookEnabled 在此刻才定型
             UpdateImeHook();
+        }
 
-            // 按焦点文本控件的输入状态启用/停用输入法：
-            // 只有真正在输入时才挂起 IME，其余时间（操作控件/移动玩家）保持停用，
-            // 避免操作时弹出候选词框或需手动切回英文输入法。
-            UpdateImeEnableState();
-
-            // 每帧跟随：使 IME 候选/组合窗口始终贴合焦点文本控件的光标
-            // （涵盖点击切换到其它输入框、方向键移动光标等时机，而不止组合消息）
-            _imeHook?.UpdateCompositionWindow();
+        /// <summary>
+        /// UI 帧的裁剪基准矩形：优先取<b>当前绑定的渲染目标</b>尺寸（编辑器视口 RT），
+        /// 未绑定 RT 时退化为后备缓冲尺寸（Player / 独立窗口）。
+        /// </summary>
+        private static Rectangle ResolveFrameClip(GraphicsDevice device)
+        {
+            RenderTargetBinding[] bound = device.GetRenderTargets();
+            if (bound.Length > 0 && bound[0].RenderTarget is Texture2D rt)
+                return new Rectangle(0, 0, Math.Max(1, rt.Width), Math.Max(1, rt.Height));
+            return device.PresentationParameters.Bounds;
         }
 
         internal void Draw(GameTime gameTime)
         {
             if (!IsVisible) return;
+            // ★ 兜底跟随表面尺寸：UI 可能被"只渲染不交互"地画（InputEnabled=false 时 Update 提前收尾），
+            //   绘制前必须保证布局与当前表面一致，否则一帧的画面会按旧尺寸错位。
+            EnsureSurfaceUpToDate();
             // Draw 兜底：UIInputLayer 只持有一个桌面、且被停用的界面不会走 Update；
             // 绑定写入是幂等的（值未变零写入），双挂只多一次读。
             GuiBindings.Tick(this);
@@ -574,12 +639,22 @@ namespace StoneEngine.GUI
             // 导致遮罩层数随弹出次数不断叠加、画面越来越黑。
             Control dialogControl = _dialogForm as Control;
             bool modalMaskDrawn = false;
-            // 重置设备 scissor 为整个后备缓冲：UI 帧起点裁剪必须是全屏，
+            // 重置设备 scissor 为<b>当前呈现表面</b>：UI 帧起点裁剪必须是全屏，
             // 若其他渲染器（世界空间精灵等）留下了较小的 scissor，顶层 UI 会被意外裁剪。
             // 该值同时作为 UIDrawContext 裁剪栈的栈底（帧内所有裁剪都与它取交集）。
-            Rectangle frameClip = EngineGame.SpriteBatch.GraphicsDevice.PresentationParameters.Bounds;
-            EngineGame.SpriteBatch.GraphicsDevice.ScissorRectangle = frameClip;
-            var ctx = new UIDrawContext(EngineGame.SpriteBatch, _globalTransform, frameClip);
+            // ★ 不能再用 PresentationParameters.Bounds（后备缓冲）：编辑器视口把 UI 画进视口 RT，
+            //   RT 比窗口小 ⇒ 裁剪基准比实际表面大，控件溢出视口后仍被绘制（UI 与面板边缘错位）。
+            GraphicsDevice guiDevice = EngineGame.SpriteBatch.GraphicsDevice;
+            Rectangle frameClip = ResolveFrameClip(guiDevice);
+            guiDevice.ScissorRectangle = frameClip;
+            // UI 文本的字形采样补偿：把呈现缩放告诉 TextRenderer（Label/Button 走它的渲染路径）。
+            if (TextRenderer != null)
+            {
+                TextRenderer.DefaultSupersampleScale = TextSupersampleScale;
+                // MSDF（可选）：由 GuiFonts.MsdfFont 全局提供；null = 位图字体（默认行为不变）。
+                TextRenderer.MsdfFontOverride = GuiFonts.MsdfFont;
+            }
+            var ctx = new UIDrawContext(EngineGame.SpriteBatch, _globalTransform, frameClip, TextSupersampleScale);
 
             // 覆盖层控件（IsOverlay，如 ToolTip）不参与普通 ZOrder 排序：
             // TopMost 覆盖层绘制在所有控件（含模态对话框）之后；
@@ -1007,8 +1082,11 @@ namespace StoneEngine.GUI
         /// <summary>释放桌面：解除 IME 窗口子类化、重置鼠标光标并禁止终结器重复执行（控件树由 UIDesktop 另行释放）。</summary>
         public void Dispose()
         {
-            _imeHook?.Detach();
-            _imeHook?.Dispose();
+            // 只注销本桌面在共享 IME 钩子上的消费者；钩子本身与 ImGui 等其它消费者共享，
+            // 不能在此释放/解除窗口子类化。
+            _imeConsumer?.Dispose();
+            _imeConsumer = null;
+            _imeHook = null;
             Mouse.SetCursor(MouseCursor.Arrow);
             GC.SuppressFinalize(this);
         }

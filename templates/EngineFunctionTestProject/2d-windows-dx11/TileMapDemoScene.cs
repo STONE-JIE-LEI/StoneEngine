@@ -115,9 +115,15 @@ namespace GameDemo
             //  [1] 加载地图
             // ——————————————————————————————————————————————
             var loader = new SetmxMapLoader();
+            var setmxDir = TilemapDemoAssets.FindSetmxDirectory("new_map.setmx");
+            if (setmxDir == null)
+            {
+                Console.WriteLine("[TileMapDemoScene] SKIP：未找到 new_map.setmx；请设置 STONE_SETMX_DIR 指向演示地图目录。");
+                return;
+            }
             var rscx = new ResourceContext()
             {
-                BaseDirectory   = @"D:\StoneEngine\StoneEngine.TilemapEditor\bin\Debug\net8.0-windows\setmxs",
+                BaseDirectory   = setmxDir,
                 Uri             = "new_map.setmx",
                 GraphicsDevice  = Game.GraphicsDevice
             };

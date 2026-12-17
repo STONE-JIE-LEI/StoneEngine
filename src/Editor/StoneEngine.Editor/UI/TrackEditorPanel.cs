@@ -737,6 +737,11 @@ namespace StoneEngine.Editor.UI
 
             public object Tag { get; set; } = null!;
 
+            // 阶段 3：预览相机走独立 BatchRender 旁路，不参与主相机栈 —— 给默认实现即可。
+            public ulong CullingMask { get; set; } = ulong.MaxValue;
+            public bool ParticipatesInStack { get; set; }
+            public StoneEngine.Core.CameraStackBlendMode StackBlend { get; set; } = StoneEngine.Core.CameraStackBlendMode.Override;
+
             public XnaMatrix GetViewMatrix()
                 => XnaMatrix.CreateTranslation(-Position.X, -Position.Y, 0f)
                    * XnaMatrix.CreateScale(Zoom, Zoom, 1f)

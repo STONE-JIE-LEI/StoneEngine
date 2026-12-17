@@ -1,0 +1,7 @@
+{
+  "profiles": {
+    "StoneEngine.Editor": {
+      "commandName": "Project"
+    }
+  }
+}

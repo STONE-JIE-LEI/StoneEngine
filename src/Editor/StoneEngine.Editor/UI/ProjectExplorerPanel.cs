@@ -183,17 +183,43 @@ namespace StoneEngine.Editor.UI
                     StoneEngine.Editor.Scenes.SceneTabDragDrop.SetSource(file.FullName);
                     ImGuiNET.ImGui.EndDragDropSource();
                 }
+                // 纹理文件 → 视口创建 Sprite 节点（与「内容」面板同一条资产拖拽通道）。
+                string? textureAssetName = TryTextureAssetName(file.FullName);
+                if (textureAssetName != null && ImGuiNET.ImGui.BeginDragDropSource())
+                {
+                    StoneEngine.Editor.Scenes.AssetDragDrop.SetSource(textureAssetName);
+                    ImGuiNET.ImGui.EndDragDropSource();
+                }
                 if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right))
                     _ctxPath = file.FullName;
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip($"{file.FullName} · {SizeLabel(file.FullName)}"
-                        + (isSceneFile ? "\n双击 = 在标签页打开 · 可拖到视口标签栏" : ""));
+                        + (isSceneFile ? "\n双击 = 在标签页打开 · 可拖到视口标签栏"
+                           : textureAssetName != null ? "\n可拖到视口创建 Sprite 节点" : ""));
                 EntryContextMenu(file.FullName);
                 ImGuiNET.ImGui.PopID();
             }
         }
 
         private string _ctxPath = "";
+
+        /// <summary>
+        /// 把 Content 目录内的纹理文件换算成资源管理器键名（相对 Content 去扩展名，'/' 分隔）。
+        /// 不在 Content 下或不是纹理扩展名返回 null。
+        /// </summary>
+        private string? TryTextureAssetName(string fullPath)
+        {
+            if (_app.Project == null) return null;
+            string ext = Path.GetExtension(fullPath).ToLowerInvariant();
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg") return null;
+            string contentDir = Path.GetFullPath(_app.Project.ContentDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string full = Path.GetFullPath(fullPath);
+            if (!full.StartsWith(contentDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return null;
+            string rel = Path.GetRelativePath(contentDir, full).Replace('\\', '/');
+            return rel[..^ext.Length];
+        }
 
         /// <summary>条目右键菜单（BeginPopupContextItem：跟随上一可见条目，右键即弹出）。</summary>
         private void EntryContextMenu(string path)

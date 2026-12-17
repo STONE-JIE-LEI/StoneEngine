@@ -120,8 +120,13 @@ game.QuerySaveStatus();          // SaveJobStatus
                      ComponentRecord[]
          ComponentRecord: ushort TypeId + int PayloadLength + byte[PayloadLength]
 [..]  Chunk Manifest     覆盖块清单（Flags.bit2 时存在）
-[..]  Footer             'E','N','D','!' + uint32（CRC 占位）
+[..]  Footer             'E','N','D','!' + uint32 CRC32（小端；覆盖文件尾之前的全部字节）
 ```
+
+> **完整性校验（2026-12-15 启用）**：写出时由 `Crc32WriteStream` 边写边算正文 CRC32 并写入文件尾；
+> 读取时 `SaveFileReader.VerifyFooter` 校验文件长度/魔数，并对 CRC≠0 的新档重算比对（不匹配抛
+> `InvalidDataException`）。**旧档兼容**：占位 CRC=0（含手造迁移测试档）视为未保护旧档，跳过 CRC 比对。
+> 读取代价为一次顺序回读（仅可寻址流；CRC=0 旧档不重算）。
 
 **版本兼容核心**：ComponentRecord 用 `TypeId + 定长 Payload`，读取器读到未知 TypeId
 可整段跳过；参与者负载建议首字节写 **LocalVersion**，便于单组件独立演进。

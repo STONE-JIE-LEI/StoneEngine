@@ -7,7 +7,7 @@ namespace StoneEngine.Script
     /// <summary>
     /// 脚本宿主侧静态门面（仿 <c>StoneEngine.Input</c> / <c>StoneEngine.Audio.Audio</c>）。
     /// 供引擎侧 / 游戏侧代码查询脚本状态、触发热重载或按类型名挂载行为脚本。
-    /// 脚本自身的受限 API 门面见 <see cref="API.SE"/>。
+    /// 脚本自身的全局环境门面见 <see cref="API.ScriptEnvironment"/>。
     /// </summary>
     public static class Scripts
     {

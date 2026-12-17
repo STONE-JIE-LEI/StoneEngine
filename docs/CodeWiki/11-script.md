@@ -130,6 +130,33 @@ Services.AddService(typeof(IScriptSystemInitializer), new ScriptManagerInitializ
 - `ScriptEventDispatcher`：事件派发；`IEvent` 接口；`IFixedUpdateable` 固定步进回调。
 - `ScriptNode` 等被编辑后可热替换（reload）。
 
+## 新建脚本模板与自定义模板（2026-12-15）
+
+- **生命周期方法访问修饰符**：`Script` / `ScriptBehaviour` 的 `OnCreate`、`OnUpdate`、`OnSceneActivated`、
+  `OnDestroy` 等回调在基类中声明为 `protected internal virtual`，继承脚本里必须写
+  **`protected override`**；写 `public override` 会触发 CS0507（无法更改访问修饰符）。编辑器内置模板已统一为
+  `protected override`（2026-12-15 修正；旧模板会导致新建脚本一创建就编译报错）。
+- **模板服务**：`StoneEngine.Editor.ScriptTemplateService`（`Data/ScriptTemplateService.cs`）：
+  - 占位符：`{{ClassName}}`（必填，替换为新建脚本类名）、`{{Namespace}}`（默认 `<工程名>.Scripts`）、
+    `{{ProjectName}}`（原始工程名）；允许 `{{ ClassName }}` 带空格写法。
+  - `Validate`：非空、必须含 `{{ClassName}}`、不得含未知占位符；`Render` 替换占位符；
+    `ResolveTemplate`/`BuildScriptSource` 解析实际使用模板；`SetCustomTemplate`/`SetCustomEnabled`/`GetCustomTemplate`/`IsCustomReady` 维护工程设置。
+  - 运行时遇到非法自定义模板（手改 `.smgproj`）→ `DebugLog.Warn` 并回退内置模板，不阻断创建。
+- **工程级自定义模板**（随 `.smgproj` 保存；旧工程缺省 `false`/空 = 内置）：
+  `UseCustomScriptTemplateBehaviour`、`CustomScriptTemplateBehaviour`、`UseCustomScriptTemplateGlobal`、`CustomScriptTemplateGlobal`。
+  行为脚本与全局脚本各维护一份，互不影响。
+- **编辑器入口**：
+  - `资产 → 新建 → 脚本…`：新建脚本弹窗新增「新建脚本模板」——`使用自定义模板（随工程保存）` 勾选 + `编辑脚本模板…`；
+    未设置可用自定义模板时只能用内置模板；从弹窗进入模板编辑后会先关新建弹窗，模板弹窗关闭后自动回到新建脚本（保留类名/类型）。
+  - `资产 → 新建 → 脚本模板…`：直接打开模板弹窗；分「行为脚本 / 全局脚本」两页签，多行代码编辑、
+    实时代码校验（未知占位符/缺 `{{ClassName}}` 禁止保存）、`保存并启用`、`恢复内置默认`、`关闭`。
+  - 模板仅影响之后新建的脚本；不会改已有脚本、脚本工程 `.Scripts.csproj` 或 `ExampleScript.cs` 等既有示例。
+- **自检/取证钩子**：`EditorUi.OpenNewScriptDialog(kind)` / `OpenScriptTemplateDialog(kind)`、
+  `ScriptTemplateDialogOpen` / `NewScriptDialogOpen` / `ScriptTemplateDialogKindIndex`、
+  `CloseNewScriptDialogForSelfCheck()` / `CloseScriptTemplateDialogForSelfCheck(reopenNewScript)`；
+  CLI `--panel=new-script`、`--panel=script-template`（`STONE_SCRIPT_TEMPLATE_KIND=0|1` 控制初始页签）；
+  `EditorApp.OpenNewScriptDialog` / `OpenScriptTemplateDialog` 同步转发。
+
 ## 打包与加密
 
 - `ScriptPackageBuilder`：把脚本编排成包；`ScriptPackageFormat` 格式；

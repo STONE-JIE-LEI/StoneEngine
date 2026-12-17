@@ -63,8 +63,10 @@ namespace StoneEngine.Core
         /// <summary>是否启用模板缓冲（阶段 4；默认关闭）。</summary>
         public bool StencilEnabled { get; set; }
 
-        /// <summary>是否启用相机栈（阶段 3；默认关闭）。</summary>
-        public bool CameraStackEnabled { get; set; }
+        // ★ 2026-12-12 移除 CameraStackEnabled：它曾写进 .smgproj / game.json，却**没有任何消费者**
+        //   （渲染栈分派只看 Scenes.EnumerateStackCameras()，即相机自身的 ParticipatesInStack）。
+        //   一个「改了没效果」的配置项比没有更糟：会让人误以为能全局关闭相机栈。
+        //   旧工程里的该字段在反序列化时被忽略，不会报错。
 
         /// <summary>
         /// 平行光阴影的步进距离（屏幕像素，默认 512）：决定影子能被多远的遮挡体截断。
@@ -109,7 +111,6 @@ namespace StoneEngine.Core
             Tonemap = TonemapMode.Reinhard;
             Exposure = 1f;
             StencilEnabled = false;
-            CameraStackEnabled = false;
             DirectionalShadowDistance = 512;
             AmbientLightEnabled = false;
             AmbientLightColor = new Color(25, 25, 25);

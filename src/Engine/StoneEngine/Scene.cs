@@ -600,6 +600,14 @@ namespace StoneEngine
         public virtual bool DeclaresMainCamera => true;
 
         /// <summary>
+        /// 本场景是否为<b>编辑器编辑态场景</b>（<c>EditorScene</c>）。
+        /// <para>编辑态下需要自动模拟的玩法组件（AI 追击移动、状态机自动 Tick 等）应跳过逐帧模拟，
+        /// 避免用户一打开场景就出现「敌人自己走、状态机自己切」；
+        /// F6 视口预览 / F5 Player / 正常运行都使用 <c>SceneAssetScene</c>，本属性为 false，模拟照常运行。</para>
+        /// </summary>
+        public virtual bool IsEditorScene => false;
+
+        /// <summary>
         /// 场景初始化（由 SceneManager 调用）。基类默认：若本场景声明主相机（<see cref="DeclaresMainCamera"/>）
         /// 且游戏注册了 <see cref="ICameraFactory"/>，创建主相机节点并注册到 <see cref="SceneManager"/>。
         /// 子类重写以构建场景结构（通常在其中 CreateNode / AddNode）。

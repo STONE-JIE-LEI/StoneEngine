@@ -172,7 +172,27 @@ namespace StoneEngine.Rendering
             set { _rotation = value; _dirty = true; }
         }
 
+        /// <summary>
+        /// 相机坐标系当前尺寸：正常情况下 = 设计分辨率（<see cref="DesignBounds"/>）；
+        /// 编辑器编辑视口设置 <see cref="EngineGame.CameraBoundsOverride"/> 时 = 视口 RT 像素空间
+        /// （1 世界单位 = 1 像素 @zoom1，自由比例铺满视口；不改 <see cref="DesignBounds"/> 的运行时取景口径）。
+        /// </summary>
         public Rectangle Bounds
+        {
+            get
+            {
+                var game = MountNode?.OwnerScene?.Game ?? EngineGame.Instance;
+                if (game?.CameraBoundsOverride is Size2 ov && ov.Width > 0 && ov.Height > 0)
+                    return new Rectangle(Point.Zero, new Point(ov.Width, ov.Height));
+                return DesignBounds;
+            }
+        }
+
+        /// <summary>
+        /// 设计空间坐标系尺寸（恒 = 虚拟分辨率；无宿主时按窗口/1600×900 兜底）。
+        /// 运行时取景框、相机 Gizmo 与"设计分辨率"口径都以它为准（不受编辑器自由比例视口覆盖影响）。
+        /// </summary>
+        public Rectangle DesignBounds
         {
             get
             {
@@ -191,12 +211,40 @@ namespace StoneEngine.Rendering
                     if (vr.Width > 0 && vr.Height > 0)
                         return new Rectangle(Point.Zero, new Point(vr.Width, vr.Height));
                 }
-                int backW = EngineGame.Graphics.PreferredBackBufferWidth;
-                int backH = EngineGame.Graphics.PreferredBackBufferHeight;
-                if (backW > 0 && backH > 0)
-                    return new Rectangle(Point.Zero, new Point(backW, backH));
+                // ★ 无宿主兜底（ConsoleVerify / 独立计算的取景）：EngineGame.Graphics 在进程内没有
+                //   EngineGame 时是 null，直接解引用会 NRE —— 本属性的注释承诺了空安全，这里必须兑现。
+                EngineGame? host = EngineGame.Instance;
+                var graphics = host != null ? EngineGame.Graphics : null;
+                if (graphics != null)
+                {
+                    int backW = graphics.PreferredBackBufferWidth;
+                    int backH = graphics.PreferredBackBufferHeight;
+                    if (backW > 0 && backH > 0)
+                        return new Rectangle(Point.Zero, new Point(backW, backH));
+                }
                 return new Rectangle(Point.Zero, new Point(1600, 900));
             }
+        }
+
+        /// <summary>
+        /// 运行时设计取景框在<b>当前相机坐标系</b>中的矩形（设计分辨率尺寸、以当前视口中心居中）。
+        /// 无覆盖时恒等于 (0,0,设计宽,设计高)；编辑器自由比例视口下用于 CameraGizmo 仍画出运行时 1280×720 取景框。
+        /// </summary>
+        public Rectangle GetDesignFrameBounds()
+        {
+            var b = Bounds;
+            var game = MountNode?.OwnerScene?.Game ?? EngineGame.Instance;
+            if (game != null)
+            {
+                var vr = game.VirtualResolution;
+                if (vr.Width > 0 && vr.Height > 0)
+                {
+                    if (b.Width == vr.Width && b.Height == vr.Height)
+                        return new Rectangle(Point.Zero, new Point(vr.Width, vr.Height));
+                    return new Rectangle(b.Width / 2 - vr.Width / 2, b.Height / 2 - vr.Height / 2, vr.Width, vr.Height);
+                }
+            }
+            return b;
         }
 
         public float MaximumZoom { get; set; } = 32f;
@@ -218,7 +266,21 @@ namespace StoneEngine.Rendering
         }
 
         [SceneProperty(Category = "Camera", Label = "优先级")]
-        public int Priority { get; set; }  
+        public int Priority { get; set; }
+
+        // ============ 阶段 3：相机栈 + 层遮罩 ============
+
+        /// <summary>层遮罩：按位与 RenderLayer.MaskBit 决定本相机绘制哪些层（全部位默认开启）。</summary>
+        [SceneProperty(Category = "Camera 栈", Label = "层遮罩")]
+        public ulong CullingMask { get; set; } = ulong.MaxValue;
+
+        /// <summary>是否参与相机栈：勾选后由 RenderManager 逐台渲染；默认 false 保持单相机行为。</summary>
+        [SceneProperty(Category = "Camera 栈", Label = "参与相机栈")]
+        public bool ParticipatesInStack { get; set; }
+
+        /// <summary>多相机叠加方式（Override=覆盖 / Additive=加法）。</summary>
+        [SceneProperty(Category = "Camera 栈", Label = "叠加方式")]
+        public CameraStackBlendMode StackBlend { get; set; } = CameraStackBlendMode.Override;
 
         /// <summary>
         /// 主相机标签值（引擎主相机选举的唯一判据，见 <c>SceneManager.RegisterCamera</c> /
@@ -378,6 +440,29 @@ namespace StoneEngine.Rendering
             Zoom = 1.0f;
             MaximumZoom = float.PositiveInfinity;
             MinimumZoom = 0.0f;
+        }
+
+        /// <summary>
+        /// <b>设计空间 → 世界</b>（只经相机视图矩阵逆变换，<b>不含</b>呈现变换）。
+        /// <para>
+        /// ★ 与 <see cref="ScreenToWorld(Vector2)"/> 的区别是关键：后者收的是<b>窗口像素</b>，
+        /// 会先除以呈现缩放；而 <see cref="Bounds"/> 给出的矩形本身就是<b>设计空间</b>坐标。
+        /// 想要"这台相机在运行时会拍到的世界区域"，必须把 Bounds 喂给本方法 ——
+        /// 喂给 <see cref="ScreenToWorld(Vector2)"/> 会被呈现变换二次缩放
+        /// （实测编辑器里 1280×720 的取景框被算成 1138×633，取景框整体偏移且偏小）。
+        /// </para>
+        /// </summary>
+        public Vector2 DesignToWorld(Vector2 design)
+        {
+            RebuildMatricesIfNeeded();
+            return Vector2.Transform(design, _inverseMatrix);
+        }
+
+        /// <summary>世界 → 设计空间（相机视图矩阵，不含呈现变换）。</summary>
+        public Vector2 WorldToDesign(Vector2 world)
+        {
+            RebuildMatricesIfNeeded();
+            return Vector2.Transform(world, _viewMatrix);
         }
 
         /// <summary>

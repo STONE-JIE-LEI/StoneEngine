@@ -71,15 +71,22 @@ namespace StoneEngine.Editor.Play
                         warnings.Add($"着色器编译启动失败：{Path.GetFileName(fx)}");
                         continue;
                     }
+                    try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+                    using var cancelReg = cancellationToken.Register(() =>
+                    {
+                        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+                    });
                     if (!process.WaitForExit(120_000))
                     {
                         try { process.Kill(entireProcessTree: true); } catch { }
                         warnings.Add($"着色器编译超时：{Path.GetFileName(fx)}");
                         continue;
                     }
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (process.ExitCode != 0)
                         warnings.Add($"着色器编译失败（exit {process.ExitCode}）：{Path.GetFileName(fx)}");
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     warnings.Add($"着色器编译异常《{Path.GetFileName(fx)}》：{ex.GetType().Name}: {ex.Message}");

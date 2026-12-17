@@ -25,7 +25,12 @@ namespace StoneEngine.Rendering.Text
         /// <remarks>
         /// MonoGame SpriteFont 对应 <c>LineSpacing</c>；FontStashSharp 对应 <c>LineHeight</c>。
         /// </remarks>
-        float LineSpacing { get; }
+                /// <summary>
+        /// 该字体实例背后图集的**光栅化倍率**（1 = 按字号 1:1；2 = 2 倍超采样）。
+        /// 动态超采样据此换算"请求字号"，避免重复放大导致图集浪费。
+        /// </summary>
+        float RasterScale => 1f;
+float LineSpacing { get; }
 
         /// <summary>
         /// 字体度量版本号。当字体实例本身不变但度量可能变化时（如 <see cref="FontStashSharpFont.FontResolutionFactor"/>
@@ -34,7 +39,12 @@ namespace StoneEngine.Rendering.Text
         int FontMetricsVersion { get; }
 
         /// <summary>测量字符串渲染尺寸（像素）。</summary>
-        Vector2 MeasureString(string text);
+                /// <summary>
+        /// 文本墨迹顶部相对绘制原点的垂直偏移（设计像素，可为负）。
+        /// MSDF 用它把基线对齐到位图字体；默认退化为 0（返回 null 表示不支持精确度量）。
+        /// </summary>
+        float? MeasureInkTop(string text) => null;
+Vector2 MeasureString(string text);
 
         /// <summary>测量 StringBuilder 字符串渲染尺寸（像素）。</summary>
         Vector2 MeasureString(StringBuilder text);

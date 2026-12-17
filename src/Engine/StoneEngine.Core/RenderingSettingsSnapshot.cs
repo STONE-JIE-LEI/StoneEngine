@@ -32,8 +32,7 @@ namespace StoneEngine.Core
         /// <summary>是否启用模板缓冲（阶段 4）。</summary>
         public bool StencilEnabled { get; set; }
 
-        /// <summary>是否启用相机栈（阶段 3）。</summary>
-        public bool CameraStackEnabled { get; set; }
+        // ★ 2026-12-12 移除 CameraStackEnabled（死字段：写盘但无消费者）。旧文件里的该键会被忽略。
 
         /// <summary>平行光阴影步进距离（屏幕像素）。</summary>
         public int DirectionalShadowDistance { get; set; } = 512;
@@ -61,7 +60,6 @@ namespace StoneEngine.Core
                 Tonemap = settings.Tonemap.ToString(),
                 Exposure = settings.Exposure,
                 StencilEnabled = settings.StencilEnabled,
-                CameraStackEnabled = settings.CameraStackEnabled,
                 DirectionalShadowDistance = settings.DirectionalShadowDistance,
                 AmbientLightEnabled = settings.AmbientLightEnabled,
                 AmbientLightColor = ColorToText(settings.AmbientLightColor),
@@ -82,7 +80,6 @@ namespace StoneEngine.Core
             settings.Tonemap = ParseEnum(Tonemap, TonemapMode.Reinhard);
             settings.Exposure = Exposure > 0f ? Exposure : 1f;
             settings.StencilEnabled = StencilEnabled;
-            settings.CameraStackEnabled = CameraStackEnabled;
             settings.DirectionalShadowDistance = DirectionalShadowDistance >= 4 ? DirectionalShadowDistance : 512;
             settings.AmbientLightEnabled = AmbientLightEnabled;
             settings.AmbientLightColor = ParseColor(AmbientLightColor, new Color(25, 25, 25));

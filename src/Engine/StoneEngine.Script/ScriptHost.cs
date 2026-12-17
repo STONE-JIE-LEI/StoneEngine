@@ -308,11 +308,11 @@ namespace StoneEngine.Script
                     Thread.Sleep(200); // 给宿主侧引用释放留出时间
                     try { oldAlc.Unload(); }
                     catch (Exception ex) { ScriptDiagnosticsCollector.Warn($"旧脚本上下文卸载异常：{ex.Message}"); }
-                    for (int i = 0; i < 3; i++)
-                    {
-                        GC.Collect(2, GCCollectionMode.Forced, blocking: true);
-                        GC.WaitForPendingFinalizers();
-                    }
+                    // 一次阻塞回收 + 终结器等待（ALC 卸载所需）；随后一次非阻塞回收兜底。
+                    // 旧实现连续 3 次 GC.Collect(2, Forced, blocking:true) 会在热重载瞬间造成多次 STW 尖峰。
+                    GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
                     ScriptDiagnosticsCollector.Info(
                         $"旧脚本上下文 '{oldAlc.ContextName}' 已回收。");
                 });

@@ -1,4 +1,4 @@
-﻿using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Core;
 using System.Collections.Generic;
@@ -102,7 +102,7 @@ namespace StoneEngine.Rendering.Sprites
             // 如果有输入纹理，先将其绘制为背景（保留之前累积的画面）
             if (input?.InputTexture != null)
             {
-                _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -111,14 +111,16 @@ namespace StoneEngine.Rendering.Sprites
             Matrix? transformMatrix = null;
             if (input?.Camera != null && renderable.Layer.ApplyCameraTransform)
             {
-                transformMatrix = input.Camera.GetViewMatrix();
+                // ★ 阶段 5-2：一律读主链下发的 ViewMatrix（视差层已含视差平移；相机栈下是**本相机**的视图）。
+                //   直接问相机要 GetViewMatrix() 会绕过视差 ⇒ 远景层不滚动。
+                transformMatrix = input.ViewMatrix;
             }
 
             //开启新的 SpriteBatch，应用矩阵，绘制当前图层的精灵
             var blend = configuration.BlendState ?? BlendState.AlphaBlend;
             var sampler = configuration.SamplerState ?? SpriteRenderConfiguration.DefaultSamplerState;
-            var depth = configuration.DepthStencilState ?? DepthStencilState.None;
-            var raster = configuration.RasterizerState ?? RasterizerState.CullNone;
+            var depth = configuration.DepthStencilState ?? SpriteRenderConfiguration.EffectiveDepthStencilState;
+            var raster = configuration.RasterizerState ?? SpriteRenderConfiguration.EffectiveRasterizerState;
             _spriteBatch.Begin(configuration.SortMode, blend, sampler, depth, raster, customEffect, transformMatrix: transformMatrix);
 
             // ====== 关键：自定义 Effect / Shader 必须显式 Pass.Apply() ======
@@ -174,7 +176,7 @@ namespace StoneEngine.Rendering.Sprites
 
             if (input?.InputTexture != null)
             {
-                _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -182,7 +184,7 @@ namespace StoneEngine.Rendering.Sprites
             Matrix? transformMatrix = null;
             if (input?.Camera != null && layer != null && layer.ApplyCameraTransform)
             {
-                transformMatrix = input.Camera.GetViewMatrix();
+                transformMatrix = input.ViewMatrix;   // ★ 阶段 5-2：视差层已含视差平移
             }
 
             ICamera2D? cam = input?.Camera;
@@ -246,8 +248,8 @@ namespace StoneEngine.Rendering.Sprites
                     var cfg = spriteRenderable.RenderConfiguration;
                     var blend = cfg.BlendState ?? BlendState.AlphaBlend;
                     var sampler = cfg.SamplerState ?? SpriteRenderConfiguration.DefaultSamplerState;
-                    var depth = cfg.DepthStencilState ?? DepthStencilState.None;
-                    var raster = cfg.RasterizerState ?? RasterizerState.CullNone;
+                    var depth = cfg.DepthStencilState ?? SpriteRenderConfiguration.EffectiveDepthStencilState;
+                    var raster = cfg.RasterizerState ?? SpriteRenderConfiguration.EffectiveRasterizerState;
                     var mode = cfg.SortMode == SpriteSortMode.Deferred ? SpriteSortMode.Immediate : cfg.SortMode;
                     var key = new MaterialBatchKey(customEffect, customShader, blend, sampler, depth, raster, mode);
                     customBuckets ??= new Dictionary<MaterialBatchKey, List<(ISpriteRenderable, Sprite?)>>(capacity: 16);
@@ -311,7 +313,7 @@ namespace StoneEngine.Rendering.Sprites
             // 将内部按 Texture 再合批一次。
             if (defaultBucket.Count > 0)
             {
-                _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone, null, transformMatrix: transformMatrix);
+                _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null, transformMatrix: transformMatrix);
                 for (int i = 0; i < defaultBucket.Count; i++)
                 {
                     var (item, _) = defaultBucket[i];
@@ -374,7 +376,9 @@ namespace StoneEngine.Rendering.Sprites
                 worldScale: Vector2.One,
                 applyCameraTransform: applyCam,
                 cam: cam,
-                vpW: vpW, vpH: vpH);
+                vpW: vpW, vpH: vpH,
+                // ★ 阶段 5-2：视差层换到等价世界坐标再判定，否则远景层会被错误剔除
+                parallaxFactor: layer?.ParallaxFactor);
         }
 
         public void Dispose()

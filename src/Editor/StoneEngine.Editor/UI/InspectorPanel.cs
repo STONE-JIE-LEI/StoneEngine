@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -2129,6 +2129,8 @@ namespace StoneEngine.Editor.UI
                 ScenePropertyAssetType.StateMachine => _app.Catalog.StateMachines,
                 ScenePropertyAssetType.Shader => _app.Catalog.Shaders,
                 ScenePropertyAssetType.CanvasShape => _app.Catalog.CanvasShapes,
+                ScenePropertyAssetType.NavGrid => _app.Catalog.NavGrids,
+                ScenePropertyAssetType.AIStateMachine => _app.Catalog.AIStateMachines,
                 _ => _app.Catalog.Assets,
             };
             // ★ 显示与存储解耦：下拉显示「文件名+扩展名」（a.DisplayName，如 msyh.ttf / sprite_tint.fx），

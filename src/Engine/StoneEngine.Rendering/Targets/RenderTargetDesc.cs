@@ -94,5 +94,19 @@ namespace StoneEngine.Rendering.Targets
         public static RenderTargetDesc HdrScene(int width, int height, int multiSampleCount)
             => new RenderTargetDesc(width, height, SurfaceFormat.HalfVector4, DepthFormat.Depth24,
                 multiSampleCount, RenderTargetUsage.PreserveContents);
+
+        /// <summary>
+        /// 带模板位的 LDR 场景链档（阶段 4）：Color + Depth24Stencil8 + 指定采样。
+        /// 设备不支持时由 <see cref="RenderTargetFactory"/> 沿降级链回退到 <see cref="LdrChain"/>。
+        /// </summary>
+        public static RenderTargetDesc LdrChainStencil(int width, int height, int multiSampleCount)
+            => Ldr(width, height, multiSampleCount, DepthFormat.Depth24Stencil8, RenderTargetUsage.PreserveContents);
+
+        /// <summary>
+        /// 带模板位的 HDR 场景链档（阶段 4）：HalfVector4 + Depth24Stencil8 + 指定采样。
+        /// </summary>
+        public static RenderTargetDesc HdrSceneStencil(int width, int height, int multiSampleCount)
+            => new RenderTargetDesc(width, height, SurfaceFormat.HalfVector4, DepthFormat.Depth24Stencil8,
+                multiSampleCount, RenderTargetUsage.PreserveContents);
     }
 }

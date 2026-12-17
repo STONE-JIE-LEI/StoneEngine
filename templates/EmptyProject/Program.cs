@@ -1,6 +1,6 @@
-﻿// StoneEngine项目 - 程序入口
+// StoneEngine项目 - 程序入口
 //
-// 前置条件：运行 StoneEngine.EnvironmentalVariableSetup.exe 设置 STONE_ENGINE_ROOT 环境变量
+// 前置条件：新工程由 Scaffold/编辑器生成时会自动写入 Directory.Build.props（定位引擎源码），无需手工配置环境变量
 // 运行方式：在本目录执行 `dotnet run`，或用 VS 打开 SurvivorGame.slnx 按 F5
 
 using Microsoft.Xna.Framework;
@@ -20,4 +20,4 @@ var config = new GameStartConfig()
     // 清屏色已从启动配置移除：它现在归场景所有（Scene.ScreenClearColor），
     // 见 GameScene.Initialize()。子场景可覆盖父场景的清屏色。
 };
-RuntimeHost.RunCustom<MyGame>(config);
+RuntimeHost.RunCustom<GameEntry>(config);

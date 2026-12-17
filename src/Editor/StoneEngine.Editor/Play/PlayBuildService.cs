@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using StoneEngine.Core;
 using StoneEngine.Packaging;
 using StoneEngine.Resources;
@@ -639,6 +640,7 @@ namespace StoneEngine.Editor.Play
                          "-p:DebugType=None",
                          "-p:GenerateDocumentationFile=false",
                          "-o", outputDirectory,
+                         "-nodeReuse:false",
                          "--nologo",
                      })
                 psi.ArgumentList.Add(arg);
@@ -647,13 +649,27 @@ namespace StoneEngine.Editor.Play
 
             using var process = Process.Start(psi)
                 ?? throw new InvalidOperationException("无法启动 dotnet publish。");
-            string stdout = process.StandardOutput.ReadToEnd();
-            string stderr = process.StandardError.ReadToEnd();
-            if (!process.WaitForExit(600_000))
+            // 子进程降优先级：自包含 publish 很重（MSBuild/Roslyn/复制运行时），不能和编辑器抢 CPU 让 UI 卡顿。
+            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { /* 平台/权限不支持时忽略 */ }
+            // ★ 同时异步读取 stdout/stderr：旧实现顺序 ReadToEnd(stdout) 再读 stderr，若 stderr 先写满管道
+            //   （4KB 缓冲区）dotnet 会阻塞在写 stderr、stdout 永不关闭 ⇒ 死锁（构建永久卡住、编辑器看似被堵死）。
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+            using var cancelReg = cancellationToken.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            });
+            bool exited = false;
+            try { exited = process.WaitForExit(600_000); }
+            catch { /* 取消时 Kill 可能触发异常：交给下面统一判断 */ }
+            if (!exited)
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
                 throw new InvalidOperationException("dotnet publish 超时（10 分钟）。");
             }
+            // 进程已退出 ⇒ 两个流必然收尾；GetResult 不会阻塞（读取任务可能先完成或同步收尾）。
+            string stdout = stdoutTask.GetAwaiter().GetResult();
+            string stderr = stderrTask.GetAwaiter().GetResult();
             cancellationToken.ThrowIfCancellationRequested();
             if (process.ExitCode != 0)
             {

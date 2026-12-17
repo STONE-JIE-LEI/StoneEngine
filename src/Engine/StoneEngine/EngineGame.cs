@@ -46,7 +46,7 @@ namespace StoneEngine
         private static EngineGame _instance;
         private static GraphicsDeviceManager _graphics;
         private static SpriteBatch _spriteBatch;
-        private float _accumulatedTime;
+        private readonly FixedStepAccumulator _fixedStep = new FixedStepAccumulator();
         private TimeSpan _fixedTotalTime;
         private RenderHostMode _renderMode = RenderHostMode.Managed;
         private Stopwatch _updateSW = new Stopwatch();
@@ -88,7 +88,7 @@ namespace StoneEngine
         /// </summary>
         [EngineBottom(EngineBottomCategory.RenderLoop,
             "全局图形设备管理器：拿到即可 ApplyChanges() 改分辨率、或经 .Device 直接接管呈现。"
-            + "脚本如需读视口尺寸请用 SE.Scene.ViewportSize / EngineGame.VirtualResolution。")]
+            + "脚本如需读视口尺寸请用 ScriptEnvironment.ActiveScene 对应视口 / EngineGame.VirtualResolution。")]
         public static GraphicsDeviceManager Graphics { get { return _graphics; } }
 
         /// <summary>引擎共享的 SpriteBatch（LoadContent 阶段创建）。
@@ -124,8 +124,110 @@ namespace StoneEngine
             }
         }
 
-        /// <summary>虚拟分辨率（设计分辨率），用于视口适配计算。默认 1920×1080。</summary>
+        /// <summary>
+        /// 单帧允许计入的最大帧间隔（秒），默认 0.25。长于该值的卡顿帧按此值截断，
+        /// 防止断点/拖窗后的积压时间一次性灌入固定步进循环。
+        /// </summary>
+        public float MaxFrameDelta
+        {
+            get => _fixedStep.MaxFrameDelta;
+            set => _fixedStep.MaxFrameDelta = value;
+        }
+
+        /// <summary>
+        /// 单帧最多执行的固定步数，默认 8（60Hz 下约 133ms 的补步上限）。
+        /// 超出部分丢弃并计入 <see cref="DroppedFixedStepCount"/>，避免"死亡螺旋"。
+        /// </summary>
+        public int MaxFixedStepsPerFrame
+        {
+            get => _fixedStep.MaxStepsPerFrame;
+            set => _fixedStep.MaxStepsPerFrame = value;
+        }
+
+        /// <summary>最近一帧 Update 实际执行的固定步数（诊断用）。</summary>
+        public int LastFixedStepCount => _fixedStep.LastSteps;
+
+        /// <summary>运行以来因超过 <see cref="MaxFrameDelta"/> / <see cref="MaxFixedStepsPerFrame"/> 被丢弃的积压固定步数（诊断用）。</summary>
+        public long DroppedFixedStepCount => _fixedStep.DroppedSteps;
+
+        /// <summary>
+        /// 固定步插值系数（0..1）= 当前固定步余量 / 固定步长。
+        /// 渲染插值（<see cref="StoneEngine.Components.RenderInterpolation"/>，opt-in）用它在上一步与当前步之间插值。
+        /// </summary>
+        public float FixedStepAlpha
+        {
+            get
+            {
+                float step = _fixedStep.StepSeconds;
+                if (step <= 0f) return 0f;
+                float alpha = _fixedStep.Remainder / step;
+                if (float.IsNaN(alpha) || alpha < 0f) return 0f;
+                return alpha > 1f ? 1f : alpha;
+            }
+        }
+
+        /// <summary>
+        /// 相机坐标系临时覆盖（<b>仅编辑器编辑视口使用</b>）：非空时 <see cref="Camera2D.Bounds"/> 与
+        /// 世界渲染目标尺寸按该"视口 RT 像素空间"计算（1 世界单位 = 1 像素 @zoom1，改变面板大小只改变可视范围、
+        /// 不改变场景缩放、无信箱黑边）；为 null 时按 <see cref="VirtualResolution"/> 取景（F6/Play/Player 的
+        /// 所见即所得口径不变）。
+        /// <para>由 EditorApp 在编辑态维护（= ViewportTarget 尺寸）；引擎默认 null，不影响运行时与既有断言。</para>
+        /// </summary>
+        public Size2? CameraBoundsOverride { get; set; }
+
+        /// <summary>
+        /// 虚拟分辨率（设计分辨率）：<b>相机能看到多大世界</b>，也是视口适配/信箱比例的基准。默认 1920×1080。
+        /// <para>
+        /// ★ 本属性只决定"世界坐标系尺寸"，<b>不</b>决定渲染精度。改它等于改游戏视野（玩家会看到更多/更少的
+        /// 世界），因此编辑器/VCS 之间必须恒定一致，不要在运行时按窗口或面板尺寸改写。
+        /// 渲染精度请用 <see cref="RenderScale"/>。
+        /// </para>
+        /// </summary>
         public Size2 VirtualResolution { get; set; }
+
+        /// <summary>
+        /// 渲染缩放：世界离屏渲染目标 = <see cref="VirtualResolution"/> × 本值，即<b>渲染精度</b>。
+        /// <para>
+        /// <c>1.0</c>（默认）= 1:1，与历史行为完全一致；<c>1.5/2.0</c> = 超采样（矢量/文字/光照边缘更干净，
+        /// 代价是显存与填充率）；<c>0.5</c> = 降采样（像素风/低配性能档）。
+        /// </para>
+        /// <para>
+        /// ★ 本值<b>不影响</b>相机视野与呈现矩形：世界 RT 变大后，投影矩阵仍把设计空间铺满 RT 视口
+        /// （<c>CreateOrthographicOffCenter(0, Bounds.Width, Bounds.Height, 0)</c>），等效于整体超采样；
+        /// 最后的 blit 仍按 <see cref="VirtualResolution"/> 的宽高比缩放进呈现矩形。
+        /// 因此调它不可能破坏"编辑器所见 = 运行时所示"。
+        /// </para>
+        /// <para>非法值（≤0 / NaN）按 1.0 处理；上限 4.0（避免误设导致 RT 分配失败）。</para>
+        /// </summary>
+        public float RenderScale
+        {
+            get => _renderScale;
+            set
+            {
+                float v = float.IsNaN(value) || float.IsInfinity(value) ? 1f : value;
+                if (v <= 0f) v = 1f;
+                if (v > 4f) v = 4f;
+                _renderScale = v;
+            }
+        }
+
+        private float _renderScale = 1f;
+
+        /// <summary>
+        /// 世界离屏渲染目标的实际像素尺寸 = <see cref="VirtualResolution"/> × <see cref="RenderScale"/>。
+        /// <para>★ 这是引擎唯一的"渲染分辨率"出口；<see cref="RenderManager"/> 用它创建世界 RT。</para>
+        /// </summary>
+        public Size2 RenderResolution
+        {
+            get
+            {
+                var vr = VirtualResolution;
+                float s = _renderScale;
+                int w = Math.Max(1, (int)Math.Round(vr.Width * s));
+                int h = Math.Max(1, (int)Math.Round(vr.Height * s));
+                return new Size2(w, h);
+            }
+        }
 
         /// <summary>
         /// 视口适配模式（<see cref="ViewportAdapterMode"/>）。<see cref="Draw"/> 每帧都会读取该值，
@@ -549,9 +651,19 @@ namespace StoneEngine
             RefreshInputFocus();                 // ★ 输入门控判据（本帧缓存）
             _input?.Update(gameTime);
             float deltaTime = gameTime.GetDeltaTime();
-            _accumulatedTime += deltaTime;
-            while (_accumulatedTime >= FixedTimeStep)
+            long droppedBefore = _fixedStep.DroppedSteps;
+            int fixedSteps = _fixedStep.Advance(deltaTime);
+            if (_fixedStep.DroppedSteps != droppedBefore)
             {
+                // 仅诊断输出，不抛异常：丢步是保护动作而非错误（断点/长卡顿/窗口拖动后常见）。
+                Debug.WriteLine(
+                    $"[EngineGame] 固定步超限：本帧间隔 {deltaTime:F3}s 超过 {MaxFrameDelta:F3}s / {MaxFixedStepsPerFrame} 步上限，" +
+                    $"执行 {fixedSteps} 步并丢弃 {_fixedStep.DroppedSteps - droppedBefore} 个积压步。");
+            }
+            for (int step = 0; step < fixedSteps; step++)
+            {
+                // 物理/渲染插值：固定步代次自增，使本轮未刷新的插值位姿失效（默认关闭时零副作用）。
+                StoneEngine.Components.RenderInterpolation.BeginFixedStep();
                 _fixedTickSW.Restart();
                 _fixedTotalTime += TimeSpan.FromSeconds(FixedTimeStep);
                 GameTime fixedGameTime = new GameTime(_fixedTotalTime, TimeSpan.FromSeconds(FixedTimeStep));
@@ -562,9 +674,18 @@ namespace StoneEngine
                     MemoryUsage = workingSet,  
                     Duration = _fixedTickSW.Elapsed
                 });
-                _accumulatedTime -= FixedTimeStep;
             }
-            Tick(gameTime);         
+            Tick(gameTime);
+            // ★ 失焦重绘：窗口不活跃时 MonoGame 跳过 Draw，宿主可要求"低速续帧"，面板/日志不冻结。
+            if (InactiveRepaintEnabled && (!IsActive || ForceInactiveRepaintForTest))
+            {
+                double now = gameTime.TotalGameTime.TotalSeconds;
+                if (now - _lastInactiveRepaintSeconds >= InactiveRepaintInterval)
+                {
+                    _lastInactiveRepaintSeconds = now;
+                    InactiveRepaint(gameTime);
+                }
+            }
             base.Update(gameTime);
             _updateSW.Stop();
             Ticking?.Invoke(this, new GameLifecycleEventArgs(gameTime)
@@ -578,8 +699,49 @@ namespace StoneEngine
         /// <param name="gameTime">当前帧游戏时间。</param>
         [EngineBottom(EngineBottomCategory.RenderLoop,
             "核心绘制循环本体（sealed override）。脚本请通过渲染管线/组件提交绘制内容。")]
-        protected sealed override void Draw(GameTime gameTime)
+        protected sealed override void Draw(GameTime gameTime) => RenderFrameBody(gameTime);
+
+        /// <summary>
+        /// 失焦重绘（每帧 Update 里按间隔调用）：重跑一帧世界渲染 → <paramref name="afterWorld"/>（宿主画 UI）→ Present。
+        /// <para>
+        /// 背景：MonoGame 在窗口不活跃时跳过整个 Draw（实测 90 帧只画 4 帧），
+        /// 编辑器面板/日志会"冻住"。要恢复 ImGui 这类 DrawableGameComponent，宿主把自己那层画进来即可。
+        /// </para>
+        /// </summary>
+        /// <param name="gameTime">当前帧时间。</param>
+        /// <param name="afterWorld">世界画完、Present 之前的回调（通常画 ImGui）。</param>
+        public void RenderInactiveFrame(GameTime gameTime, Action? afterWorld = null)
         {
+            RenderFrameBody(gameTime);
+            try { afterWorld?.Invoke(); }
+            catch (Exception ex) { Console.Error.WriteLine("[InactiveRepaint] UI 绘制异常：" + ex.Message); }
+            GraphicsDevice.Present();
+            InactiveRepaintCount++;
+        }
+
+        /// <summary>失焦重绘帧数（诊断/自检用）。</summary>
+        public int InactiveRepaintCount { get; private set; }
+
+        /// <summary>失焦时是否继续出帧（默认关；编辑器开启）。</summary>
+        public bool InactiveRepaintEnabled { get; set; }
+
+        /// <summary>自检用：假装窗口失焦，强制走失焦重绘路径（不改变真实焦点）。</summary>
+        public bool ForceInactiveRepaintForTest { get; set; }
+
+        /// <summary>失焦重绘最小间隔（秒），默认 0.1s（≈10fps）。</summary>
+        public double InactiveRepaintInterval { get; set; } = 0.1;
+
+        private double _lastInactiveRepaintSeconds;
+
+        /// <summary>失焦重绘的 UI 扩展点：默认什么都不画（编辑器重写以画 ImGui）。</summary>
+        protected virtual void InactiveRepaint(GameTime gameTime) => RenderInactiveFrame(gameTime);
+
+        /// <summary>已渲染帧数（含失焦重绘；诊断/自检用）。</summary>
+        public int RenderedFrameCount { get; private set; }
+
+        private void RenderFrameBody(GameTime gameTime)
+        {
+            RenderedFrameCount++;
             // 运行期守卫：脚本主动回调上来时记录上报（观测层，不阻断）
             ScriptBoundaryGuard.CheckEntry(
                 "StoneEngine.EngineGame.Draw",

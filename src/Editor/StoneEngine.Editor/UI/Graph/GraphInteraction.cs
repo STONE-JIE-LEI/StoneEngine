@@ -90,7 +90,8 @@ namespace StoneEngine.Editor.UI.Graph
         /// <param name="from">源端口（应为 Output）。</param>
         /// <param name="to">目标端口（应为 Input）。</param>
         /// <param name="reason">不合法时的中文原因（用于界面提示）。</param>
-        public static bool IsConnectable(GraphDocument doc, GraphPort from, GraphPort to, out string reason)
+        /// <param name="allowParallelEdges">是否允许同源→同目标的多条连线（默认 false = 既有行为；见 <see cref="IGraphHost.AllowParallelEdges"/>）。</param>
+        public static bool IsConnectable(GraphDocument doc, GraphPort from, GraphPort to, out string reason, bool allowParallelEdges = false)
         {
             reason = string.Empty;
             if (doc == null) { reason = "图不存在"; return false; }
@@ -104,7 +105,7 @@ namespace StoneEngine.Editor.UI.Graph
                 reason = "端点节点不存在";
                 return false;
             }
-            if (doc.FindEdge(from.NodeId, from.Index, to.NodeId, to.Index) != null)
+            if (!allowParallelEdges && doc.FindEdge(from.NodeId, from.Index, to.NodeId, to.Index) != null)
             {
                 reason = "该连线已存在";
                 return false;
@@ -425,7 +426,7 @@ namespace StoneEngine.Editor.UI.Graph
 
                 var from = new GraphPort(src.Node.Id, GraphPortIO.Output, 0);
                 var to = new GraphPort(target.Node.Id, GraphPortIO.Input, 0);
-                if (!GraphAlgorithms.IsConnectable(doc, from, to, out string reasonBase))
+                if (!GraphAlgorithms.IsConnectable(doc, from, to, out string reasonBase, host.AllowParallelEdges))
                 {
                     _statusMessage ??= reasonBase;
                 }

@@ -142,7 +142,8 @@ namespace StoneEngine.Rendering
             bool applyCameraTransform,
             ICamera2D? camera,
             float viewportW,
-            float viewportH)
+            float viewportH,
+            Vector2? parallaxFactor = null)
         {
             var opts = Options;
             if (!opts.Enabled || opts.Mode == CullingMode.None)
@@ -167,6 +168,11 @@ namespace StoneEngine.Rendering
             if (!useCam)
                 return true;
 
+            // ★ 阶段 5-2：视差层的剔除必须换到"等价世界坐标"再判定（与视图矩阵用同一个平移量），
+            //   否则远景层会被按普通层的视锥错误剔除（相机走远时边缘物体成片消失）。
+            if (parallaxFactor is Vector2 parallax)
+                centerWorld = RenderManager.ToParallaxCullSpace(centerWorld, parallax, camera);
+
             Span<Vector2> corners = stackalloc Vector2[4];
 
             if (opts.Mode == CullingMode.Aabb)
@@ -187,12 +193,13 @@ namespace StoneEngine.Rendering
         public static bool IsVisibleForSpriteLike(
             Vector2 worldPos, float drawW, float drawH,
             Vector2 pivot, float worldRotationRad, Vector2 worldScale,
-            bool applyCameraTransform, ICamera2D? cam, float vpW, float vpH)
+            bool applyCameraTransform, ICamera2D? cam, float vpW, float vpH,
+            Vector2? parallaxFactor = null)
         {
             // Sprite 的"本地尺寸 = drawW/drawH。Pivot 是 0~1 表示占 Size 的比例。
             // Origin = Pivot * SourceSize（与 Draw 调用的 origin 参数一致）。
             return IsVisible(worldPos, new Vector2(drawW, drawH), pivot, worldRotationRad,
-                worldScale, applyCameraTransform, cam, vpW, vpH);
+                worldScale, applyCameraTransform, cam, vpW, vpH, parallaxFactor);
         }
 
         // ====================================================================================

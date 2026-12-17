@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 using ImGuiNET;
+using StoneEngine.Editor.AI;
 using StoneEngine.Editor.Data;
 using StoneEngine.Editor.Gui;
 using StoneEngine.GUI;
@@ -43,6 +44,15 @@ namespace StoneEngine.Editor.UI
         /// <summary>后处理链面板（内置效果 + .ppef），默认关闭。</summary>
         public bool ShowPostProcessing;
 
+        /// <summary>性能面板（最小 Profiler：帧耗时/固定步/GC/渲染诊断），默认关闭；打开才挂采样器。</summary>
+        public bool ShowProfiler;
+
+        /// <summary>AI 工作台（导航网格 / 追击预览 / 状态机，浮窗），默认关闭。</summary>
+        public bool ShowAIWorkbench;
+
+        /// <summary>视口 AI 调试叠加（选中节点上的追击 / 感知 / 状态机可视化），默认关闭。</summary>
+        public bool ShowAIDebug;
+
         /// <summary>视口背景网格（世界参考网格）开关，默认开。瓦片编辑模式下会自动隐藏（避免与瓦片网格视觉打架）。</summary>
         public bool ShowGrid = true;
         /// <summary>视口背景网格颜色（RGB，忽略 A：网格线自带淡透明度）。</summary>
@@ -64,6 +74,9 @@ namespace StoneEngine.Editor.UI
 
         /// <summary>非编辑相机的视锥叠加，默认关闭。</summary>
         public bool ShowCameraFrustum;
+
+        /// <summary>视口内 UI 布局诊断 HUD（显示表面/设计/呈现变换/指针/根等真实数字）。</summary>
+        public bool ShowGuiDebugHud;
 
         /// <summary>音频监听器位置/朝向叠加，默认关闭。</summary>
         public bool ShowAudioListener;
@@ -127,6 +140,7 @@ namespace StoneEngine.Editor.UI
     public sealed class EditorUi
     {
         private readonly EditorApp _app;
+        private readonly HomePanel _home;
         private readonly HierarchyPanel _hierarchy;
         private readonly InspectorPanel _inspector;
         private readonly PostProcessingPanel _postProcessingPanel;
@@ -177,6 +191,7 @@ namespace StoneEngine.Editor.UI
         private readonly ProjectSettingsPanel _projectSettings;
         private readonly EngineSettingsPanel _engineSettings;
         private readonly ThemeEditorPanel _themeEditor;
+        private readonly ProfilerPanel _profilerPanel;
 
         /// <summary>主题编辑器面板（自检/外部打开用）。</summary>
         internal ThemeEditorPanel ThemeEditor => _themeEditor;
@@ -189,6 +204,8 @@ namespace StoneEngine.Editor.UI
         }
         private readonly ViewportPanel _viewportPanel;
         private readonly ParticleEditorPanel _particleEditor;
+        /// <summary>AI 工作台（三页签浮窗；菜单 / 资源打开 / --panel=ai 打开）。</summary>
+        private readonly AIWorkbenchPanel _aiWorkbench;
         /// <summary>TrackPlayer 轨道编辑器（真实节点批次预览 + 属性曲线）。</summary>
         private readonly TrackEditorPanel _trackEditor;
         /// <summary>自检冒烟：粒子编辑器剩余绘制帧数（&gt;0 时逐帧绘制，归零后自动关闭）。</summary>
@@ -196,6 +213,10 @@ namespace StoneEngine.Editor.UI
         /// <summary>自检冒烟：轨道编辑器剩余绘制帧数。</summary>
         private int _smokeTrackEditorFramesLeft;
         private int _smokePostProcessFramesLeft;
+        /// <summary>自检冒烟：AI 工作台剩余绘制 UI 帧数 / 总帧数 / 实际绘制帧数。</summary>
+        private int _smokeAIWorkbenchFramesLeft;
+        private int _smokeAIWorkbenchTotalFrames;
+        private int _smokeAIWorkbenchDrawnFrames;
         /// <summary>自检冒烟：组合控件编辑器剩余绘制帧数。</summary>
         private int _smokeCompositeEditorFramesLeft;
         private CompositeControlEditorPanel? _smokeCompositeEditorPanel;
@@ -217,6 +238,31 @@ namespace StoneEngine.Editor.UI
         };
         /// <summary>菜单点击后延迟一帧在根作用域打开「新建脚本」弹窗（防止随菜单关闭被清掉）。</summary>
         private bool _newScriptPopupRequested;
+
+        // ---------- 脚本模板弹窗（行为/全局分别维护自定义模板；随工程保存） ----------
+        private bool _scriptTemplatePopupRequested;
+        private bool _scriptTemplateDialogOpen;
+        private int _scriptTemplateKindIndex; // 0 = 行为脚本 / 1 = 全局脚本
+        private string _scriptTemplateBehaviourBuffer = "";
+        private string _scriptTemplateGlobalBuffer = "";
+        private string _scriptTemplateStatus = "";
+        private bool _scriptTemplateStatusIsError;
+        private bool _newScriptReopenAfterTemplate;
+        private bool _newScriptDialogOpen;
+        private bool _closeNewScriptRequested;
+        private bool _closeScriptTemplateRequested;
+        private bool _scriptTemplateReopenAfterClose;
+
+        /// <summary>「脚本模板」弹窗当前是否打开（自检/取证用）。</summary>
+        public bool ScriptTemplateDialogOpen => _scriptTemplateDialogOpen && !_closeScriptTemplateRequested;
+        /// <summary>「脚本模板」弹窗当前编辑的类型：0=行为脚本，1=全局脚本。</summary>
+        public int ScriptTemplateDialogKindIndex => _scriptTemplateKindIndex;
+        /// <summary>「新建脚本」弹窗当前是否打开（自检/取证用）。</summary>
+        public bool NewScriptDialogOpen => _newScriptDialogOpen && !_closeNewScriptRequested;
+        /// <summary>「新建脚本」弹窗累计真实开始绘制帧数（BeginPopupModal 返回 true 的帧数；自检/取证用）。</summary>
+        public int NewScriptDialogDrawnFrames { get; private set; }
+        /// <summary>「脚本模板」弹窗累计真实开始绘制帧数（自检/取证用）。</summary>
+        public int ScriptTemplateDialogDrawnFrames { get; private set; }
 
         /// <summary>底部状态栏高度（像素）。dockspace 会让出此高度避免面板被状态栏遮挡。</summary>
         private const float StatusBarHeight = 24f;
@@ -982,6 +1028,7 @@ namespace StoneEngine.Editor.UI
         {
             _app = app;
             _flags = app.Flags;
+            _home = new HomePanel(app);
             _hierarchy = new HierarchyPanel(app);            _inspector = new InspectorPanel(app);
             _postProcessingPanel = new PostProcessingPanel(app);
             _content = new ContentPanel(app, OpenTextureViewer, OpenAtlasSplitter, OpenAnimEditor, OpenNewAnimFromSepa,
@@ -1004,6 +1051,9 @@ namespace StoneEngine.Editor.UI
             Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.TileMap, OpenTilemapEditor);
             //   .sepa → 图集分割面板（粒子随机图集/瓦片集/动画共用的区域元数据，可编辑并保存）
             Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.Sepa, OpenAtlasSplitter);
+            //   .ainav / .aifsm → AI 工作台（导航网格页 / 状态机页；打开即加载并自动选页签）
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.NavGrid, uri => OpenAIWorkbench(uri, 0));
+            Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.AIStateMachine, uri => OpenAIWorkbench(uri, 2));
 
             // ★ [SceneAction] 的「对话框型」编辑功能分派注册（见 SceneActionRegistry）：
             //   RigidBody2D.GenerateCollider（Kind = OpenDialog）必须在这里接上处理器，
@@ -1032,8 +1082,10 @@ namespace StoneEngine.Editor.UI
             _projectSettings = new ProjectSettingsPanel(app);
             _engineSettings = new EngineSettingsPanel(app);
             _themeEditor = new ThemeEditorPanel(app);
+            _profilerPanel = new ProfilerPanel(app);
             _viewportPanel = new ViewportPanel(app);
             _particleEditor = new ParticleEditorPanel(app);
+            _aiWorkbench = new AIWorkbenchPanel(app);
             // 检查器「发射器元素 → 编辑」快捷入口（同一面板实例，切换目标与选中发射器）
             app.ParticleEditorOpenRequested += (guid, index) => _particleEditor.Open(guid, index);
             _trackEditor = new TrackEditorPanel(app);
@@ -1108,6 +1160,102 @@ namespace StoneEngine.Editor.UI
             _smokePostProcessFramesLeft = Math.Max(1, frames);
         }
 
+        /// <summary>
+        /// 打开 AI 工作台（菜单「视图 → AI 工作台」/ 资源双击 / 检查器「编辑」--panel=ai 的统一入口）。
+        /// <para>uri 非空时按扩展名自动选页签并加载资产；为空时优先保持当前资产，否则自动取 Catalog 首个 .ainav / .aifsm（无则空态 + 新建按钮）。</para>
+        /// </summary>
+        /// <param name="uri">.ainav / .aifsm 绝对路径；可为 null。</param>
+        /// <param name="tab">目标页签 0=导航网格 1=追击预览 2=状态机；可为 null。</param>
+        public void OpenAIWorkbench(string? uri = null, int? tab = null)
+        {
+            _flags.ShowAIWorkbench = true;
+            _aiWorkbench.Open(uri, tab);
+        }
+
+        /// <summary>AI 工作台面板实例（自检 / 诊断用；随编辑器生命周期常驻，关闭窗口后仍可访问）。</summary>
+        public AIWorkbenchPanel? AIWorkbench => _aiWorkbench;
+
+        /// <summary>AI 工作台真实帧冒烟的失败原因（PASS 时为 null；EditorApp 自检可读取作为兜底断言）。</summary>
+        public string? SelfCheckAIWorkbenchError { get; private set; }
+
+        /// <summary>
+        /// <b>自检冒烟</b>：打开 AI 工作台并在真实 ImGui 帧中保持绘制 <paramref name="frames"/> 帧（逐帧轮换 导航网格 / 追击预览 / 状态机 三页签），
+        /// 结束时打印 <c>[SelfCheck] AI 工作台冒烟 PASS ...</c> 或 FAIL 信息（自检模式下失败抛 <see cref="InvalidOperationException"/>）。
+        /// <para>
+        /// 与既有 <c>_smoke*FramesLeft</c> 模式一致：本方法只负责调度（返回是否已排上），实际绘制/断言在 <see cref="Draw"/> 的 UI 帧计数块里完成。
+        /// 冒烟结束后自动关闭面板（<c>--panel=ai</c> 取证模式除外：保留面板供截图）。
+        /// </para>
+        /// </summary>
+        /// <param name="frames">保持绘制的 UI 帧数（默认 6：三页签各 2 帧）。</param>
+        /// <returns>已成功打开面板并排上冒烟帧返回 true；否则 false（不会抛异常）。</returns>
+        public bool SelfCheckSmokeAIWorkbench(int frames = 6)
+        {
+            _smokeAIWorkbenchFramesLeft = 0;
+            _smokeAIWorkbenchTotalFrames = 0;
+            _smokeAIWorkbenchDrawnFrames = 0;
+            SelfCheckAIWorkbenchError = null;
+            try
+            {
+                OpenAIWorkbench();
+            }
+            catch (Exception ex)
+            {
+                SelfCheckAIWorkbenchError = $"[SelfCheck] AI 工作台冒烟 FAIL：打开面板异常（{ex.GetType().Name}: {ex.Message}）";
+                Console.WriteLine(SelfCheckAIWorkbenchError);
+                return false;
+            }
+            if (!_aiWorkbench.IsOpen)
+            {
+                SelfCheckAIWorkbenchError = "[SelfCheck] AI 工作台冒烟 FAIL：面板未能打开";
+                Console.WriteLine(SelfCheckAIWorkbenchError);
+                return false;
+            }
+            _smokeAIWorkbenchTotalFrames = Math.Max(1, frames);
+            _smokeAIWorkbenchFramesLeft = _smokeAIWorkbenchTotalFrames;
+            return true;
+        }
+
+        /// <summary>AI 工作台冒烟收尾（由 <see cref="Draw"/> 在帧计数归零时调用）：校验真实帧绘制/资产/三页签覆盖，打印 PASS/FAIL 并收尾。</summary>
+        private void FinishAIWorkbenchSmoke()
+        {
+            AIWorkbenchPanel panel = _aiWorkbench;
+            int total = Math.Max(1, _smokeAIWorkbenchTotalFrames);
+            int drawn = _smokeAIWorkbenchDrawnFrames;
+            string? fail = null;
+            if (drawn < total)
+                fail = $"面板未在全部 {total} 个 UI 帧内保持绘制（实际 {drawn} 帧）";
+            else if (!panel.IsOpen)
+                fail = "面板在冒烟过程中被关闭";
+            else if (panel.CurrentNavGrid == null && panel.CurrentStateMachine == null)
+                fail = "未加载任何 AI 资产（Catalog 中没有 .ainav/.aifsm，或加载失败：" + (panel.LastError ?? "未知") + "）";
+            else if (panel.CurrentNavGrid != null && !panel.NavCanvasDrawn)
+                fail = "导航网格画布未真实绘制";
+            else if (panel.CurrentNavGrid != null && !panel.ChaseCanvasDrawn)
+                fail = "追击预览画布未真实绘制（追击页签未走到真实帧）";
+            else if (panel.CurrentStateMachine != null && !panel.FsmEditorDrawn)
+                fail = "状态机编辑表未真实绘制（状态机页签未走到真实帧）";
+            else if (total >= 3 && panel.TabsDrawnMask != 0x7)
+                fail = $"三页签未全部真实绘制（页签掩码 0x{panel.TabsDrawnMask:X}，期望 0x7）";
+
+            // 收尾：默认关闭面板（避免遮挡后续截帧/断言）；--panel=ai 取证模式保留供截图。
+            if (!_app.IsPanelShot)
+            {
+                panel.Close();
+                _flags.ShowAIWorkbench = false;
+            }
+
+            if (fail == null)
+            {
+                Console.WriteLine($"[SelfCheck] AI 工作台冒烟 PASS：真实帧绘制 {drawn}/{total} 帧（导航网格/追击预览/状态机三页签）；{panel.DiagnosticsSummary}");
+            }
+            else
+            {
+                SelfCheckAIWorkbenchError = "[SelfCheck] AI 工作台冒烟 FAIL：" + fail + $"；{panel.DiagnosticsSummary}";
+                Console.WriteLine(SelfCheckAIWorkbenchError);
+                if (_app.IsSelfCheck) throw new InvalidOperationException(SelfCheckAIWorkbenchError);
+            }
+        }
+
         /// <summary>自检冒烟：打开独立组合控件编辑面板并保持绘制若干帧（验证 Desktop/RT 预览真帧）。</summary>
         public bool SelfCheckOpenCompositeEditor(string controlName, int frames = 6)
         {
@@ -1170,11 +1318,25 @@ namespace StoneEngine.Editor.UI
         /// <summary>每帧在 ImGui 帧内调用（IImGuiSystem.OnFrame）。</summary>
         public void Draw()
         {
+            // ★ 无工程启动：显示整窗入口主页（最近项目 + 新建/打开）。
+            //   打开或新建工程后 Project 非空，下一帧自动进入常规编辑器界面。
+            if (_app.ShowHomePage)
+            {
+                _home.Draw();
+                return;
+            }
+
             // 自检冒烟：本帧打开待测面板（随后由下方 _animEditors 循环正常绘制）
             if (_smokeAnimUri is { } smokeUri)
             {
                 _smokeAnimUri = null;
                 OpenAnimEditor(smokeUri);
+            }
+            // 自检冒烟：AI 工作台逐帧强制切页签（导航 → 追击 → 状态机），覆盖三页签真实帧绘制
+            if (_smokeAIWorkbenchFramesLeft > 0)
+            {
+                int elapsed = _smokeAIWorkbenchTotalFrames - _smokeAIWorkbenchFramesLeft;
+                _aiWorkbench.SelfCheckForceTab(elapsed % 3);
             }
             if (_app.IsTabsShot || _app.IsLevelSlotShot) FocusScenePanelForShot();
             HandleShortcuts();
@@ -1185,6 +1347,12 @@ namespace StoneEngine.Editor.UI
             {
                 _newScriptPopupRequested = false;
                 ImGuiNET.ImGui.OpenPopup("新建脚本");
+            }
+            // 根作用域打开「脚本模板」弹窗（ID 需与 BeginPopupModal 完全一致）
+            if (_scriptTemplatePopupRequested)
+            {
+                _scriptTemplatePopupRequested = false;
+                ImGuiNET.ImGui.OpenPopup("脚本模板");
             }
 
             // ⚠ 顺序敏感（勿"修正"）：SetupDefaultDockLayout 的 SetNextPos/Size/Viewport
@@ -1374,6 +1542,7 @@ namespace StoneEngine.Editor.UI
             DrawWelcome();
             DrawStatusBar();
             DrawNewScriptModal();
+            DrawScriptTemplateModal();
             // 「创建组合控件」命名对话框（Toolbox/菜单入口；创建 .comc 后自动打开独立编辑面板）
             DrawCreateCompositeControlModal();
             // 场景右键菜单的弹窗（重命名/属性）：面板级 ID 栈，两个面板发起、这里统一打开
@@ -1397,6 +1566,20 @@ namespace StoneEngine.Editor.UI
             _atlasMerge.Draw();
             // 粒子编辑器（M3，常驻浮动面板：菜单打开、X 关闭）
             _particleEditor.Draw();
+            // AI 工作台（浮窗）：菜单 / 资源双击 / 检查器编辑 / --panel=ai 打开；窗口 X 或菜单关闭
+            if (_flags.ShowAIWorkbench || _aiWorkbench.IsOpen)
+            {
+                if (!_aiWorkbench.IsOpen) _aiWorkbench.Open();
+                _flags.ShowAIWorkbench = true;
+                _aiWorkbench.Draw();
+                if (!_aiWorkbench.IsOpen) _flags.ShowAIWorkbench = false;
+            }
+            // 自检冒烟：AI 工作台帧计数 + 收尾断言（真实帧绘制/资产/三页签覆盖）
+            if (_smokeAIWorkbenchFramesLeft > 0)
+            {
+                if (_aiWorkbench.IsOpen) _smokeAIWorkbenchDrawnFrames++;
+                if (--_smokeAIWorkbenchFramesLeft == 0) FinishAIWorkbenchSmoke();
+            }
             // TrackPlayer 轨道编辑器（检查器按钮打开；左侧真实节点预览 + 右侧属性曲线）
             try
             {
@@ -1435,6 +1618,9 @@ namespace StoneEngine.Editor.UI
                 }
                 _trackEditor.Close();
             }
+
+            // 性能面板（最小 Profiler）：默认关闭，只有打开后才会懒创建 FrameProfiler 采样
+            if (_flags.ShowProfiler) _profilerPanel.Draw();
 
             // 后处理面板放在浮窗层较后位置：打开时不被动画/状态机等大面板压住。
             if (_flags.ShowPostProcessing)
@@ -1815,12 +2001,20 @@ namespace StoneEngine.Editor.UI
         /// 因此不在其它菜单重复出现。
         /// </para>
         /// </summary>
-        private void DrawFileMenu()
+                private void DrawFileMenu()
         {
             if (!ImGuiNET.ImGui.BeginMenu("文件")) return;
             try
             {
-                if (ImGuiNET.ImGui.MenuItem("新建工程…", "Ctrl+Shift+N")) _app.NewProject();
+                // ★ 2026-12-13 菜单整合：所有「新建 xxx」收进二级菜单（新建 → 具体类型），
+                //   顶层只留"打开 / 保存 / 场景 / 标签 / 退出"五组，避免一屏十几个"新建…"。
+                if (ImGuiNET.ImGui.BeginMenu("新建"))
+                {
+                    if (ImGuiNET.ImGui.MenuItem("工程…", "Ctrl+Shift+N")) _app.NewProject();
+                    if (ImGuiNET.ImGui.MenuItem("场景…", "Ctrl+N")) _app.NewScene();
+                    if (ImGuiNET.ImGui.MenuItem("子场景…", "", false, _app.Workspace != null)) _app.CreateAndAddSubScene();
+                    ImGuiNET.ImGui.EndMenu();
+                }
                 if (ImGuiNET.ImGui.MenuItem("打开工程…", "Ctrl+O")) _app.OpenProject();
                 ImGuiNET.ImGui.Separator();
                 // ★ 运行期禁用保存（视口预览/独立运行都不写盘）：UI 直接锁死，
@@ -1830,7 +2024,6 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.SetTooltip("保存全部编辑数据：所有场景、瓦片、界面资产、后处理/图层/枚举、编辑器状态与窗口布局。");
                 if (ImGuiNET.ImGui.MenuItem("保存全部场景", "Ctrl+Alt+S", false, _app.Workspace != null && !_app.IsPlaying)) _app.SaveAllScenes();
                 ImGuiNET.ImGui.Separator();
-                if (ImGuiNET.ImGui.MenuItem("新建场景…", "Ctrl+N")) _app.NewScene();
                 if (ImGuiNET.ImGui.MenuItem("打开场景…")) _app.OpenSceneDialog();
                 if (ImGuiNET.ImGui.MenuItem("保存场景", "Ctrl+S", false, _app.Document != null && !_app.IsPlaying)) _app.SaveScene();
                 if (ImGuiNET.ImGui.MenuItem("场景另存为…", "Ctrl+Shift+S", false, _app.Document != null && !_app.IsPlaying)) _app.SaveSceneAs();
@@ -1855,7 +2048,6 @@ namespace StoneEngine.Editor.UI
                     if (entryTab != null) _app.ActivateTab(entryTab);
                 }
                 ImGuiNET.ImGui.Separator();
-                if (ImGuiNET.ImGui.MenuItem("新建子场景…", "", false, _app.Workspace != null)) _app.CreateAndAddSubScene();
                 if (ImGuiNET.ImGui.MenuItem("添加已有场景为子场景…", "", false, _app.Workspace != null)) _app.AddExistingSubScene();
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("退出")) { if (_app.ConfirmExit()) _app.Exit(); }
@@ -1914,40 +2106,59 @@ namespace StoneEngine.Editor.UI
         /// （面板内自带「+ 空白」新建按钮）。
         /// </para>
         /// </summary>
-        private void DrawAssetMenu()
+                private void DrawAssetMenu()
         {
             if (!ImGuiNET.ImGui.BeginMenu("资产")) return;
             try
             {
                 bool canNewProjectAsset = _app.Project != null;
                 bool hasNode = _app.SelectedNodeGuid != null;
-                if (ImGuiNET.ImGui.MenuItem("新建脚本…", "", false, canNewProjectAsset))
+                // ★ 2026-12-13 菜单整合：「新建 xxx…」全部收进「新建 →」二级菜单，
+                //   顶层只留「新建 / 工具 / 维护」三组；不再一排十几个"新建"。
+                if (ImGuiNET.ImGui.BeginMenu("新建"))
                 {
-                    _newScriptName = ""; // 重置类名缓冲
-                    _newScriptPopupRequested = true; // 菜单内 OpenPopup 会随菜单关闭被清，延到根作用域打开
+                    if (ImGuiNET.ImGui.MenuItem("脚本…", "", false, canNewProjectAsset))
+                    {
+                        _newScriptName = ""; // 重置类名缓冲
+                        _newScriptPopupRequested = true; // 菜单内 OpenPopup 会随菜单关闭被清，延到根作用域打开
+                    }
+                    if (ImGuiNET.ImGui.MenuItem("脚本模板…", "", false, canNewProjectAsset))
+                    {
+                        OpenScriptTemplateDialog((StoneEngine.Editor.EditorApp.ScriptCreationKind)_newScriptKindIndex);
+                    }
+                    if (ImGuiNET.ImGui.MenuItem("动画状态机…", "", false, canNewProjectAsset))
+                        RequestNewStateMachineAsset();
+                    if (ImGuiNET.ImGui.MenuItem("AI 导航网格…", "", false, canNewProjectAsset))
+                    {
+                        _flags.ShowAIWorkbench = true;
+                        _aiWorkbench.NewNavGridAsset();
+                    }
+                    if (ImGuiNET.ImGui.MenuItem("AI 状态机…", "", false, canNewProjectAsset))
+                    {
+                        _flags.ShowAIWorkbench = true;
+                        _aiWorkbench.NewStateMachineAsset();
+                    }
+                    if (ImGuiNET.ImGui.MenuItem("动画…", "", false, canNewProjectAsset))
+                    {
+                        _picker.Open("创建动画 - 选择源图集", _app.Catalog.Sepas,
+                            pick => OpenNewAnimFromSepa(pick.Uri), "导入区域为帧…",
+                            "（Content 内没有 .sepa——先用「资产 → 新建 → 图集」分割一张纹理）");
+                    }
+                    if (ImGuiNET.ImGui.MenuItem("图集（分割纹理）…", "", false, canNewProjectAsset))
+                    {
+                        _picker.Open("创建图集 - 选择源纹理", _app.Catalog.Textures,
+                            pick => OpenAtlasSplitter(pick.Uri), "分割该纹理…",
+                            "（Content 内没有纹理——先导入 png/jpg 或刷新资产目录）");
+                    }
+                    if (ImGuiNET.ImGui.MenuItem("GUI 控件树…", "", false, canNewProjectAsset))
+                        NewGuiAsset();
+                    if (ImGuiNET.ImGui.MenuItem("组合控件…", "", false, canNewProjectAsset))
+                        RequestCreateCompositeControlDialog();
+                    ImGuiNET.ImGui.EndMenu();
                 }
-                if (ImGuiNET.ImGui.MenuItem("新建动画状态机…", "", false, canNewProjectAsset))
-                    RequestNewStateMachineAsset();
-                if (ImGuiNET.ImGui.MenuItem("新建动画…", "", false, canNewProjectAsset))
-                {
-                    _picker.Open("创建动画 - 选择源图集", _app.Catalog.Sepas,
-                        pick => OpenNewAnimFromSepa(pick.Uri), "导入区域为帧…",
-                        "（Content 内没有 .sepa——先用「资产 → 新建图集」分割一张纹理）");
-                }
-                if (ImGuiNET.ImGui.MenuItem("新建图集（分割纹理）…", "", false, canNewProjectAsset))
-                {
-                    _picker.Open("创建图集 - 选择源纹理", _app.Catalog.Textures,
-                        pick => OpenAtlasSplitter(pick.Uri), "分割该纹理…",
-                        "（Content 内没有纹理——先导入 png/jpg 或刷新资产目录）");
-                }
-                if (ImGuiNET.ImGui.MenuItem("新建 GUI 控件树…", "", false, canNewProjectAsset))
-                    NewGuiAsset();
-                if (ImGuiNET.ImGui.MenuItem("新建组合控件…", "", false, canNewProjectAsset))
-                    RequestCreateCompositeControlDialog();
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("粒子发射器…", "", false, hasNode))
                     _particleEditor.Open();
-                ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("合并图集（多图打包）…", "", false, canNewProjectAsset))
                     _atlasMerge.IsOpen = true;
                 int compositeIssues = _app.CompositeReferenceIssueCount;
@@ -1981,7 +2192,13 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.MenuItem("图层管理", "", ref _flags.ShowLayerManager);
                 ImGuiNET.ImGui.MenuItem("自定义枚举", "", ref _flags.ShowEnumOptions);
                 ImGuiNET.ImGui.MenuItem("后处理", "", ref _flags.ShowPostProcessing);
+                ImGuiNET.ImGui.MenuItem("性能", "", ref _flags.ShowProfiler);
                 ImGuiNET.ImGui.MenuItem("主题编辑器", "", ref _flags.ShowThemeEditor);
+                if (ImGuiNET.ImGui.MenuItem("AI 工作台", "", ref _flags.ShowAIWorkbench))
+                {
+                    if (_flags.ShowAIWorkbench) OpenAIWorkbench();
+                    else _aiWorkbench.Close();
+                }
                 ImGuiNET.ImGui.Separator();
 
                 if (ImGuiNET.ImGui.BeginMenu("网格"))
@@ -2019,8 +2236,10 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.MenuItem("触发器范围", "", ref _flags.ShowTriggerOverlay);
                     ImGuiNET.ImGui.MenuItem("光照范围", "", ref _flags.ShowLightOverlay);
                     ImGuiNET.ImGui.MenuItem("粒子发射器边界", "", ref _flags.ShowParticleBounds);
-                    ImGuiNET.ImGui.MenuItem("相机视锥", "", ref _flags.ShowCameraFrustum);
+                    ImGuiNET.ImGui.MenuItem("UI 布局诊断 HUD", "", ref _flags.ShowGuiDebugHud);
+                    ImGuiNET.ImGui.MenuItem("所有相机视锥", "", ref _flags.ShowCameraFrustum);
                     ImGuiNET.ImGui.MenuItem("音频监听器", "", ref _flags.ShowAudioListener);
+                    ImGuiNET.ImGui.MenuItem("AI 调试", "", ref _flags.ShowAIDebug);
                     ImGuiNET.ImGui.Separator();
                     ImGuiNET.ImGui.MenuItem("画布边界", "", ref _flags.ShowCanvasOverlay);
                     ImGuiNET.ImGui.MenuItem("画布图元轮廓", "", ref _flags.ShowCanvasShapeOutlines);
@@ -2045,6 +2264,52 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.TextDisabled("（Stretch 为唯一适配模式）");
                     ImGuiNET.ImGui.EndMenu();
                 }
+                bool msdfOn = StoneEngine.GUI.GuiFonts.MsdfFont != null;
+                if (ImGuiNET.ImGui.MenuItem("MSDF 文本（实验）", "", ref msdfOn))
+                {
+                    if (!_app.ToggleMsdfUi(msdfOn) && msdfOn)
+                        Console.Error.WriteLine("[MSDF-UI] 找不到图集 tools/msdf-assets/SourceHanSansSC.json");
+                }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("距离场字体：任意缩放锐利（几何与位图一致；cap 高度略高 6%）\n图集：tools/msdf-assets（用 tools/gen-msdf-font.ps1 重新生成）");                if (ImGuiNET.ImGui.MenuItem("重新生成 MSDF 子集", "", false, _app.Project != null))
+                {
+                    string? err = StoneEngine.Editor.Play.MsdfSubsetService.Regenerate(_app.Project!);
+                    if (err == null)
+                    {
+                        // 重新加载（若已启用 MSDF，让新图集立即生效）
+                        if (StoneEngine.GUI.GuiFonts.MsdfFont != null) _app.ToggleMsdfUi(true);
+                        Console.WriteLine("[MSDF] 子集图集已重新生成");
+                    }
+                    else Console.Error.WriteLine("[MSDF] 子集生成失败：" + err);
+                }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("扫描工程用到的字符 → 重新生成工程专用 MSDF 图集（需要 Node 工具链）");                if (ImGuiNET.ImGui.BeginMenu("界面缩放"))
+                {
+                    float currentUiScale = (_app.ImGui as StoneEngine.ImGui.ImGuiSystem)?.UiScale ?? 1f;
+                    foreach (float scaleOption in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f })
+                    {
+                        bool selected = MathF.Abs(currentUiScale - scaleOption) < 0.01f;
+                        string label = $"{(int)MathF.Round(scaleOption * 100f)}%%##uiscale_{scaleOption}";
+                        if (ImGuiNET.ImGui.MenuItem(label, "", selected))
+                            (_app.ImGui as StoneEngine.ImGui.ImGuiSystem)!.UiScale = scaleOption;
+                    }
+                    ImGuiNET.ImGui.Separator();
+                    ImGuiNET.ImGui.TextDisabled("默认跟随 Windows DPI；--ui-scale=N 可覆盖");
+                    ImGuiNET.ImGui.EndMenu();
+                }                if (ImGuiNET.ImGui.BeginMenu("视图预设"))
+                {
+                    if (ImGuiNET.ImGui.MenuItem("关卡（只留网格）")) ApplyViewPreset(0);
+                    if (ImGuiNET.ImGui.MenuItem("光照（光照范围 + 阴影）")) ApplyViewPreset(1);
+                    if (ImGuiNET.ImGui.MenuItem("UI（设计框 + 控件诊断）")) ApplyViewPreset(2);
+                    if (ImGuiNET.ImGui.MenuItem("调试（全部叠加层）")) ApplyViewPreset(3);
+                    ImGuiNET.ImGui.Separator();
+                    ImGuiNET.ImGui.TextDisabled("预设只改显示开关，不动场景/资产");
+                    ImGuiNET.ImGui.EndMenu();
+                }                bool inactiveRepaint = _app.InactiveRepaintEnabled;
+                if (ImGuiNET.ImGui.MenuItem("失焦续帧（约10fps）", "", ref inactiveRepaint))
+                    _app.InactiveRepaintEnabled = inactiveRepaint;
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("默认开启：窗口失焦时仍以 ~10fps 出帧，面板/日志/动画不冻结（关掉更省电）。");
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("聚焦选中", "F", false, _app.SelectedNodeGuid != null)) _app.FocusSelected();
             }
@@ -2052,6 +2317,61 @@ namespace StoneEngine.Editor.UI
         }
 
         /// <summary>「项目」：工程级配置（运行/引擎设置）与外部工具打开。面板开关不在这里（见「视图」）。</summary>
+        /// <summary>
+        /// 视图预设：一键切换叠加层组合（只改显示开关，不写场景/资产）。
+        /// 0=关卡（只留网格）、1=光照、2=UI 编辑、3=调试（全开）。
+        /// </summary>
+        private void ApplyViewPreset(int preset)
+        {
+            switch (preset)
+            {
+                case 0:   // 关卡
+                    _flags.ShowGrid = true;
+                    _flags.ShowPhysicsDebug = false;
+                    _flags.ShowTriggerOverlay = false;
+                    _flags.ShowLightOverlay = false;
+                    _flags.ShowParticleBounds = false;
+                    _flags.ShowCameraFrustum = false;
+                    _flags.ShowAudioListener = false;
+                    _flags.ShowGuiDebugHud = false;
+                    _flags.ShowAIDebug = false;
+                    break;
+                case 1:   // 光照
+                    _flags.ShowGrid = false;
+                    _flags.ShowLightOverlay = true;
+                    _flags.ShowPhysicsDebug = false;
+                    _flags.ShowTriggerOverlay = false;
+                    _flags.ShowParticleBounds = false;
+                    _flags.ShowCameraFrustum = false;
+                    _flags.ShowAudioListener = false;
+                    _flags.ShowGuiDebugHud = false;
+                    _flags.ShowAIDebug = false;
+                    break;
+                case 2:   // UI 编辑
+                    _flags.ShowGrid = false;
+                    _flags.GuiShowDesignFrame = true;
+                    _flags.GuiShowControlOutlines = true;
+                    _flags.ShowGuiDebugHud = true;
+                    _flags.ShowPhysicsDebug = false;
+                    _flags.ShowTriggerOverlay = false;
+                    _flags.ShowLightOverlay = false;
+                    _flags.ShowParticleBounds = false;
+                    _flags.ShowCameraFrustum = false;
+                    _flags.ShowAIDebug = false;
+                    break;
+                default:  // 调试
+                    _flags.ShowGrid = true;
+                    _flags.ShowPhysicsDebug = true;
+                    _flags.ShowTriggerOverlay = true;
+                    _flags.ShowLightOverlay = true;
+                    _flags.ShowParticleBounds = true;
+                    _flags.ShowCameraFrustum = true;
+                    _flags.ShowAudioListener = true;
+                    _flags.ShowGuiDebugHud = false;
+                    _flags.ShowAIDebug = true;
+                    break;
+            }
+        }
         private void DrawProjectMenu()
         {
             if (!ImGuiNET.ImGui.BeginMenu("项目")) return;
@@ -2139,10 +2459,104 @@ namespace StoneEngine.Editor.UI
             if (!open) _flags.ShowWelcome = false;
         }
 
-        /// <summary>「新建脚本」模态框：输入类名 → 创建 Scripts\&lt;类名&gt;.cs 并热重载。</summary>
+        /// <summary>打开「新建脚本」弹窗（菜单 / 自检调用）。</summary>
+        /// <param name="kind">初始脚本类型（默认行为脚本）。</param>
+        public void OpenNewScriptDialog(StoneEngine.Editor.EditorApp.ScriptCreationKind kind = StoneEngine.Editor.EditorApp.ScriptCreationKind.Behaviour)
+        {
+            _closeNewScriptRequested = false;
+            _newScriptDialogOpen = true; // 立即反映“已打开/待绘制”；真实绘制由 NewScriptDialogDrawnFrames 证明
+            _newScriptName = "";
+            _newScriptKindIndex = kind == StoneEngine.Editor.EditorApp.ScriptCreationKind.Global ? 1 : 0;
+            _newScriptPopupRequested = true;
+        }
+
+        /// <summary>自检/脚本用：请求关闭「新建脚本」弹窗（下一 UI 帧生效；属性立即返回已关闭）。</summary>
+        public void CloseNewScriptDialogForSelfCheck()
+        {
+            if (_newScriptDialogOpen) _closeNewScriptRequested = true;
+            _newScriptName = "";
+        }
+
+        private static StoneEngine.Editor.EditorApp.ScriptCreationKind TemplateKindFromIndex(int index)
+            => index == 1 ? StoneEngine.Editor.EditorApp.ScriptCreationKind.Global
+                          : StoneEngine.Editor.EditorApp.ScriptCreationKind.Behaviour;
+
+        /// <summary>打开「脚本模板」弹窗（行为/全局脚本分别维护自定义模板并随工程保存）。</summary>
+        /// <param name="kind">初始编辑的类型（默认行为脚本）。</param>
+        public void OpenScriptTemplateDialog(StoneEngine.Editor.EditorApp.ScriptCreationKind kind = StoneEngine.Editor.EditorApp.ScriptCreationKind.Behaviour)
+        {
+            _closeScriptTemplateRequested = false;
+            _scriptTemplateKindIndex = kind == StoneEngine.Editor.EditorApp.ScriptCreationKind.Global ? 1 : 0;
+            LoadScriptTemplateBuffers();
+            _scriptTemplateStatus = string.Empty;
+            _scriptTemplateStatusIsError = false;
+            _scriptTemplateDialogOpen = true;
+            _scriptTemplatePopupRequested = true;
+        }
+
+        /// <summary>自检/脚本用：请求关闭「脚本模板」弹窗（下一 UI 帧生效；属性立即返回已关闭）。</summary>
+        /// <param name="reopenNewScript">关闭后是否重新打开「新建脚本」弹窗。</param>
+        public void CloseScriptTemplateDialogForSelfCheck(bool reopenNewScript = false)
+        {
+            if (!_scriptTemplateDialogOpen) return;
+            _closeScriptTemplateRequested = true;
+            _scriptTemplateReopenAfterClose = reopenNewScript;
+        }
+
+        /// <summary>按工程当前设置载入两套模板缓冲区（已保存自定义模板，否则内置占位符模板）。</summary>
+        private void LoadScriptTemplateBuffers()
+        {
+            StoneEngine.Editor.Data.EditorProject? project = _app.Project;
+            _scriptTemplateBehaviourBuffer = StoneEngine.Editor.ScriptTemplateService.GetCustomTemplate(project, StoneEngine.Editor.EditorApp.ScriptCreationKind.Behaviour)
+                ?? StoneEngine.Editor.ScriptTemplateService.BuiltinBehaviourTemplate;
+            _scriptTemplateGlobalBuffer = StoneEngine.Editor.ScriptTemplateService.GetCustomTemplate(project, StoneEngine.Editor.EditorApp.ScriptCreationKind.Global)
+                ?? StoneEngine.Editor.ScriptTemplateService.BuiltinGlobalTemplate;
+        }
+
+        private string GetScriptTemplateBuffer(int kindIndex)
+            => kindIndex == 1 ? _scriptTemplateGlobalBuffer : _scriptTemplateBehaviourBuffer;
+
+        private void SetScriptTemplateBuffer(int kindIndex, string value)
+        {
+            if (kindIndex == 1) _scriptTemplateGlobalBuffer = value;
+            else _scriptTemplateBehaviourBuffer = value;
+        }
+
+        /// <summary>收尾「脚本模板」弹窗状态；<paramref name="reopenNewScript"/> 为真时下一帧重新打开「新建脚本」。</summary>
+        private void FinishScriptTemplateDialogClose(bool reopenNewScript)
+        {
+            _scriptTemplateDialogOpen = false;
+            _closeScriptTemplateRequested = false;
+            _scriptTemplateStatus = string.Empty;
+            _scriptTemplateStatusIsError = false;
+            _newScriptReopenAfterTemplate = false;
+            if (reopenNewScript) _newScriptPopupRequested = true;
+        }
+
+        /// <summary>「新建脚本」模态框：输入类名 → 选择模板来源 → 创建 Scripts\&lt;类名&gt;.cs 并热重载。</summary>
         private void DrawNewScriptModal()
         {
-            if (!ImGuiNET.ImGui.BeginPopupModal("新建脚本", ImGuiWindowFlags.AlwaysAutoResize)) return;
+            if (_closeNewScriptRequested)
+            {
+                bool closeOpen = true;
+                if (ImGuiNET.ImGui.BeginPopupModal("新建脚本", ref closeOpen, ImGuiWindowFlags.AlwaysAutoResize))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    ImGuiNET.ImGui.EndPopup();
+                }
+                _closeNewScriptRequested = false;
+                _newScriptDialogOpen = false;
+                _newScriptName = "";
+                return;
+            }
+            // 注意：ImGui 同一时刻只允许一个模态/弹窗栈；调用方（菜单/自检）须在无其它 popup 打开时
+            // 请求本弹窗，否则 BeginPopupModal 会返回 false（不绘制、也不应误报已绘制）。
+            if (!ImGuiNET.ImGui.BeginPopupModal("新建脚本", ImGuiWindowFlags.AlwaysAutoResize))
+            {
+                return;
+            }
+            _newScriptDialogOpen = true;
+            NewScriptDialogDrawnFrames++;
 
             ImGuiNET.ImGui.TextUnformatted("脚本类名（将创建 Scripts\\<类名>.cs）：");
             ImGuiNET.ImGui.InputText("##new_script_name", ref _newScriptName, 64);
@@ -2154,12 +2568,59 @@ namespace StoneEngine.Editor.UI
                 : "行为脚本需要用 ScriptComponent 挂到场景节点后才会实例化。");
             ImGuiNET.ImGui.Spacing();
 
+            // —— 模板来源（行为/全局分别保存；未设置可用自定义模板时只能用内置） ——
+            var project = _app.Project;
+            var kind = TemplateKindFromIndex(_newScriptKindIndex);
+            bool customReady = StoneEngine.Editor.ScriptTemplateService.IsCustomReady(project, kind);
+            bool useCustom = customReady && StoneEngine.Editor.ScriptTemplateService.IsCustomEnabled(project, kind);
+            ImGuiNET.ImGui.TextUnformatted("新建脚本模板：");
+            ImGuiNET.ImGui.BeginDisabled(!customReady);
+            if (ImGuiNET.ImGui.Checkbox("使用自定义模板（随工程保存）", ref useCustom))
+            {
+                if (project != null)
+                {
+                    StoneEngine.Editor.ScriptTemplateService.SetCustomEnabled(project, kind, useCustom);
+                    project.Save();
+                }
+            }
+            ImGuiNET.ImGui.EndDisabled();
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("编辑脚本模板…"))
+            {
+                // 先关「新建脚本」，模板弹窗关闭后自动回到这里（保留已输入的类名/类型）。
+                _newScriptDialogOpen = false;
+                _newScriptReopenAfterTemplate = true;
+                ImGuiNET.ImGui.CloseCurrentPopup();
+                OpenScriptTemplateDialog(kind);
+                ImGuiNET.ImGui.EndPopup();
+                return;
+            }
+            if (!customReady)
+            {
+                ImGuiNET.ImGui.TextDisabled(StoneEngine.Editor.ScriptTemplateService.GetCustomTemplate(project, kind) == null
+                    ? "当前：内置默认模板（尚未设置自定义模板；点「编辑脚本模板…」可创建）"
+                    : "当前：内置默认模板（已保存的自定义模板不可用，请点「编辑脚本模板…」检查）");
+            }
+            else
+            {
+                ImGuiNET.ImGui.TextDisabled(useCustom
+                    ? "当前：自定义模板（将用于本次创建）"
+                    : "当前：内置默认模板（已有自定义模板，可勾选启用）");
+            }
+            if (customReady && useCustom)
+            {
+                ImGuiNET.ImGui.SameLine();
+                ImGuiNET.ImGui.TextDisabled("（占位符替换后生成）");
+            }
+            ImGuiNET.ImGui.Spacing();
+
             bool enter = ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Enter);
             if (ImGuiNET.ImGui.Button("创建") || enter)
             {
                 if (_app.CreateScriptFile(_newScriptName,
                         (StoneEngine.Editor.EditorApp.ScriptCreationKind)_newScriptKindIndex))
                 {
+                    _newScriptDialogOpen = false;
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _newScriptName = "";
                 }
@@ -2167,10 +2628,142 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("取消") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
             {
+                _newScriptDialogOpen = false;
                 ImGuiNET.ImGui.CloseCurrentPopup();
                 _newScriptName = "";
             }
             ImGuiNET.ImGui.EndPopup();
+        }
+
+        /// <summary>
+        /// 「脚本模板」模态框：行为脚本/全局脚本分别编辑一份自定义模板（占位符 <c>{{ClassName}}</c> 必填、
+        /// <c>{{Namespace}}</c>、<c>{{ProjectName}}</c>）；保存即写入工程并启用，恢复内置会清除自定义内容。
+        /// </summary>
+        private void DrawScriptTemplateModal()
+        {
+            if (_closeScriptTemplateRequested)
+            {
+                bool closeOpen = true;
+                if (ImGuiNET.ImGui.BeginPopupModal("脚本模板", ref closeOpen, ImGuiWindowFlags.AlwaysAutoResize))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    ImGuiNET.ImGui.EndPopup();
+                }
+                bool reopen = _scriptTemplateReopenAfterClose || _newScriptReopenAfterTemplate;
+                _scriptTemplateReopenAfterClose = false;
+                FinishScriptTemplateDialogClose(reopen);
+                return;
+            }
+            if (!_scriptTemplateDialogOpen)
+            {
+                // 弹窗被外部关闭（如工程关闭/切页）时保持状态一致
+                if (!ImGuiNET.ImGui.IsPopupOpen("脚本模板")) _newScriptReopenAfterTemplate = false;
+                return;
+            }
+            bool open = true;
+            if (!ImGuiNET.ImGui.BeginPopupModal("脚本模板", ref open, ImGuiWindowFlags.AlwaysAutoResize))
+            {
+                return;
+            }
+            ScriptTemplateDialogDrawnFrames++;
+
+            var project = _app.Project;
+            var kind = TemplateKindFromIndex(_scriptTemplateKindIndex);
+            string kindLabel = kind == StoneEngine.Editor.EditorApp.ScriptCreationKind.Global ? "全局脚本" : "行为脚本";
+            ImGuiNET.ImGui.TextUnformatted("为「" + kindLabel + "」维护自定义模板代码（随工程保存；新建脚本时按启用状态使用）：");
+            ImGuiNET.ImGui.Spacing();
+
+            if (ImGuiNET.ImGui.RadioButton("行为脚本", ref _scriptTemplateKindIndex, 0))
+            {
+                _scriptTemplateStatus = string.Empty;
+                _scriptTemplateStatusIsError = false;
+            }
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.RadioButton("全局脚本", ref _scriptTemplateKindIndex, 1))
+            {
+                _scriptTemplateStatus = string.Empty;
+                _scriptTemplateStatusIsError = false;
+            }
+            ImGuiNET.ImGui.SameLine();
+            bool customSaved = StoneEngine.Editor.ScriptTemplateService.GetCustomTemplate(project, kind) != null;
+            bool customEnabled = StoneEngine.Editor.ScriptTemplateService.IsCustomEnabled(project, kind);
+            bool customReady = StoneEngine.Editor.ScriptTemplateService.IsCustomReady(project, kind);
+            ImGuiNET.ImGui.TextDisabled(customSaved
+                ? (customEnabled && customReady ? "当前：自定义模板（已启用）" : "当前：已保存自定义模板（未启用/不可用）")
+                : "当前：内置默认模板");
+
+            ImGuiNET.ImGui.Spacing();
+            ImGuiNET.ImGui.TextWrapped("占位符：{{ClassName}}（必填，替换为新建脚本的类名）、{{Namespace}}（默认 <工程名>.Scripts）、{{ProjectName}}（原始工程名）。" +
+                "生命周期方法请使用 protected override（与 Script/ScriptBehaviour 基类一致；public override 会触发 CS0507）。");
+            ImGuiNET.ImGui.Spacing();
+
+            string code = GetScriptTemplateBuffer(_scriptTemplateKindIndex);
+            ImGuiNET.ImGui.PushItemWidth(860f);
+            if (ImGuiNET.ImGui.InputTextMultiline("##script_template_code", ref code, 1 << 20,
+                    new System.Numerics.Vector2(860f, 430f), ImGuiInputTextFlags.AllowTabInput))
+            {
+                SetScriptTemplateBuffer(_scriptTemplateKindIndex, code);
+                _scriptTemplateStatus = string.Empty;
+                _scriptTemplateStatusIsError = false;
+            }
+            ImGuiNET.ImGui.PopItemWidth();
+
+            bool valid = StoneEngine.Editor.ScriptTemplateService.Validate(code, out string validationError);
+            if (!valid)
+            {
+                ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.40f, 1f), "错误：" + validationError);
+            }
+            else if (!string.IsNullOrEmpty(_scriptTemplateStatus))
+            {
+                ImGuiNET.ImGui.TextColored(_scriptTemplateStatusIsError
+                        ? new System.Numerics.Vector4(1f, 0.45f, 0.40f, 1f)
+                        : new System.Numerics.Vector4(0.45f, 0.9f, 0.55f, 1f),
+                    (_scriptTemplateStatusIsError ? "错误：" : "完成：") + _scriptTemplateStatus);
+            }
+            else
+            {
+                ImGuiNET.ImGui.TextDisabled("占位符校验通过；保存后立即启用该类型的自定义模板。");
+            }
+
+            ImGuiNET.ImGui.Spacing();
+            ImGuiNET.ImGui.BeginDisabled(!valid || project == null);
+            if (ImGuiNET.ImGui.Button("保存并启用"))
+            {
+                StoneEngine.Editor.ScriptTemplateService.SetCustomTemplate(project!, kind, code, true);
+                project!.Save();
+                _scriptTemplateStatus = "已保存自定义模板并启用（" + kindLabel + "）";
+                _scriptTemplateStatusIsError = false;
+                StoneEngine.Core.DebugLog.Info("[脚本] 已保存自定义脚本模板（" + kindLabel + "）");
+            }
+            ImGuiNET.ImGui.EndDisabled();
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("恢复内置默认"))
+            {
+                SetScriptTemplateBuffer(_scriptTemplateKindIndex,
+                    StoneEngine.Editor.ScriptTemplateService.DefaultTemplate(kind));
+                if (project != null)
+                {
+                    StoneEngine.Editor.ScriptTemplateService.SetCustomTemplate(project, kind, "", false);
+                    project.Save();
+                }
+                _scriptTemplateStatus = "已恢复内置模板（已清除该类型自定义内容）";
+                _scriptTemplateStatusIsError = false;
+                StoneEngine.Core.DebugLog.Info("[脚本] 已恢复内置脚本模板（" + kindLabel + "）");
+            }
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("关闭") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+            {
+                ImGuiNET.ImGui.CloseCurrentPopup();
+                FinishScriptTemplateDialogClose(reopenNewScript: _newScriptReopenAfterTemplate);
+                ImGuiNET.ImGui.EndPopup();
+                return;
+            }
+            ImGuiNET.ImGui.EndPopup();
+
+            if (!open)
+            {
+                FinishScriptTemplateDialogClose(reopenNewScript: _newScriptReopenAfterTemplate);
+            }
         }
 
         private void DrawStatusBar()

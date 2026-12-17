@@ -474,7 +474,10 @@ namespace StoneEngine.Editor.UI
                 // 自检钩子：让首行（根场景）的右键菜单保持展开，供第 30 帧截帧复核排版。
                 // 必须在同一 ID 栈（行内）OpenPopup，才能与下面的 BeginPopupContextItem 对齐。
                 if (_app.ForceSceneMenuPopupOnce && isRoot)
+				{
                     ImGuiNET.ImGui.OpenPopup("##scene_row_ctx");
+					_app.ForceSceneMenuPopupOnce = false; // 一次性：打开后不再每帧重开（避免阻塞其它模态/关闭失效）
+				}
 
                 // ★ 行右键菜单：场景级操作（重命名 / 冻结 / 属性 / 另存为 / 移除引用…）。
                 //   挂在 Selectable 上（BeginPopupContextItem 用"上一个 item"的矩形，

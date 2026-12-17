@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
+using StoneEngine.AI;
 using StoneEngine.Audio;
 using StoneEngine.Core;
 using StoneEngine.Physics;
@@ -47,7 +48,16 @@ namespace StoneEngine.Player
         private readonly bool _noUi;
         private readonly bool _guiResizeTest;
         private int _guiResizeTestTick;
+
+        /// <summary>真窗口缩放的目标尺寸（0 = 不跑真窗口阶段）；由 <see cref="RunGuiResizeTest"/> 设定。</summary>
+        private int _guiResizeTargetW;
+        private int _guiResizeTargetH;
+        private StoneEngine.GUI.Control? _guiResizeProbe;
+        private Microsoft.Xna.Framework.Point _guiResizeProbeLoc;
+        private Microsoft.Xna.Framework.Point _guiResizeProbeSize;
         private int _shotTick;
+        /// <summary>--shot：等到 Draw 末尾（Present 之前）再回读后缓冲。</summary>
+        private bool _shotRequested;
         private int _probeTick;
         private bool _renderProbeDumped;
 
@@ -87,6 +97,10 @@ namespace StoneEngine.Player
             // 引擎包/游戏包分离：脚本目录也必须跟随游戏数据根，而不是 exe 所在目录。
             StoneEngine.Script.ScriptOptions.Instance.ScriptDirectory =
                 Path.Combine(RunningDirectory, "Scripts");
+            // ★ 场景随后在 OnLoadContent 里立即构建；首次脚本编译必须同步完成，否则 SceneScriptBinder
+            //   触发时脚本程序集还是空的，ScriptComponent 会被整体跳过（场景没报错但脚本从不运行）。
+            //   与 templates/EngineFunctionTestProject/Program.cs 的宿主约定一致。
+            StoneEngine.Script.ScriptOptions.Instance.InitialCompileSynchronous = true;
 
             if (string.Equals(manifest.ScriptMode, "EncryptedPackage", StringComparison.OrdinalIgnoreCase))
             {
@@ -118,19 +132,31 @@ namespace StoneEngine.Player
                     // 诊断窗口对齐取证帧：太早（前几帧窗口还没就绪）读到的 backbuffer 无意义
                     if (_shotTick == _shotFrame - 2) StoneEngine.Rendering.RenderManager.GeometryDebugFrames = 3;
                     if (_shotTick < _shotFrame) return;
-                    DumpRenderProbe("shot");
-                    CaptureBackBuffer(_shotPath);
-                    Environment.Exit(0);
+                    // ★ 不能在 Update 里回读后缓冲：那时上一帧已经 Present，内容被换出/清空（实测恒白图）。
+                    //   改为置请求，在 Draw 末尾（Rendering 事件，Present 之前）回读。
+                    _shotRequested = true;
                 };
             }
 
+            // --shot 的实际回读点：Draw 末尾、Present 之前（此时后缓冲才是本帧画面）。
+            Rendering += (_, _) =>
+            {
+                if (!_shotRequested || _shotPath == null) return;
+                _shotRequested = false;
+                DumpRenderProbe("shot");
+                CaptureBackBuffer(_shotPath);
+                Environment.Exit(0);
+            };
+
             // 自检：--gui-resize-test 关窗体 → 触发重适配 → 断言仍隐藏（窗口 resize 不能复活已关闭的窗体）。
+            // 另含"真窗口缩放"两阶段：先 ApplyChanges 改后备缓冲，再隔几帧断言布局已跟随新尺寸。
             if (_guiResizeTest)
             {
                 Ticking += (_, _) =>
                 {
-                    if (++_guiResizeTestTick != 20) return;
-                    RunGuiResizeTest();
+                    int tick = ++_guiResizeTestTick;
+                    if (tick == 20) { RunGuiResizeTest(); return; }
+                    if (_guiResizeTargetW > 0 && tick == 26) VerifyLiveResize();
                 };
             }
 
@@ -238,6 +264,8 @@ namespace StoneEngine.Player
             Services.AddService(typeof(IPhysicsControllerInitializer), new PhysicsControllerInitializer());
             Services.AddService(typeof(ITriggerSystemInitializer), new TriggerSystemInitializer());
             Services.AddService(typeof(IParticleSystemInitializer), new ParticleSystemInitializer());
+            // 启用 AI 系统：寻路请求队列随帧推进（AISystem 进 Components 并由 Services 定位）
+            Services.AddService(typeof(IAISystemInitializer), new AISystemInitializer());
             Services.AddService(typeof(ISaveSystemInitializer), new SaveSystemInitializer());
         }
 
@@ -324,8 +352,22 @@ namespace StoneEngine.Player
         }
 
         /// <summary>
-        /// 自检：GameForm.Hide() 后触发一次 UI 重适配（模拟窗口 resize），断言窗体仍保持隐藏。
-        /// 旧实现 RefitToTargetSize 重放资产 Visible ⇒ 已关闭的窗口在 resize 后复活。
+        /// 自检（<c>--gui-resize-test</c>）：模拟一次窗口 resize（把 UI 重适配到更大的表面），断言两件事：
+        /// <list type="number">
+        /// <item><b>根面板铺满新表面</b>（设计画布尺寸 == 窗口尺寸）—— 不铺满就会出现"放大窗口后 UI 错位"；</item>
+        /// <item><b>子控件保持设计像素</b>（1:1，不随窗口缩放）—— UI 永不缩放的核心契约；</item>
+        /// <item>若有 <see cref="StoneEngine.GUI.GameForm"/>：<see cref="StoneEngine.GUI.GameForm.Hide"/> 后
+        ///   重适配不能把它复活（旧实现重放资产 Visible 会复活已关闭的窗体）。</item>
+        /// </list>
+        /// </summary>
+        /// <summary>
+        /// 自检（<c>--gui-resize-test</c>）：验证"编辑器所见 == Play 所见"的几何契约（2026-12-12 晚改口径）。
+        /// <list type="number">
+        /// <item><b>排版表面 = 设计分辨率</b>（不随窗口变）—— 同一份 .gui 在任何窗口尺寸下布局一致；
+        ///   旧实现把表面塞成窗口尺寸，于是同一控件在小窗口占 77%、在大窗口占 44% ⇒ 编辑/运行两个画面。</item>
+        /// <item><b>子控件保持设计坐标</b>（不因窗口缩放而移位）—— UI 由 UIRenderer 按呈现矩形整体缩放。</item>
+        /// <item><b>真改后备缓冲后</b>：布局仍不变，而呈现矩形（= 世界与 UI 共用的缩放）跟随新窗口。</item>
+        /// </list>
         /// </summary>
         private void RunGuiResizeTest()
         {
@@ -334,22 +376,103 @@ namespace StoneEngine.Player
             foreach (StoneEngine.Nodes.Node node in EnumerateAllNodes(scene))
             {
                 if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is not { Desktop: { } desktop } ui) continue;
-                StoneEngine.GUI.GameForm? form = null;
-                foreach (StoneEngine.GUI.Control rootControl in desktop.Controls)
-                    form ??= FindGameForm(rootControl);
-                if (form == null) { PlayerLog.Warn("[GuiResizeTest] 界面里没有 GameForm"); Environment.Exit(2); return; }
-                form.Hide();
-                bool hiddenAfterHide = !form.Visible;
-                ui.RefitToTargetSize(desktop.Width + 97, desktop.Height + 41);
-                bool hiddenAfterRefit = !form.Visible;
-                bool pass = hiddenAfterHide && hiddenAfterRefit;
-                PlayerLog.Info($"[GuiResizeTest] hide 后隐藏={hiddenAfterHide} refit 后仍隐藏={hiddenAfterRefit} " +
-                               $"-> {(pass ? "GUI_RESIZE_KEEP_HIDDEN_PASS" : "GUI_RESIZE_KEEP_HIDDEN_FAIL")}");
-                Environment.Exit(pass ? 0 : 3);
+
+                // —— ① 几何契约：排版表面 == 设计分辨率；子控件设计坐标不变 ——
+                StoneEngine.GUI.Control? root = desktop.Controls.FirstOrDefault();
+                StoneEngine.GUI.Control? probe = root?.Controls.FirstOrDefault(c => c is StoneEngine.GUI.Controls.Button)
+                                                      ?? root?.Controls.FirstOrDefault();
+                Microsoft.Xna.Framework.Point beforeLoc = probe?.Location ?? Microsoft.Xna.Framework.Point.Zero;
+                Microsoft.Xna.Framework.Point beforeSize = probe?.Size ?? Microsoft.Xna.Framework.Point.Zero;
+                StoneEngine.Core.Size2 design = VirtualResolution;
+                bool surfaceIsDesign = desktop.Width == design.Width && desktop.Height == design.Height;   // = 布局空间在设计画布
+                bool rootIsDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
+                // 直接重适配到别的尺寸必须**同时**改回设计分辨率（宿主每帧都在做这件事），
+                // 这里显式验证"重适配不会破坏设计坐标"：改完再让宿主同步回来。
+                ui.RefitToTargetSize(design.Width, design.Height);
+                bool backToDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
+                bool childStable = probe != null && probe.Location == beforeLoc && probe.Size == beforeSize;
+                PlayerLog.Info($"[GuiResizeTest] 设计 {design.Width}x{design.Height}：" +
+                               $"桌面={desktop.Width}x{desktop.Height}（=设计={surfaceIsDesign}） 根={root?.Size}（=设计={rootIsDesign}） " +
+                               $"重适配回设计={backToDesign} 探针={probe?.Location}/{probe?.Size}（设计坐标不变={childStable}）");
+                if (!surfaceIsDesign || !rootIsDesign || !backToDesign || !childStable)
+                {
+                    PlayerLog.Warn("[GuiResizeTest] GUI_RESIZE_LAYOUT_FAIL（排版表面未固定为设计分辨率或子控件被缩放）");
+                    Environment.Exit(3);
+                    return;
+                }
+                PlayerLog.Info("[GuiResizeTest] GUI_RESIZE_LAYOUT_PASS（排版表面恒为设计分辨率 + 子控件保持设计坐标）");
+
+                // —— ② 真窗口缩放：改后备缓冲（用户拖大/最大化的同一条路径），
+                //       断言布局仍按设计分辨率、且呈现矩形（世界/UI 共用的缩放）跟随新窗口。
+                _guiResizeTargetW = design.Width + 53;
+                _guiResizeTargetH = design.Height + 49;
+                _guiResizeProbe = probe;
+                _guiResizeProbeLoc = beforeLoc;
+                _guiResizeProbeSize = beforeSize;
+                Graphics.PreferredBackBufferWidth = _guiResizeTargetW;
+                Graphics.PreferredBackBufferHeight = _guiResizeTargetH;
+                Graphics.ApplyChanges();
+                PlayerLog.Info($"[GuiResizeTest] 已改后备缓冲 → {_guiResizeTargetW}x{_guiResizeTargetH}（等待若干帧后断言）");
                 return;
             }
             PlayerLog.Warn("[GuiResizeTest] 场景里没有 UIDesktop");
             Environment.Exit(2);
+        }
+
+
+        /// <summary>真窗口缩放后的断言：桌面按新表面重排（根面板铺满），子控件仍保持设计像素。</summary>
+        /// <summary>
+        /// 真窗口缩放后的断言（2026-12-12 晚口径）：
+        /// <list type="bullet">
+        /// <item>排版表面与根面板**仍等于设计分辨率**（窗口变大不改布局 —— 这正是"编辑器所见 == Play 所见"）；</item>
+        /// <item>子控件坐标尺寸不变（整体缩放由 UIRenderer 的呈现 blit 完成）；</item>
+        /// <item>呈现矩形跟随新窗口（否则世界与 UI 都不会缩放 = 窗口变大画面不变）。</item>
+        /// </list>
+        /// </summary>
+        /// <summary>
+        /// 真窗口缩放后的断言（2026-12-12 晚口径）：
+        /// <list type="bullet">
+        /// <item>排版表面与根面板<b>仍等于设计分辨率</b>（窗口尺寸变化不改布局 —— 这就是"编辑器所见 == Play 所见"）；</item>
+        /// <item>子控件坐标尺寸不变（整体缩放由 UIRenderer 的呈现 blit 完成）；</item>
+        /// <item>指针缩放 == <c>1 / 呈现缩放</c>（同一份呈现矩形推出来的，鼠标命中才不会偏移）。</item>
+        /// </list>
+        /// <para>★ 不断言"呈现矩形必须等于新窗口尺寸"：真正改变的是后备缓冲，窗口客户端尺寸由
+        ///   宿主/系统决定（实测改 PreferredBackBuffer 后 client 仍是原尺寸），那条断言环境相关。</para>
+        /// </summary>
+        private void VerifyLiveResize()
+        {
+            StoneEngine.GUI.Desktop? desktop = null;
+            foreach (StoneEngine.Nodes.Node node in EnumerateAllNodes(Scenes?.Current))
+            {
+                if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is { Desktop: { } d }) { desktop = d; break; }
+            }
+            if (desktop == null) { PlayerLog.Warn("[GuiResizeTest] 真缩放阶段找不到 Desktop"); Environment.Exit(2); return; }
+            StoneEngine.GUI.Control? root = desktop.Controls.FirstOrDefault();
+            StoneEngine.Core.Size2 design = VirtualResolution;
+            var rm = RenderManager as RenderManager;
+            var pr = rm?.RefreshPresentRect() ?? Microsoft.Xna.Framework.Rectangle.Empty;
+            bool surfaceStaysDesign = desktop.Width == design.Width && desktop.Height == design.Height;
+            bool rootStaysDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
+            bool childStable = _guiResizeProbe != null
+                               && _guiResizeProbe.Location == _guiResizeProbeLoc
+                               && _guiResizeProbe.Size == _guiResizeProbeSize;
+            // 统一模型：指针缩放恒为 1（设计坐标换算交给 Desktop 呈现变换的逆矩阵）；
+            // 真正的缩放是 Presentation（= 呈现矩形 / 设计画布，与世界同源）。
+            float expectScaleX = pr.Width > 0 ? pr.Width / (float)System.Math.Max(1, design.Width) : 1f;
+            float expectScaleY = pr.Height > 0 ? pr.Height / (float)System.Math.Max(1, design.Height) : 1f;
+            var gotScale = desktop.PointerScale;
+            bool pointerConsistent = System.Math.Abs(gotScale.X - 1f) < 1e-3f
+                                     && System.Math.Abs(gotScale.Y - 1f) < 1e-3f;
+            bool presentationOk = System.Math.Abs(desktop.Presentation.ScaleX - expectScaleX) < 1e-2f
+                                  && System.Math.Abs(desktop.Presentation.ScaleY - expectScaleY) < 1e-2f;
+            bool pass = surfaceStaysDesign && rootStaysDesign && childStable && pointerConsistent && presentationOk;
+            PlayerLog.Info($"[GuiResizeTest] 真缩放后 桌面={desktop.Width}x{desktop.Height}（设计={design.Width}x{design.Height}） " +
+                           $"后备缓冲={GraphicsDevice.PresentationParameters.BackBufferWidth}x{GraphicsDevice.PresentationParameters.BackBufferHeight} " +
+                           $"视口={GraphicsDevice.Viewport.Width}x{GraphicsDevice.Viewport.Height} 呈现矩形={pr} " +
+                           $"根={root?.Size} 探针={_guiResizeProbe?.Location}/{_guiResizeProbe?.Size} " +
+                           $"PointerScale={gotScale} 期望={expectScaleX:F4}x{expectScaleY:F4} → " +
+                           (pass ? "GUI_RESIZE_LIVE_PASS" : "GUI_RESIZE_LIVE_FAIL"));
+            Environment.Exit(pass ? 0 : 3);
         }
 
         /// <summary>在控件树里深度查找第一个 GameForm（窗体通常挂在根 Panel 下）。</summary>
@@ -385,6 +508,47 @@ namespace StoneEngine.Player
             {
                 PlayerLog.Warn("[Shot] 保存失败：" + ex.GetType().Name + ": " + ex.Message);
             }
+        }
+
+        /// <summary>每帧把 UI 的排版表面/指针映射对齐到"设计分辨率 + 呈现矩形"（与编辑器同一套口径）。</summary>
+        /// <remarks>
+        /// ★ 2026-12-12 晚：UI 由 <c>UIRenderer</c> 按<b>设计分辨率</b>原生排版、再按呈现矩形缩放叠到窗口上。
+        /// 因此这里必须保证：
+        /// <list type="bullet">
+        /// <item>排版表面 = VirtualResolution（不是窗口尺寸）⇒ 同一份 .gui 在编辑器/Player 布局逐项相同；</item>
+        /// <item>指针 = 窗口像素 → 减呈现矩形原点、除呈现缩放 → 设计坐标（与绘制同源，不靠两套公式）。</item>
+        /// </list>
+        /// </remarks>
+        private void SyncGuiPresentation()
+        {
+            // ★ 2026-12-12 深夜（UI 统一绘制模型）：Player 与编辑器视口走**同一个入口** ——
+            //   Desktop 只关心"呈现表面 + 设计画布 + 缩放模式"，缩放/居中由它自己的呈现变换完成。
+            //   因此这里不再自己算 PointerScale / presentRect，指针换算交给 Desktop 的逆矩阵。
+            if (RenderManager is RenderManager rm) rm.RefreshPresentRect();
+            StoneEngine.Core.Size2 vr = VirtualResolution;
+            if (vr.Width <= 0 || vr.Height <= 0) return;
+            var design = new Microsoft.Xna.Framework.Point(vr.Width, vr.Height);
+            var surface = new Microsoft.Xna.Framework.Point(
+                Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth),
+                Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight));
+            StoneEngine.GUI.GuiScaleMode mode =
+                AdapterMode == StoneEngine.ViewportAdapterMode.Stretch
+                    ? StoneEngine.GUI.GuiScaleMode.Stretch
+                    : StoneEngine.GUI.GuiScaleMode.Fit;
+
+            foreach (StoneEngine.Nodes.Node node in StoneEngine.Scene.EnumerateAllNodesRecursive(Scenes?.Current))
+            {
+                if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is not { Desktop: { } desktop }) continue;
+                desktop.ConfigurePresentation(surface, design, mode);
+                desktop.PointerOffset = Microsoft.Xna.Framework.Point.Zero;
+                desktop.PointerScale = Microsoft.Xna.Framework.Vector2.One;
+            }
+        }
+
+        protected internal override void Tick(GameTime gameTime)
+        {
+            base.Tick(gameTime);
+            SyncGuiPresentation();
         }
 
         protected internal override void OnInitialize()

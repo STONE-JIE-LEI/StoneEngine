@@ -529,7 +529,7 @@ namespace StoneEngine.Rendering.Canvas
             {
                 SpriteBatch.Begin(SpriteSortMode.Immediate, BlendState.NonPremultiplied,
                     SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None,
-                    RasterizerState.CullNone, null, Transform);
+                    SpriteRenderConfiguration.EffectiveRasterizerState, null, Transform);
             }
         }
 

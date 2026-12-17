@@ -84,6 +84,8 @@ namespace StoneEngine.Rendering.Text
         /// <see cref="IFont.FontMetricsVersion"/> 会随之递增，Text 组件会自动重算布局缓存。
         /// 由共享 FontSystem 构造的实例（<see cref="FontStashSharpFont(FontSystem, float)"/>）不支持修改。
         /// </remarks>
+        /// <summary>该实例图集的光栅化倍率（构造时的 <c>FontResolutionFactor</c>）。</summary>
+        public float RasterScale => _factor;
         public float FontResolutionFactor
         {
             get => _factor;
@@ -165,9 +167,21 @@ namespace StoneEngine.Rendering.Text
             _factor = fontSystem.FontResolutionFactor;
             _resolvedFont = _fontSystem.GetFont(size);
             // 构造时自动赋予默认工厂：复用共享 FontSystem，按新字号克隆出独立实例。
+            // ★ 共享实例也必须带工厂：控件克隆出来的字体（Label/Button 用）若没有工厂，
+            //   动态超采样（TextSupersample）就拿不到"字号×N"的派生字体，只能默默退回旧行为。
             FontFactory = req => new FontStashSharpFont(_fontSystem, req.Size);
         }
 
+        /// <summary>
+        /// 墨迹顶部相对绘制原点的垂直偏移（FontStashSharp 的 <c>TextBounds</c> 给出的是字形四边盒，
+        /// 与它自己的绘制位置同源，因此可直接当作墨迹顶使用）。
+        /// </summary>
+        public float? MeasureInkTop(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            FontStashSharp.Bounds b = _resolvedFont.TextBounds(text, Vector2.Zero);
+            return b.Y;
+        }
         public Vector2 MeasureString(string text) => _resolvedFont.MeasureString(text);
 
         public Vector2 MeasureString(StringBuilder text) => _resolvedFont.MeasureString(text);

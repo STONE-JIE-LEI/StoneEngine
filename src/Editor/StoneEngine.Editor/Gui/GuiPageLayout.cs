@@ -33,7 +33,7 @@ namespace StoneEngine.Editor.Gui
             if (node == null || !GuiControlFactory.IsAutoSized(node.Type)) return null;
             if (!app.GuiPreview.TryGetControl(node, out Control? control) || control == null)
                 return null;
-            return app.GuiViewTransform.ToDesign(new Rectangle(control.AbsoluteLocation, control.Size));
+            return new Rectangle(control.AbsoluteLocation, control.Size);   // 已是设计坐标（统一绘制模型）
         }
 
         /// <summary>移除页面覆盖（离开 GUI 模式时，避免闭包留住旧会话）。</summary>
@@ -51,7 +51,7 @@ namespace StoneEngine.Editor.Gui
                 return null;
             // 页面内容区 = TabPage 的 AbsoluteLocation + Size（运行时已含页条偏移）。
             var bounds = new Rectangle(control.AbsoluteLocation, control.Size);
-            return app.GuiViewTransform.ToDesign(bounds);
+            return bounds;   // 已是设计坐标
         }
 
         /// <summary>页面是否可见（TabControl 只显示当前选中页）。</summary>
@@ -100,7 +100,7 @@ namespace StoneEngine.Editor.Gui
             }
             var rects = new List<Rectangle>();
             foreach (StoneEngine.GUI.Controls.TabPage page in tab.TabPageCollection)
-                rects.Add(app.GuiViewTransform.ToDesign(page.PageBounds));
+                rects.Add(page.PageBounds);   // 已是设计坐标
             return rects;
         }
     }

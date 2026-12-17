@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using StoneEngine.Animation;
+using StoneEngine.AI;
 using StoneEngine.Audio;
 using StoneEngine.Components;
 using StoneEngine.Core;
@@ -60,6 +61,38 @@ namespace StoneEngine.Editor.Play
                     return 2;
                 }
 
+                // MSDF 子集图集：工程启用了 MSDF 时，构建前检查字符集是否过期。
+                //   默认只告警（生成依赖 Node 工具，不能假设 CI 有）；
+                //   设 STONE_MSDF_AUTO=1 则自动重新生成（失败只告警，不阻断构建）。
+                if (MsdfSubsetService.IsEnabled(project) && MsdfSubsetService.IsStale(project, out string staleReason))
+                {
+                    string auto = Environment.GetEnvironmentVariable("STONE_MSDF_AUTO") ?? string.Empty;
+                    if (auto == "1")
+                    {
+                        string? regenError = MsdfSubsetService.Regenerate(project);
+                        Console.WriteLine(regenError == null
+                            ? "[构建] MSDF 子集已重新生成"
+                            : "[构建] MSDF 子集生成失败（继续用旧图集）：" + regenError);
+                    }
+                    else
+                    {
+                        Console.WriteLine("[构建] MSDF 子集可能过期：" + staleReason +
+                            "（跑 tools/gen-msdf-subset.ps1 或设 STONE_MSDF_AUTO=1 自动生成）");
+                    }
+                }
+                // ★ 构建前重扫 Content 并刷新 assets.json：
+                //   否则"资产改名/换扩展名"（例如 .json → .msdf）会让清单指向旧文件，构建直接报"资产文件缺失"。
+                try
+                {
+                    var manifestCatalog = new StoneEngine.Editor.Data.AssetCatalog();
+                    manifestCatalog.Load(project);
+                    manifestCatalog.WriteManifest();
+                Console.WriteLine("[构建] 资产清单已刷新（纹理 " + manifestCatalog.Textures.Count + " / 字体 " + manifestCatalog.Fonts.Count + "）");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("[构建] 资产清单刷新失败（继续用现有 assets.json）：" + ex.Message);
+                }
                 string entryRelative = PlayBuildPlanner.ResolveEntrySceneRelative(project, out string entryError);
                 if (!string.IsNullOrEmpty(entryError))
                 {
@@ -167,6 +200,9 @@ namespace StoneEngine.Editor.Play
             foreach (Assembly assembly in new[]
                      {
                          typeof(EngineGame).Assembly,
+                         // AI 模块：ChaseAgentComponent/AIPerceptionComponent/AIStateMachineComponent
+                         // 的 [SceneProperty(AssetType=NavGrid/AIStateMachine)] 是 .ainav/.aifsm 预检扫描的依据。
+                         typeof(AISystemInitializer).Assembly,
                          typeof(Camera2D).Assembly,
                          typeof(AudioSource).Assembly,
                          typeof(RigidBody2D).Assembly,

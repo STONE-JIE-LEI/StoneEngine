@@ -61,6 +61,12 @@ namespace StoneEngine.Core
         /// <para>与 <c>TileMap</c> 同构：节点只存资产名，内容与 IO 在资产/绑定器侧。</para>
         /// </summary>
         CanvasShape,
+
+        /// <summary>AI 导航网格资产（<c>.ainav</c>，JSON；由 ChaseAgentComponent / AIPerceptionComponent 绑定）。</summary>
+        NavGrid,
+
+        /// <summary>AI 状态机资产（<c>.aifsm</c>，JSON；由 AIStateMachineComponent 绑定；与动画状态机 .asm 独立）。</summary>
+        AIStateMachine,
     }
 
     /// <summary>

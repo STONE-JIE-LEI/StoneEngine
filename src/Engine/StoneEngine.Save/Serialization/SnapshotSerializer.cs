@@ -26,9 +26,16 @@ namespace StoneEngine.Save.Serialization
         }
 
         /// <summary>写出快照到流（后台线程安全）。</summary>
+        /// <remarks>
+        /// 文件尾 8 字节 = <c>'E','N','D','!'</c> + <c>uint32 CRC32</c>（小端）。
+        /// CRC 覆盖<b>文件尾之前的全部字节</b>（全局头 → 覆盖块清单），由 <see cref="Crc32WriteStream"/>
+        /// 边写边算，不需要二次遍历或整份拷贝。读取侧由 <see cref="SaveFileReader"/> 校验；
+        /// 旧档（占位 CRC=0）按兼容路径跳过校验。
+        /// </remarks>
         public static void Write(Snapshot.SaveSnapshot snapshot, Stream stream, List<string> typeTable)
         {
-            using var bw = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+            using var crcStream = new Crc32WriteStream(stream);
+            using var bw = new BinaryWriter(crcStream, Encoding.UTF8, leaveOpen: true);
 
             // 1) 头部
             var header = new SaveHeader
@@ -62,9 +69,12 @@ namespace StoneEngine.Save.Serialization
             // 6) 覆盖块清单
             WriteChunkManifest(bw, snapshot.Chunks);
 
-            // 7) 文件尾
+            // 7) 文件尾：先冻结正文 CRC，再写 'END!' + CRC32（小端）
+            //    注意：crcStream 仍会统计随后的文件尾字节，但此处已提前捕获 Checksum，不受影响。
+            bw.Flush();
+            uint checksum = crcStream.Checksum;
             bw.Write(SaveFormat.FooterMagic);
-            bw.Write(0u);   // CRC32 占位（后续版本启用）
+            bw.Write(checksum);
             bw.Flush();
         }
 

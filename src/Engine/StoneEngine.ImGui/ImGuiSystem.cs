@@ -26,17 +26,222 @@ namespace StoneEngine.ImGui
     /// </summary>
     public sealed class ImGuiSystem : DrawableGameComponent, IImGuiSystem
     {
+        /// <summary>
+        /// 引擎内置字体字节提供者（由宿主注入：<c>FontLoader.LoadBuiltinFontBytes</c>）。
+        /// 编辑器把它喂给 ImGui 图集，保证"编辑器 UI / 游戏 UI / Player"引用<b>同一个字体文件</b>。
+        /// </summary>
+        public static Func<byte[]>? EmbeddedFontProvider { get; set; }
+
         private readonly EngineGame _engine;
         private ImGuiRenderer? _renderer;
         private readonly Dictionary<nint, Texture2D> _textures = new();
         private nint _textureCounter;
         private bool _ownsContext;
 
+        // ==================== IME 输入桥 ====================
+        // 与 GUI 桌面共用窗口级共享钩子：MonoGame 的 Window.TextInput 只覆盖 WM_CHAR，
+        // 中文输入法的 WM_IME_COMPOSITION 确认结果由共享钩子按消费者派发到这里。
+        private IMEWindowHook? _imeHook;
+        private IMEWindowHook.Consumer? _imeConsumer;
+        private SetPlatformImeDataDelegate? _imeDataCallback;
+        private bool _imguiImeVisible;
+        private System.Numerics.Vector2 _imguiImePos;
+        private float _imguiImeLineHeight;
+
         /// <summary>
-        /// UI 缩放（DPI；1 = 96 DPI / 100%）。写到 <c>io.FontGlobalScale</c>：
-        /// 字体图集不重建，仅按比例放大文本（高 DPI 下可读性更好；控件 padding 不变）。
+        /// UI 缩放目标值（DPI；1 = 96 DPI / 100%）。
+        /// <para>
+        /// ★ 2026-12-15（运行时缩放崩溃修复）：setter <b>只记录目标值并置 pending</b>，绝不在 ImGui 帧内
+        /// （<see cref="OnFrame"/> / 菜单点击）同步重建字体图集 —— Dear ImGui 在 <c>NewFrame()</c> 到
+        /// <c>EndFrame/Render()</c> 之间会锁住 <c>ImFontAtlas</c>，帧内调用 <c>ClearFonts/GetTexDataAsRGBA32</c>
+        /// 会触发 cimgui 断言（<c>Cannot modify a locked ImFontAtlas between NewFrame() and EndFrame/Render()</c>）。
+        /// 真正的 style 增量缩放 + 字体图集重建延迟到下一次 <see cref="BeforeLayout"/> 开头
+        /// （<c>ImGui.NewFrame()</c> 之前）由 <see cref="ApplyPendingUiScale"/> 执行。
+        /// </para>
+        /// <para>
+        /// ★ 2026-12-13：字号 = 18 × 缩放真实光栅化 + <c>Style.ScaleAllSizes</c> 同步增量缩放（旧实现只写
+        /// <c>io.FontGlobalScale</c>，位图放大发糊）。getter 返回<b>目标值</b>（菜单勾选即时反馈）；
+        /// 实际生效值见 <see cref="AppliedUiScale"/>。
+        /// </para>
         /// </summary>
-        public float UiScale { get; set; } = 1f;
+        public float UiScale
+        {
+            get => _uiScale;
+            set
+            {
+                float v = Math.Clamp(value, 0.75f, 3f);
+                if (MathF.Abs(v - _uiScale) < 0.01f) return;
+                _uiScale = v;
+                _pendingUiScaleApply = true; // 仅记录目标值；下一次 BeforeLayout（NewFrame 前）应用
+            }
+        }
+
+        /// <summary>进程启动时的默认 UI 缩放（编辑器按 Windows DPI 设置，CLI 可覆盖）。</summary>
+        public static float DefaultUiScale { get; set; } = 1f;
+
+        private float _uiScale = Math.Clamp(DefaultUiScale, 0.75f, 3f);
+        private float _appliedUiScale = Math.Clamp(DefaultUiScale, 0.75f, 3f);
+        private float _styleScaleApplied = 1f;
+        private bool _pendingUiScaleApply;
+        private int _fontAtlasGeneration;
+        private nint _fontAtlasTextureId;
+        private Texture2D? _fontAtlasTexture;
+        private string? _lastUiScaleError;
+        private byte[]? _baseStyleBytes;
+        private bool _hasBaseStyle;
+
+        /// <summary>
+        /// 实际已生效的 UI 缩放（下一次 <see cref="BeforeLayout"/> 应用后更新；自检/诊断用）。
+        /// 启动时等于 <see cref="DefaultUiScale"/>（style 与字体图集在首帧前已按它构建）。
+        /// </summary>
+        public float AppliedUiScale => _appliedUiScale;
+
+        /// <summary>
+        /// 字体图集重建代数：初始构建为 1；此后每次成功按新缩放重建图集 +1
+        /// （快速连续切换同一帧只应用最后值 ⇒ 至多 +1；净切换回原值不重建 ⇒ 不增）。
+        /// 自检可用它判断"图集确实重建过、且只重建一次"。
+        /// </summary>
+        public int FontAtlasGeneration => _fontAtlasGeneration;
+
+        /// <summary>是否存在尚未应用的 UI 缩放目标（setter 置位；<see cref="BeforeLayout"/> 应用后或应用失败后清除）。</summary>
+        public bool UiScaleApplyPending => _pendingUiScaleApply;
+
+        /// <summary>已注册纹理数量（用户纹理 + 本类自持字体图集；诊断旧图集是否残留 / 用户纹理是否被误删）。</summary>
+        public int RegisteredTextureCount => _textures.Count;
+
+        /// <summary>当前字体图集纹理 ID（0 = 尚未构建；诊断用）。</summary>
+        public nint FontAtlasTextureId => _fontAtlasTextureId;
+
+        /// <summary>最近一次 UI 缩放应用失败的错误信息；成功后清空（诊断用）。</summary>
+        public string? LastUiScaleError => _lastUiScaleError;
+
+        /// <summary>给定缩放下的 ImGui 字体像素字号（基准 18px × 缩放）。</summary>
+        private static float FontPixelsFor(float scale) => 18f * scale;
+
+        /// <summary>当前目标缩放下的字体像素字号（初始化构建用）。</summary>
+        private float FontPixels => FontPixelsFor(_uiScale);
+
+        /// <summary>
+        /// 在 <c>ImGui.NewFrame()</c> <b>之前</b>应用待生效的 UI 缩放：重建/上传字体图集 → 按增量缩放 style →
+        /// 更新 <see cref="AppliedUiScale"/> 与 <see cref="FontAtlasGeneration"/>。
+        /// <para>
+        /// 幂等：无 pending 时直接返回；同一帧内多次设置只应用最后的 <see cref="UiScale"/> 目标；
+        /// 目标与已生效值相同（快速切走又切回）不重建图集。
+        /// 异常安全：图集重建失败只记录 <see cref="LastUiScaleError"/> 并尽量恢复旧缩放图集，
+        /// 不让异常冒泡到渲染循环（下一帧仍可正常绘制 / 再次切换可重试）。
+        /// </para>
+        /// </summary>
+        private void ApplyPendingUiScale()
+        {
+            if (!_pendingUiScaleApply) return;
+            _pendingUiScaleApply = false; // 先清：无论成败本帧不再重复尝试（异常不每帧刷屏）
+            if (!IsInited || _renderer == null) return;
+
+            float target = _uiScale;
+            if (MathF.Abs(target - _appliedUiScale) < 0.001f) return; // 净变化为 0：不重建
+
+            try
+            {
+                // ① 重建并上传字体图集（NewFrame 前：图集未锁定；旧图集纹理在换用新纹理之后才释放）
+                RebuildFontAtlas(target);
+                // ② style：先恢复启动基准快照，再按目标缩放一次性 ScaleAllSizes
+                //    （ImGui 的 ScaleAllSizes 对部分字段取整；若按增量反复缩放会累乘漂移，如 3 → 3.75→3 → /1.25→2）
+                float delta = target / MathF.Max(0.01f, _styleScaleApplied);
+                ApplyStyleScale(target);
+                _styleScaleApplied = target;
+                _appliedUiScale = target;
+                _fontAtlasGeneration++;
+                _lastUiScaleError = null;
+                Console.WriteLine($"[ImGui] 应用 UI 缩放 {target:0.##}×（style 相对上次={delta:0.###}，字体 {FontPixelsFor(target):0.#}px，图集重建 gen={_fontAtlasGeneration}）");
+            }
+            catch (Exception ex)
+            {
+                _lastUiScaleError = ex.GetType().Name + ": " + ex.Message;
+                Console.Error.WriteLine($"[ImGui] 应用 UI 缩放 {target:0.##}× 失败（保持 {_appliedUiScale:0.##}×）：" + ex);
+                // 图集字体可能已被 ClearFonts 清掉：尽量按旧缩放重建一次，保证后续帧仍可绘制
+                try
+                {
+                    RebuildFontAtlas(_appliedUiScale);
+                    _fontAtlasGeneration++;
+                    Console.Error.WriteLine($"[ImGui] 已恢复旧缩放图集 {_appliedUiScale:0.##}×（gen={_fontAtlasGeneration}）");
+                }
+                catch (Exception ex2)
+                {
+                    Console.Error.WriteLine("[ImGui] 恢复旧缩放图集失败：" + ex2.Message);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 启动时应用 <see cref="DefaultUiScale"/> 对应的 style 增量缩放（字体图集在
+        /// <see cref="LoadFontsAndBuildAtlas"/> 中已按 <c>FontPixels</c> 真实字号构建）。
+        /// 只能在 <c>ImGui.NewFrame()</c> 之前调用。
+        /// </summary>
+        private void ApplyStartupStyleScale()
+        {
+            try
+            {
+                ApplyStyleScale(_uiScale);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[ImGui] 启动 style 缩放失败：" + ex.Message);
+            }
+            _styleScaleApplied = _uiScale;
+            _appliedUiScale = _uiScale;
+            if (_fontAtlasGeneration < 1) _fontAtlasGeneration = 1;
+            _pendingUiScaleApply = false;
+            if (MathF.Abs(_uiScale - 1f) > 1e-3f)
+                Console.WriteLine($"[ImGui] 启动 UI 缩放 {_uiScale:0.##}×（style 已按基准缩放，字体 {FontPixelsFor(_uiScale):0.#}px，图集 gen={_fontAtlasGeneration}）");
+        }
+
+        /// <summary>
+        /// 捕获 <b>未缩放</b> 的样式基准快照（暗色主题 + 自定义配色设置完成、任何 ScaleAllSizes 之前）。
+        /// 用原始字节拷贝（<c>sizeof(ImGuiStyle)</c>）而非逐字段复制：ImGuiStyle 为 blittable 结构，
+        /// 整体快照保证每次缩放都从同一基准出发（无累乘/取整漂移），且不依赖 ImGui.NET 字段生成细节。
+        /// </summary>
+        private unsafe void CaptureBaseStyle()
+        {
+            try
+            {
+                var style = ImGuiNET.ImGui.GetStyle();
+                int size = sizeof(ImGuiStyle);
+                var bytes = new byte[size];
+                fixed (byte* dst = bytes)
+                {
+                    Buffer.MemoryCopy(style.NativePtr, dst, size, size);
+                }
+                _baseStyleBytes = bytes;
+                _hasBaseStyle = true;
+            }
+            catch (Exception ex)
+            {
+                _hasBaseStyle = false;
+                Console.Error.WriteLine("[ImGui] 捕获样式基准快照失败（将退回增量缩放）：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 把样式设为「基准快照 × targetScale」：先恢复启动基准，再一次性 <c>ScaleAllSizes(target)</c>。
+        /// 这样 style 是目标缩放的纯函数（1.0→1.25→1.0 精确回到基准，不因 ImGui 取整而漂移）。
+        /// 只能在 <c>ImGui.NewFrame()</c> 之前调用。无基准快照时退回按上次倍率的增量缩放。
+        /// </summary>
+        private unsafe void ApplyStyleScale(float targetScale)
+        {
+            var style = ImGuiNET.ImGui.GetStyle();
+            if (_hasBaseStyle && _baseStyleBytes != null)
+            {
+                fixed (byte* src = _baseStyleBytes)
+                {
+                    Buffer.MemoryCopy(src, style.NativePtr, _baseStyleBytes.Length, _baseStyleBytes.Length);
+                }
+                if (MathF.Abs(targetScale - 1f) > 1e-4f) style.ScaleAllSizes(targetScale);
+                return;
+            }
+            // 回退：无基准快照（理论上不会发生）时按增量缩放，至少保证单次切换正确
+            float delta = targetScale / MathF.Max(0.01f, _styleScaleApplied);
+            if (MathF.Abs(delta - 1f) > 1e-4f) style.ScaleAllSizes(delta);
+        }
 
         /// <summary>
         /// 鼠标位置无效哨兵（对齐 Dear ImGui 后端惯例 <c>-FLT_MAX</c>；数值上等于 <see cref="float.MinValue"/>）。
@@ -129,18 +334,34 @@ namespace StoneEngine.ImGui
             // 输入光标：复用 Text 色（纯白），确保在深色 FrameBg 上清晰可见
             style.Colors[(int)ImGuiCol.Text] = new System.Numerics.Vector4(1.00f, 1.00f, 1.00f, 1.00f);
 
+            // 记录未缩放样式基准（暗色主题 + 自定义配色之后、任何 ScaleAllSizes 之前）
+            CaptureBaseStyle();
+
             _renderer = new ImGuiRenderer(GraphicsDevice, id => _textures.TryGetValue(id, out var t) ? t : null);
 
             // —— 字体 + 图集：系统 TrueType 中文字体（候选尝试）→ 构建校验 → 上传 GPU ——
+            //    （按 FontPixels = 18 × DefaultUiScale 真实字号构建；随后应用 style 增量缩放，启动即正确）
             LoadFontsAndBuildAtlas(io);
+            ApplyStartupStyleScale();
 
             // 字符输入事件（含 IME 上屏字符）：键盘原始状态不携带字符，靠窗口文本输入事件补充
             _engine.Window.TextInput += OnTextInput;
             IsInited = true;
+
+            // IME 桥：注册为共享钩子的消费者。ImGui 文本框获得焦点时窗口 IME 保持启用
+            // （即使同一窗口的 GUI 桌面没有文本框焦点，也不会再把整个窗口的 IME 关掉）。
+            _imeHook = IMEWindowHook.Shared;
+            _imeConsumer = _imeHook.RegisterConsumer(
+                "ImGui",
+                () => IsInited && _engine.IsInputFocused && ImGuiNET.ImGui.GetIO().WantTextInput,
+                OnImeText,
+                GetPlatformImePosition);
+            InstallPlatformImeDataHook();
+            UpdateImeState();
         }
 
         /// <summary>
-        /// 加载 UI 字体并构建/上传字体图集。
+        /// 加载 UI 字体并构建/上传字体图集（仅后端初始化阶段调用；运行时缩放重建走 <see cref="RebuildFontAtlas"/>）。
         /// <para>
         /// ★ 为什么不用引擎内置思源黑体：它是 CFF 轮廓（OTTO）的 OpenType，而 ImGui 内置的
         /// stb_truetype 仅支持 TrueType 轮廓——<c>AddFontFromMemoryTTF</c> 登记成功但 build 时
@@ -153,60 +374,162 @@ namespace StoneEngine.ImGui
         /// </summary>
         private unsafe void LoadFontsAndBuildAtlas(ImGuiIOPtr io)
         {
-            string fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-            string[] candidates =
+            RebuildFontAtlas(_uiScale);
+            _fontAtlasGeneration = 1;
+            _appliedUiScale = _uiScale;
+        }
+
+        /// <summary>
+        /// 按指定缩放重建字体图集并上传 GPU（<b>必须在 ImGui 帧外调用</b>：<see cref="BeforeLayout"/> 开头 /
+        /// 后端初始化阶段；帧内 <c>ImFontAtlas</c> 被锁定，调用会触发 cimgui 断言）。
+        /// <para>
+        /// 旧字体图集纹理只有在新区集上传成功并 <c>SetTexID</c> 之后才反注册 + Dispose
+        /// （只动本类自持的字体图集纹理，不触碰通过 <see cref="RegisterTexture"/> 注册的用户纹理）；
+        /// 异常时旧纹理保持注册且新纹理被清理。
+        /// </para>
+        /// <para>
+        /// 注意：本方法只替换图集与纹理，不改 style / 不改 <see cref="AppliedUiScale"/> / 不递增
+        /// <see cref="FontAtlasGeneration"/>（由调用方在整体成功后统一提交，便于异常回滚）。
+        /// </para>
+        /// </summary>
+        /// <param name="targetScale">目标 UI 缩放（字体像素字号 = 18 × targetScale）。</param>
+        private void RebuildFontAtlas(float targetScale)
+        {
+            var io = ImGuiNET.ImGui.GetIO();
+            BuildAtlasPixels(io, FontPixelsFor(targetScale), dumpDebugPng: _fontAtlasGeneration == 0, out byte[] atlasBytes, out int atlasW, out int atlasH, out string source);
+
+            // 先创建并填充新纹理（失败时释放半成品，旧图集纹理与 TexID 保持原样）
+            var newAtlas = new Texture2D(GraphicsDevice, atlasW, atlasH, false, SurfaceFormat.Color);
+            try
             {
-                System.IO.Path.Combine(fontsDir, "msyh.ttc"),
-                System.IO.Path.Combine(fontsDir, "simhei.ttf"),
-                System.IO.Path.Combine(fontsDir, "simsun.ttc"),
-            };
+                newAtlas.SetData(atlasBytes);
+            }
+            catch
+            {
+                newAtlas.Dispose();
+                throw;
+            }
+
+            nint newId = RegisterTexture(newAtlas);
+            nint oldId = _fontAtlasTextureId;
+            Texture2D? oldAtlas = _fontAtlasTexture;
+
+            // 切换：ImGui 指向新图集 → 记录自持引用 → 释放 ImGui 内部 CPU 像素 → 反注册/释放旧图集纹理
+            io.Fonts.SetTexID(newId);
+            _fontAtlasTextureId = newId;
+            _fontAtlasTexture = newAtlas;
+            io.Fonts.ClearTexData();
+            if (oldId != 0) _textures.Remove(oldId);
+            if (oldAtlas != null)
+            {
+                try { oldAtlas.Dispose(); } catch { /* 旧图集释放失败不影响新图集 */ }
+            }
+
+            Console.WriteLine("[ImGui] UI 字体：" + source + $"（缩放 {targetScale:0.##}×，字号 {FontPixelsFor(targetScale):0.#}px，图集 {atlasW}x{atlasH}）");
+        }
+
+        /// <summary>
+        /// 仅 CPU 侧：清空字体 → 按候选顺序加载中文字体（内置思源黑体 → 系统字体 → 默认字体）→
+        /// 构建图集并拷出 RGBA 像素。不创建 GPU 纹理、不改 TexID（供初始化与运行时重建共用）。
+        /// <para>
+        /// ★ 清空必须用 <c>Fonts.Clear()</c>：ImGui 1.91.6 的 <c>ClearFonts()</c> 后再次
+        /// <c>GetTexDataAsRGBA32()</c> 会卡死（独立最小探针实测；<c>Clear()</c> 正常，且会重置 TexID=0，
+        /// 随后由 <see cref="RebuildFontAtlas"/> 重新 <c>SetTexID</c>）。
+        /// </para>
+        /// </summary>
+        private unsafe void BuildAtlasPixels(ImGuiIOPtr io, float fontPixels, bool dumpDebugPng, out byte[] atlasBytes, out int atlasW, out int atlasH, out string source)
+        {
             // ChineseFull（完整 CJK 表 ~2 万字）而非 SimplifiedCommon（2500 常用字）：
             // 编辑器 UI 文案含次常用字（辑/拽等），常用字表会渲染为 "?" fallback
             nint ranges = io.Fonts.GetGlyphRangesChineseFull();
-
             bool loaded = false;
-            string? usedPath = null;
-            foreach (var path in candidates)
-            {
-                if (!System.IO.File.Exists(path)) continue;
-                io.Fonts.ClearFonts();
-                var cfg = new ImFontConfigPtr(ImGuiNative.ImFontConfig_ImFontConfig());
-                cfg.SizePixels = 18f;
-                var font = io.Fonts.AddFontFromFileTTF(path, cfg.SizePixels, cfg, ranges);
-                if (font.NativePtr == null) continue;
+            source = "";
 
-                // 试构建：触发 stbtt 解析；IsLoaded == build 成功（失败字体不会有 ContainerAtlas）
-                io.Fonts.GetTexDataAsRGBA32(out byte* _px, out int _w, out int _h);
-                if (font.IsLoaded())
+            // ★ 1) 引擎内置思源黑体（TrueType 轮廓）：与游戏 UI / Player 同一个字体文件，
+            //    商用授权只需覆盖这一份（SIL OFL），不依赖 Windows 的 msyh/simhei。
+            byte[]? embedded = EmbeddedFontProvider?.Invoke();
+            if (embedded is { Length: > 0 })
+            {
+                io.Fonts.Clear();
+                var cfg = new ImFontConfigPtr(ImGuiNative.ImFontConfig_ImFontConfig());
+                // ★ 关键：托管数组由 GCHandle 固定、不归 ImGui 所有。ImFontConfig 默认 FontDataOwnedByAtlas=true，
+                //   重建时 Clear() 会 IM_FREE 这个 pinned 托管指针 → 堆损坏/挂起（已用独立探针定位）。
+                //   置 false 后 ImGui 不会 free 它；我们只在构建期使用该字节数组。
+                cfg.FontDataOwnedByAtlas = false;
+                cfg.SizePixels = fontPixels;
+                var pin = GCHandle.Alloc(embedded, GCHandleType.Pinned);
+                try
                 {
-                    loaded = true;
-                    usedPath = path;
-                    Console.WriteLine($"[ImGui] 字体构建成功：字形数={font.Glyphs.Size}（≈2500+ 表示中文已入集）");
-                    break;
+                    var font = io.Fonts.AddFontFromMemoryTTF(pin.AddrOfPinnedObject(), embedded.Length,
+                        cfg.SizePixels, cfg, ranges);
+                    if (font.NativePtr != null)
+                    {
+                        // 试构建：触发 stbtt 解析；IsLoaded == build 成功（失败字体不会有 ContainerAtlas）
+                        io.Fonts.GetTexDataAsRGBA32(out byte* _px, out int _w, out int _h);
+                        if (font.IsLoaded())
+                        {
+                            loaded = true;
+                            source = $"引擎内置思源黑体（{embedded.Length / 1024} KB，字形数={font.Glyphs.Size}）";
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("[ImGui] 内置字体加载失败：" + ex.Message);
+                }
+                finally
+                {
+                    pin.Free();
+                }
+            }
+
+            // 2) 回退：系统中文 TrueType（仅当没有内置字节或解析失败）。
+            if (!loaded)
+            {
+                string fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+                string[] candidates =
+                {
+                    System.IO.Path.Combine(fontsDir, "msyh.ttc"),
+                    System.IO.Path.Combine(fontsDir, "simhei.ttf"),
+                    System.IO.Path.Combine(fontsDir, "simsun.ttc"),
+                };
+                foreach (var path in candidates)
+                {
+                    if (!System.IO.File.Exists(path)) continue;
+                    io.Fonts.Clear();
+                    var fileCfg = new ImFontConfigPtr(ImGuiNative.ImFontConfig_ImFontConfig());
+                    fileCfg.SizePixels = fontPixels;
+                    var font = io.Fonts.AddFontFromFileTTF(path, fileCfg.SizePixels, fileCfg, ranges);
+                    if (font.NativePtr == null) continue;
+                    io.Fonts.GetTexDataAsRGBA32(out byte* _px, out int _w, out int _h);
+                    if (font.IsLoaded())
+                    {
+                        loaded = true;
+                        source = "系统字体 " + System.IO.Path.GetFileName(path) + "（回退；商用需自行确认授权）";
+                        break;
+                    }
                 }
             }
 
             if (!loaded)
             {
                 Console.Error.WriteLine("[ImGui] 未找到可用中文字体（msyh/simhei/simsun），回退默认字体（中文将显示为方块）");
-                io.Fonts.ClearFonts();
+                io.Fonts.Clear();
                 io.Fonts.AddFontDefault();
             }
-            else
-            {
-                Console.WriteLine("[ImGui] UI 字体：" + usedPath);
-            }
 
-            // —— 上传最终图集（GetTexDataAsRGBA32 已 build，此处取像素转 Texture2D）——
-            byte[] atlasBytes;
-            int atlasW, atlasH;
+            // —— 取最终图集像素（GetTexDataAsRGBA32 已 build）——
             io.Fonts.GetTexDataAsRGBA32(out byte* pixels, out atlasW, out atlasH);
             atlasBytes = new byte[atlasW * atlasH * 4];
             Marshal.Copy((IntPtr)pixels, atlasBytes, 0, atlasBytes.Length);
-            var atlas = new Texture2D(GraphicsDevice, atlasW, atlasH, false, SurfaceFormat.Color);
-            atlas.SetData(atlasBytes);
 
-            // 调试：把字体图集存盘（RGBA→BGRA 后存 PNG），肉眼确认字形排布无重叠/错位
+            // 仅首次构建落盘调试 PNG（4096×4096 PNG 编码耗时 ~1s）；运行时缩放重建跳过以缩短切换延迟。
+            if (dumpDebugPng) DumpAtlasDebugPng(atlasBytes, atlasW, atlasH);
+        }
+
+        /// <summary>调试：把字体图集存盘（RGBA→BGRA 后存 PNG），肉眼确认字形排布无重叠/错位；失败不影响主流程。</summary>
+        private static void DumpAtlasDebugPng(byte[] atlasBytes, int atlasW, int atlasH)
+        {
             try
             {
                 string dbgPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "stone_font_atlas.png");
@@ -227,12 +550,19 @@ namespace StoneEngine.ImGui
                 Console.WriteLine($"[ImGui] 字体图集调试图：{dbgPath}（{atlasW}x{atlasH}）");
             }
             catch { /* 存盘失败不影响主流程 */ }
-            io.Fonts.SetTexID(RegisterTexture(atlas));
-            io.Fonts.ClearTexData();
         }
 
         /// <inheritdoc />
-        public override void Draw(GameTime gameTime)
+        public override void Draw(GameTime gameTime) => RenderFrame(gameTime);
+
+        /// <summary>
+        /// 单独渲染一帧 ImGui（含 <see cref="OnFrame"/> 面板回调）。
+        /// <para>
+        /// ★ 失焦重绘用：MonoGame 在窗口不活跃时会跳过整个 Draw（连同 DrawableGameComponent 的
+        /// Component.Draw），此时由宿主在 Update 里主动调本方法，面板/日志/动画才不会"冻住"。
+        /// </para>
+        /// </summary>
+        public void RenderFrame(GameTime gameTime)
         {
             if (!IsInited || _renderer == null) return;
             BeforeLayout(gameTime);
@@ -247,6 +577,9 @@ namespace StoneEngine.ImGui
                 Console.Error.WriteLine("[ImGui] 面板绘制异常（已跳过当帧剩余 UI）：" + ex);
             }
             AfterLayout();
+            // 帧末刷新共享 IME 钩子：此时 io.WantTextInput 已按本帧最终状态更新，
+            // 下一帧消息泵到来前窗口 IME 的启停与候选框位置即已正确。
+            UpdateImeState();
             CaptureBackBufferIfRequested();
         }
 
@@ -326,8 +659,11 @@ namespace StoneEngine.ImGui
                 var rect = new System.Drawing.Rectangle(0, 0, w, h);
                 var bd = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.WriteOnly,
                     System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                // ★ 通道序：GDI Format32bppArgb 的内存布局是 AARRGGBB，而 XNA Color 是 R,G,B,A 四字节
+                //   ⇒ int 必须是 (A<<24 | R<<16 | G<<8 | B)。曾写成 B<<16 | R（R/B 互换），
+                //   截图里的红/蓝会互换 —— 取证图与屏幕不一致，误导判断。
                 Marshal.Copy(
-                    data.Select(c => (int)(c.A << 24 | c.B << 16 | c.G << 8 | c.R)).ToArray(),
+                    data.Select(c => (int)(c.A << 24 | c.R << 16 | c.G << 8 | c.B)).ToArray(),
                     0, bd.Scan0, data.Length);
                 bmp.UnlockBits(bd);
                 string? dir = System.IO.Path.GetDirectoryName(path);
@@ -387,8 +723,11 @@ namespace StoneEngine.ImGui
         /// <summary>组帧：刷新 IO（尺寸/时间/键鼠状态）并 <c>ImGui.NewFrame()</c>。</summary>
         public void BeforeLayout(GameTime gameTime)
         {
+            // ★ 运行时 UI 缩放延迟应用：必须在 ImGui.NewFrame() 之前（帧内 ImFontAtlas 被锁定，重建会触发 cimgui 断言）
+            ApplyPendingUiScale();
+
             var io = ImGuiNET.ImGui.GetIO();
-            io.FontGlobalScale = UiScale;
+            io.FontGlobalScale = 1f;   // 字号已在图集里按 UiScale 光栅化，避免二次放大发糊
             var bounds = _engine.Window.ClientBounds;
             io.DisplaySize = new System.Numerics.Vector2(bounds.Width, bounds.Height);
 
@@ -490,6 +829,96 @@ namespace StoneEngine.ImGui
             ImGuiNET.ImGui.GetIO().AddInputCharacter(e.Character);
         }
 
+        /// <summary>
+        /// 共享 IME 钩子回传的确认字符（中文等输入法上屏结果）。
+        /// 与 <see cref="OnTextInput"/> 走同一条 ImGui 字符输入队列；共享钩子已拦截
+        /// WM_IME_COMPOSITION 的结果字符串，因此不会与 Window.TextInput 重复。
+        /// </summary>
+        private void OnImeText(char c)
+        {
+            if (!IsInited) return;
+            ImGuiNET.ImGui.GetIO().AddInputCharacter(c);
+        }
+
+        /// <summary>每帧驱动共享 IME 钩子（挂载兜底 + 消费者需求并集 + 候选框定位）。</summary>
+        private void UpdateImeState()
+        {
+            if (_imeHook == null) return;
+            IntPtr handle;
+            try { handle = _engine.Window.Handle; }
+            catch { return; }
+            if (handle == IntPtr.Zero) return;
+            _imeHook.UpdateState(handle);
+        }
+
+        /// <summary>
+        /// 供共享 IME 钩子定位组合/候选窗口的 ImGui 文本光标位置（窗口客户区坐标）。
+        /// 数据来自 ImGui 的 <c>Platform_SetImeDataFn</c> 回调；单视口模式下
+        /// <c>InputPos</c> 即客户区坐标，y 加上行高让候选框落在文本行下方。
+        /// </summary>
+        private System.Drawing.Point? GetPlatformImePosition()
+        {
+            if (!_imguiImeVisible) return null;
+            int x = (int)MathF.Round(_imguiImePos.X);
+            int y = (int)MathF.Round(_imguiImePos.Y + MathF.Max(0f, _imguiImeLineHeight));
+            return new System.Drawing.Point(x, y);
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void SetPlatformImeDataDelegate(IntPtr ctx, IntPtr viewport, IntPtr data);
+
+        /// <summary>
+        /// ImGui 1.91 的 <c>ImGuiPlatformImeData</c> 原生布局：
+        /// <c>bool WantVisible</c>（1 字节 + 3 字节对齐）、<c>ImVec2 InputPos</c>、<c>float InputLineHeight</c>。
+        /// </summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PlatformImeDataNative
+        {
+            public byte WantVisible;
+            public float InputPosX;
+            public float InputPosY;
+            public float InputLineHeight;
+        }
+
+        /// <summary>
+        /// 安装 ImGui 的 platform IME 数据回调（等价于官方 Win32 后端的
+        /// <c>ImGui_ImplWin32_SetImeInputPos</c> 数据来源）。失败不影响文字输入本身。
+        /// </summary>
+        private void InstallPlatformImeDataHook()
+        {
+            try
+            {
+                _imeDataCallback = OnPlatformImeData;
+                ImGuiNET.ImGui.GetPlatformIO().Platform_SetImeDataFn =
+                    Marshal.GetFunctionPointerForDelegate(_imeDataCallback);
+            }
+            catch (Exception ex)
+            {
+                _imeDataCallback = null;
+                Console.Error.WriteLine("[ImGui] 安装 IME 平台数据回调失败：" + ex.Message);
+            }
+        }
+
+        private void OnPlatformImeData(IntPtr ctx, IntPtr viewport, IntPtr data)
+        {
+            try
+            {
+                if (data == IntPtr.Zero)
+                {
+                    _imguiImeVisible = false;
+                    return;
+                }
+                var d = Marshal.PtrToStructure<PlatformImeDataNative>(data);
+                _imguiImeVisible = d.WantVisible != 0;
+                _imguiImePos = new System.Numerics.Vector2(d.InputPosX, d.InputPosY);
+                _imguiImeLineHeight = d.InputLineHeight;
+            }
+            catch
+            {
+                _imguiImeVisible = false;
+            }
+        }
+
         /// <inheritdoc />
         /// <summary>imgui.ini 的绝对路径（布局持久化）。由宿主经 <see cref="UseIniFile"/> 指定。</summary>
         private string? _iniFilePath;
@@ -497,6 +926,12 @@ namespace StoneEngine.ImGui
         /// <summary>
         /// 指定布局文件路径并<b>立即读取</b>（存在时）。供宿主把布局切到工程目录等位置。
         /// <para>切工程时调用即可让该工程使用自己的布局；不存在的文件视为"该工程尚无布局"。</para>
+        /// <para>
+        /// ★ 2026-12-15 修复：目标 ini 不存在时旧实现<b>什么都不做</b>，于是此前加载的布局
+        /// （上一个工程 / 运行目录残留的 <c>imgui.ini</c>）会继续生效 —— 违背"尚无布局"语义。
+        /// 自检临时工程因此继承了运行目录里被用户停靠过的旧布局，AI 工作台冒烟在停靠态下
+        /// 页签轮换失败（干净 ini 下 253 PASS，带旧 ini 则稳定 FAIL）。现改为清空布局设置回到默认。
+        /// </para>
         /// </summary>
         public void UseIniFile(string path)
         {
@@ -506,6 +941,8 @@ namespace StoneEngine.ImGui
             {
                 if (System.IO.File.Exists(path))
                     ImGuiNET.ImGui.LoadIniSettingsFromDisk(path);
+                else
+                    ImGuiNET.ImGui.LoadIniSettingsFromMemory(string.Empty, 0); // 空串 = 清空全部布局设置
             }
             catch (Exception ex)
             {
@@ -544,7 +981,23 @@ namespace StoneEngine.ImGui
             if (disposing)
             {
                 _engine.Window.TextInput -= OnTextInput;
+                // 注销 ImGui 在共享 IME 钩子上的消费者；钩子本身归 GUI/ImGui 共用，不在此释放。
+                _imeConsumer?.Dispose();
+                _imeConsumer = null;
+                _imeHook = null;
+                _imguiImeVisible = false;
+                try
+                {
+                    if (ImGuiNET.ImGui.GetCurrentContext() != IntPtr.Zero)
+                        ImGuiNET.ImGui.GetPlatformIO().Platform_SetImeDataFn = IntPtr.Zero;
+                }
+                catch { /* 上下文可能已失效 */ }
+                _imeDataCallback = null;
                 SaveIniFile(); // 退出时落盘（工程目录；未保存工程也不丢布局）
+                // 自持字体图集：反注册并释放（用户通过 RegisterTexture 注册的纹理不归本类所有，不在此释放）
+                if (_fontAtlasTextureId != 0) { _textures.Remove(_fontAtlasTextureId); _fontAtlasTextureId = 0; }
+                _fontAtlasTexture?.Dispose();
+                _fontAtlasTexture = null;
                 _renderer?.Dispose();
                 _renderer = null;
                 if (_ownsContext)

@@ -13,10 +13,32 @@
     <Description>StoneEngine 场景编辑器：ImGui 界面 + 场景资产（.scene.json）编辑 + 视口预览。</Description>
   </PropertyGroup>
 
+  <!--
+    自检代码已迁至独立工程 StoneEngine.Editor.SelfCheck（2026-12-15，Tier 3 自检外移）：
+      · 产品编辑器（本工程，Debug/Release）**不**编入 10 个 *SelfCheck.cs（约 13.6k 行），
+        仅保留 EditorApp.SelfCheckStubs.cs 薄桩（调用自检入口打印“未包含自检代码”并 exit=2，不静默假通过）；
+      · 自检专用可执行 = `src/Editor/StoneEngine.Editor.SelfCheck/` 编译整套编辑器源码 + 自检分部；
+        一键工具 tools/StoneEngine.SelfCheck 会自动构建并运行它。
+  -->
+  <ItemGroup>
+    <Compile Remove="EditorApp.SelfCheck.cs" />
+    <Compile Remove="EditorApp.Round2SelfCheck.cs" />
+    <Compile Remove="EditorApp.AISelfCheck.cs" />
+    <Compile Remove="EditorApp.GuiSelfCheck.cs" />
+    <Compile Remove="EditorApp.DisabledSubSceneSelfCheck.cs" />
+    <Compile Remove="EditorApp.LevelSlotSelfCheck.cs" />
+    <Compile Remove="EditorApp.NodeReferenceSelfCheck.cs" />
+    <Compile Remove="EditorApp.SceneStampSelfCheck.cs" />
+    <Compile Remove="EditorApp.TabsSelfCheck.cs" />
+    <Compile Remove="EditorApp.TemplatesSelfCheck.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <!-- AI 模块：编辑器需要直接引用以注册 AISystemInitializer、扫描 AI 组件（ChaseAgentComponent/AIPerceptionComponent/AIStateMachineComponent）并打开 AI 工作台。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.ImGui\StoneEngine.ImGui.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />

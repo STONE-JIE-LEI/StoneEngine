@@ -15,7 +15,8 @@ L0  基础            StoneEngine.Core (契约)  StoneEngine.Utils (工具)
 - `StoneEngine.Core` 只放契约与元类型：`I*Initializer`、`ISave*`、`InputCode`、`Size2` 等，不引用宿主。
 - `StoneEngine.Rendering` 等 L2 模块引用 Core + StoneEngine。
 - `StoneEngine.Save` 是编排层，直接引用各模块（收拢参与者），**不反向依赖游戏**。
-- 模板工程经 `$(STONE_ENGINE_ROOT)` 环境变量引用引擎项目，禁止相对路径。
+- 模板工程经 `$(STONE_ENGINE_ROOT)` 引用引擎项目，禁止相对路径；仓库根
+  `Directory.Build.props` 会自动把该属性推导为仓库路径，仅在引擎位于仓库外时才需手动设置。
 
 ## 子系统接线（I*Initializer 模式）
 

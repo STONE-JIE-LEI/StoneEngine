@@ -101,6 +101,21 @@ namespace StoneEngine.Physics
         }
         private bool _enabled = true;
 
+        /// <summary>
+        /// 帧间渲染插值（opt-in，默认 <c>false</c>）：开启后动态刚体在固定步之间按剩余时间比例平滑绘制，
+        /// 高刷新率显示器（120/144Hz）或渲染帧率与 60Hz 物理不同步时不再出现台阶式抖动。
+        /// <para>
+        /// 仅影响 <c>RenderManager.Draw</c> 期间读取到的世界矩阵；逻辑 Update/FixedUpdate/脚本/编辑器 Gizmo
+        /// 读到的始终是真实 Transform（零逻辑变化）。关闭时零开销。
+        /// </para>
+        /// </summary>
+        [SceneProperty(Category = "Physics", Label = "渲染插值（帧间平滑）", Order = 35)]
+        public bool InterpolationEnabled
+        {
+            get => StoneEngine.Components.RenderInterpolation.Enabled;
+            set => StoneEngine.Components.RenderInterpolation.Enabled = value;
+        }
+
         /// <summary>更新顺序；默认 <c>int.MaxValue / 2</c>（建议放在 SceneManager 之后）。</summary>
         [SceneProperty(Category = "Physics", Label = "更新顺序", Order = 30)]
         public int UpdateOrder { get; set; } = int.MaxValue / 2; // 建议放在 SceneManager 之后

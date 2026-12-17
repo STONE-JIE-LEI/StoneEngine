@@ -61,7 +61,7 @@ namespace StoneEngine.Tilemap
             if (input?.InputTexture != null)
             {
                 _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                    SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                    SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 _spriteBatch.Draw(input.InputTexture, _graphicsDevice.Viewport.Bounds, Color.White);
                 _spriteBatch.End();
             }
@@ -75,7 +75,7 @@ namespace StoneEngine.Tilemap
                 if (l != null) { layer = l; break; }
             }
             if (input?.Camera != null && (layer?.ApplyCameraTransform ?? true))
-                transformMatrix = input.Camera.GetViewMatrix();
+                transformMatrix = input.ViewMatrix;   // ★ 阶段 5-2：视差层已含视差平移（别直接问相机要）
 
             int vpW = _graphicsDevice.Viewport.Width;
             int vpH = _graphicsDevice.Viewport.Height;
@@ -86,8 +86,16 @@ namespace StoneEngine.Tilemap
             var cfg = first?.RenderConfiguration ?? new TileMapRenderConfiguration();
             var blend = cfg.BlendState ?? BlendState.AlphaBlend;
             var sampler = cfg.SamplerState ?? SpriteRenderConfiguration.DefaultSamplerState;
-            var depth = cfg.DepthStencilState ?? DepthStencilState.None;
-            var raster = cfg.RasterizerState ?? RasterizerState.CullNone;
+            // 同 RasterizerState：配置默认就是 DepthStencilState.None（静态单例），
+            // 直接 ?? 会绕过模板统一入口；只有显式自定义状态才保留。
+            var depth = cfg.DepthStencilState == DepthStencilState.None || cfg.DepthStencilState == null
+                ? SpriteRenderConfiguration.EffectiveDepthStencilState
+                : cfg.DepthStencilState;
+            // TileMapRenderConfiguration 默认就把 RasterizerState 设成 CullNone（静态单例），
+            // 直接 ?? 会绕过 Scissor 的统一入口；只有显式自定义状态才保留原值。
+            var raster = cfg.RasterizerState == RasterizerState.CullNone || cfg.RasterizerState == null
+                ? SpriteRenderConfiguration.EffectiveRasterizerState
+                : cfg.RasterizerState;
             _spriteBatch.Begin(cfg.SortMode, blend, sampler, depth, raster, null, transformMatrix);
             try
             {

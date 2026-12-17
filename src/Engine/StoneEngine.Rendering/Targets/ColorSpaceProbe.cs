@@ -97,7 +97,7 @@ namespace StoneEngine.Rendering.Targets
 
                     batch = new SpriteBatch(graphicsDevice);
                     batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp,
-                        DepthStencilState.None, RasterizerState.CullNone);
+                        StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                     batch.Draw(texture, new Rectangle(0, 0, 4, 4), Color.White);
                     batch.End();
 

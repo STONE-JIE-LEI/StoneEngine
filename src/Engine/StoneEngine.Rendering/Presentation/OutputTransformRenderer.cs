@@ -102,7 +102,7 @@ namespace StoneEngine.Rendering.Presentation
                 0f));
 
             _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp,
-                DepthStencilState.None, RasterizerState.CullNone, _tonemapEffect);
+                StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _tonemapEffect);
             _spriteBatch.Draw(input.InputTexture, new Rectangle(0, 0, width, height), Color.White);
             _spriteBatch.End();
 

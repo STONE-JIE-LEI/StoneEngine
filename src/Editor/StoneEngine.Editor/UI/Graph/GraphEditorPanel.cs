@@ -20,6 +20,15 @@ namespace StoneEngine.Editor.UI.Graph
         private readonly GraphDocument _document;
         private readonly string _assetUri;
         private readonly Action? _saveRequested;
+        private readonly Vector2? _initialPosition;
+        private readonly Vector2? _initialSize;
+        private readonly string? _titleOverride;
+        private bool _initialRectApplied;
+        /// <summary>当前是否以嵌入方式绘制（DrawEmbedded）；嵌入首次若干帧布局还在收敛，画布尺寸变化时自动重新适配。</summary>
+        private bool _embedded;
+        private int _embeddedDraws;
+        private bool _hasFitted;
+        private Vector2 _lastFitSize;
 
         private readonly GraphCanvas _canvas = new();
         private readonly GraphInteraction _interaction = new();
@@ -81,25 +90,41 @@ namespace StoneEngine.Editor.UI.Graph
         /// <param name="document">图文档（面板直接操作它）。</param>
         /// <param name="assetUri">关联资产路径（可为空；仅用于窗口标识与保存回调）。</param>
         /// <param name="saveRequested">保存回调（M2 落地到 .asm；为空则工具条保存按钮禁用）。</param>
+        /// <param name="initialPosition">首次打开时的窗口左上角（屏幕像素；null = ImGui 默认级联位置）。</param>
+        /// <param name="initialSize">首次打开时的窗口尺寸（null = 920×580 既有默认）。</param>
+        /// <param name="titleOverride">窗口显示标题（null = host.Title [+（未关联资产）]；如 "AI 状态机：guard.aifsm"）。</param>
         public GraphEditorPanel(EditorApp app, IGraphHost host, GraphDocument document,
-            string assetUri = "", Action? saveRequested = null)
+            string assetUri = "", Action? saveRequested = null,
+            Vector2? initialPosition = null, Vector2? initialSize = null,
+            string? titleOverride = null)
         {
             _app = app;
             _host = host;
             _document = document;
             _assetUri = assetUri ?? string.Empty;
             _saveRequested = saveRequested;
+            _initialPosition = initialPosition;
+            _initialSize = initialSize;
+            _titleOverride = titleOverride;
         }
 
         /// <summary>每帧绘制（由 EditorUi 调用）。</summary>
         public void Draw()
         {
             if (!_open) return;
+            _embedded = false;
 
             bool open = _open;
             // ★ 自检期强制浮动到右侧：被自动停靠成标签页时截帧只能拍到同节点的另一页（视口常驻抢焦点），
             //   条件列表/参数侧栏就永远进不了截图。位置刻意避开"视口中心区"断言（窗口中心 240×160）。
-            if (_app.IsSelfCheck)
+            if (_app.IsSelfCheck && _host.SelfCheckWindowRect is { } scRect)
+            {
+                // 新宿主（AI 状态机）可指定自己的自检窗口矩形，避免与动画状态机自检窗口/工作台互相遮挡。
+                ImGuiNET.ImGui.SetNextWindowDockID(0, ImGuiNET.ImGuiCond.Always);
+                ImGuiNET.ImGui.SetNextWindowPos(new Vector2(scRect.X, scRect.Y), ImGuiNET.ImGuiCond.Always);
+                ImGuiNET.ImGui.SetNextWindowSize(new Vector2(scRect.Width, scRect.Height), ImGuiNET.ImGuiCond.Always);
+            }
+            else if (_app.IsSelfCheck)
             {
                 ImGuiNET.ImGui.SetNextWindowDockID(0, ImGuiNET.ImGuiCond.Always);
                 // ★ 尺寸 670×840（左缘 930）：画布宽 = 670 − 侧栏 300 − 边距 ⇒ 约 330px。
@@ -113,11 +138,23 @@ namespace StoneEngine.Editor.UI.Graph
                 ImGuiNET.ImGui.SetNextWindowPos(new Vector2(930f, 40f), ImGuiNET.ImGuiCond.Always);
                 ImGuiNET.ImGui.SetNextWindowSize(new Vector2(670f, 840f), ImGuiNET.ImGuiCond.Always);
             }
+            else if (!_initialRectApplied && (_initialPosition != null || _initialSize != null))
+            {
+                // 宿主指定了初始矩形（AI 状态机图窗口）：本面板实例首次绘制时强制生效，
+                // 忽略同一窗口 id 在旧 imgui.ini 里的历史位置/尺寸（否则新布局可能被旧记录挡住）；之后用户可自由拖动/缩放。
+                ImGuiNET.ImGui.SetNextWindowDockID(0, ImGuiNET.ImGuiCond.Always);
+                if (_initialPosition is { } initPos) ImGuiNET.ImGui.SetNextWindowPos(initPos, ImGuiNET.ImGuiCond.Always);
+                if (_initialSize is { } initSize) ImGuiNET.ImGui.SetNextWindowSize(initSize, ImGuiNET.ImGuiCond.Always);
+            }
             else
             {
-                ImGuiNET.ImGui.SetNextWindowSize(new Vector2(920f, 580f), ImGuiNET.ImGuiCond.FirstUseEver);
+                ImGuiNET.ImGui.SetNextWindowSize(_initialSize ?? new Vector2(920f, 580f), ImGuiNET.ImGuiCond.FirstUseEver);
+                if (_initialPosition is { } initPos)
+                    ImGuiNET.ImGui.SetNextWindowPos(initPos, ImGuiNET.ImGuiCond.FirstUseEver);
             }
-            if (!ImGuiNET.ImGui.Begin($"{_host.Title}{(string.IsNullOrEmpty(_assetUri) ? "（未关联资产）" : "")}###graph_editor_{_assetUri}",
+            _initialRectApplied = true;
+            string displayTitle = _titleOverride ?? $"{_host.Title}{(string.IsNullOrEmpty(_assetUri) ? "（未关联资产）" : "")}";
+            if (!ImGuiNET.ImGui.Begin($"{displayTitle}###graph_editor_{_assetUri}",
                     ref open))
             {
                 ImGuiNET.ImGui.End();
@@ -127,20 +164,40 @@ namespace StoneEngine.Editor.UI.Graph
 
             try
             {
-                DrawToolbar();
-                ImGuiNET.ImGui.Separator();
-                DrawCanvasAndSide();
-                DrawContextMenu();
-                HandlePendingActions();
-                DrawStatusBar();
-                // 「新建条件」的类型选择对话框：普通窗口（非 ImGui modal，见项目约定），在窗口体之外画
-                DrawConditionTypeDialog();
+                DrawBody();
             }
             finally
             {
                 ImGuiNET.ImGui.End();
                 if (!open) _open = false;
             }
+        }
+
+        /// <summary>
+        /// <b>嵌入绘制</b>（T18）：不创建自己的 ImGui 窗口（无 <c>Begin/End</c>、无 <c>SetNextWindow*</c>），
+        /// 由调用方用 <c>BeginChild</c> 提供容器/边框/可用高度；直接绘制工具条 + 画布/侧栏 + 右键菜单 +
+        /// 待办动作 + 状态条 + 「新建条件」对话框。供 AI 工作台状态机页把节点图内嵌进页签；
+        /// 动画状态机等仍走 <see cref="Draw"/>（窗口壳行为不变）。
+        /// </summary>
+        public void DrawEmbedded()
+        {
+            if (!_open) return;
+            _embedded = true;
+            _embeddedDraws++;
+            DrawBody();
+        }
+
+        /// <summary>窗口体绘制：<see cref="Draw"/> 的窗口壳与 <see cref="DrawEmbedded"/> 共用，保证两种形态行为一致。</summary>
+        private void DrawBody()
+        {
+            DrawToolbar();
+            ImGuiNET.ImGui.Separator();
+            DrawCanvasAndSide();
+            DrawContextMenu();
+            HandlePendingActions();
+            DrawStatusBar();
+            // 「新建条件」的类型选择对话框：普通窗口（非 ImGui modal，见项目约定），在窗口体之外画
+            DrawConditionTypeDialog();
         }
 
         // ==================== 新建条件：类型选择对话框 ====================
@@ -185,17 +242,26 @@ namespace StoneEngine.Editor.UI.Graph
                 if (ImGuiNET.ImGui.Button("参数比较", new Vector2(150f, 0f)))
                     CreateConditionRow(edge, GraphConditionList.KindParameter);
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled("变量 >= / == … 某个值（连续量、开关、字符串、向量）");
+                ImGuiNET.ImGui.TextDisabled(_host.UseGenericVariables
+                    ? "变量 == / != / > / < … 某个值（Bool / Float / Int / String）"
+                    : "变量 >= / == … 某个值（连续量、开关、字符串、向量）");
 
-                if (ImGuiNET.ImGui.Button("触发器", new Vector2(150f, 0f)))
-                    CreateConditionRow(edge, GraphConditionList.KindTrigger);
-                ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled("一次性事件：与别的条件 AND 即「条件满足且触发」");
+                // ★ 条件类型按宿主能力出现：AI 状态机只有「参数比较」（无触发器变量 / 动画事件）。
+                if (_host.SupportsTriggerConditions)
+                {
+                    if (ImGuiNET.ImGui.Button("触发器", new Vector2(150f, 0f)))
+                        CreateConditionRow(edge, GraphConditionList.KindTrigger);
+                    ImGuiNET.ImGui.SameLine();
+                    ImGuiNET.ImGui.TextDisabled("一次性事件：与别的条件 AND 即「条件满足且触发」");
+                }
 
-                if (ImGuiNET.ImGui.Button("动画事件", new Vector2(150f, 0f)))
-                    CreateConditionRow(edge, GraphConditionList.KindEvent);
-                ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled("剪辑开始 / 结束 / 循环一轮 / 命名剪辑事件");
+                if (_host.SupportsEventConditions)
+                {
+                    if (ImGuiNET.ImGui.Button("动画事件", new Vector2(150f, 0f)))
+                        CreateConditionRow(edge, GraphConditionList.KindEvent);
+                    ImGuiNET.ImGui.SameLine();
+                    ImGuiNET.ImGui.TextDisabled("剪辑开始 / 结束 / 循环一轮 / 命名剪辑事件");
+                }
 
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.Button("取消")) _conditionTypeDialogEdge = null;
@@ -222,6 +288,18 @@ namespace StoneEngine.Editor.UI.Graph
                 row.EventScope = "SourceState";
                 row.Event = "ClipFinished";
                 row.EventName = string.Empty;
+            }
+            else if (_host.UseGenericVariables)
+            {
+                // 通用参数条件：默认取第一个已声明变量（没有则留空，面板提示去参数表新建）
+                IReadOnlyList<GraphVariableDef> vars = _host.ParseVariables(_document.DomainPayload);
+                GraphVariableDef? first = vars.Count > 0 ? vars[0] : null;
+                row.Param = first?.Name ?? string.Empty;
+                row.ValueType = first != null
+                    ? _host.ConditionValueTypeForVariable(first.Type)
+                    : DefaultGenericValueType();
+                row.Mode = GraphConditionList.DefaultMode;
+                row.Value = GenericConditionDefaultValue(row.ValueType);
             }
             else
             {
@@ -255,6 +333,11 @@ namespace StoneEngine.Editor.UI.Graph
         private void DrawToolbar()
         {
             var kinds = _host.NodeKinds;
+            // ★ 嵌入模式（T18）响应式：可用宽度不足时工具条分两行（第一行：节点类型/新建/适配/删除；
+            //   第二行：撤销/重做/保存/统计），避免按钮被裁；宽度 800~900 时省略末尾统计（信息仍在侧栏/工具栏）。
+            //   动画图窗口（非嵌入）保持既有单行布局不变。
+            float toolbarAvail = ImGuiNET.ImGui.GetContentRegionAvail().X;
+            bool twoRows = _embedded && toolbarAvail < 800f;
             if (kinds.Count > 0)
             {
                 var labels = new string[kinds.Count];
@@ -281,7 +364,8 @@ namespace StoneEngine.Editor.UI.Graph
             if (ImGuiNET.ImGui.Button("删除选中"))
                 _pendingDeleteSelection = true;
             ImGuiNET.ImGui.EndDisabled();
-            ImGuiNET.ImGui.SameLine();
+            if (twoRows) ImGuiNET.ImGui.NewLine();
+            else ImGuiNET.ImGui.SameLine();
 
             ImGuiNET.ImGui.BeginDisabled(!_app.Commands.CanUndo);
             if (ImGuiNET.ImGui.Button("撤销")) { _app.Commands.Undo(); MarkDirty(); }
@@ -301,8 +385,14 @@ namespace StoneEngine.Editor.UI.Graph
                 ImGuiNET.ImGui.TextDisabled("（有未保存改动）");
             }
 
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled($"节点 {_document.Nodes.Count} · 连线 {_document.Edges.Count} · 缩放 {_canvas.Zoom * 100f:0}%");
+            // 统计文本：动画（非嵌入）恒显示（既有行为）；嵌入模式仅在放得下时显示（800~900 宽省略、两行时第二行放得下才显示）。
+            bool showStats = !_embedded || toolbarAvail >= 900f
+                || (twoRows && ImGuiNET.ImGui.GetContentRegionAvail().X > 175f);
+            if (showStats)
+            {
+                ImGuiNET.ImGui.SameLine();
+                ImGuiNET.ImGui.TextDisabled($"节点 {_document.Nodes.Count} · 连线 {_document.Edges.Count} · 缩放 {_canvas.Zoom * 100f:0}%");
+            }
         }
 
         // ==================== 画布 + 侧栏 ====================
@@ -310,7 +400,12 @@ namespace StoneEngine.Editor.UI.Graph
         private void DrawCanvasAndSide()
         {
             var avail = ImGuiNET.ImGui.GetContentRegionAvail();
-            float canvasW = MathF.Max(160f, avail.X - SidePanelWidth - 8f);
+            // 嵌入模式（T18）工作台较窄时收窄侧栏（仍 ≥ 268：参数/条件表单可用），把宽度让给画布，
+            // 避免窄窗口下 fit 掉到 0.55 以下导致节点正文不绘制；动画图窗口（非嵌入）保持 300 不变。
+            float sideW = SidePanelWidth;
+            if (_embedded && avail.X < 900f)
+                sideW = Math.Clamp(avail.X * 0.40f, 268f, SidePanelWidth);
+            float canvasW = MathF.Max(160f, avail.X - sideW - 8f);
 
             // ★★ IMGUI 铁律：`BeginChild` 返回 false（子区域被**完全裁切**——如窗口最小化/尺寸为 0）
             //   时**仍必须调用 `EndChild()`**（imgui.h 明载：Always call a matching EndChild() regardless of its return value）。
@@ -325,7 +420,13 @@ namespace StoneEngine.Editor.UI.Graph
                 ImGuiNET.ImGui.InvisibleButton("##surface", size);
                 bool hovered = ImGuiNET.ImGui.IsItemHovered();
 
-                if (_fitPending && size.X > 8f && size.Y > 8f)
+                bool canFit = size.X > 8f && size.Y > 8f;
+                // ★ 嵌入模式（T18）：首次若干帧父容器（停靠页签/工作台）尺寸可能还在收敛，首帧 fit 会偏小；
+                //   画布尺寸变化时自动重适配，保证节点正文（zoom ≥ 0.55）在稳定布局下可读。
+                if (canFit && _embedded && _hasFitted && _embeddedDraws <= 6
+                    && (MathF.Abs(size.X - _lastFitSize.X) > 4f || MathF.Abs(size.Y - _lastFitSize.Y) > 4f))
+                    _fitPending = true;
+                if (_fitPending && canFit)
                 {
                     // ★ P2：适配用**可视矩形**（含折行值行）——否则内容变高的节点会被顶边裁掉。
                     var probe = GraphRenderer.BuildMetrics(_canvas.Zoom);
@@ -334,6 +435,8 @@ namespace StoneEngine.Editor.UI.Graph
                         probeRects.Add(GraphSceneLayout.MeasureNodeRect(n, _document, _host, probe));
                     _canvas.FitToNodes(probeRects, size);
                     _fitPending = false;
+                    _lastFitSize = size;
+                    _hasFitted = true;
                 }
 
                 // ★★ P2 统一几何：当帧布局快照（节点可视矩形 + 端口槽位 + 连线折线）。
@@ -508,6 +611,14 @@ namespace StoneEngine.Editor.UI.Graph
 
         private void DrawVariablesPanel()
         {
+            // ★ 通用变量面板（AI 状态机等新宿主）：名字/类型/默认值由宿主的 GraphVariableDef 驱动；
+            //   默认（动画状态机）继续走下方既有专用面板，行为与既有自检完全不变。
+            if (_host.UseGenericVariables)
+            {
+                DrawGenericVariablesPanel();
+                return;
+            }
+
             var warnings = new List<string>();
             var parameters = StoneEngine.Animation.StateMachineAssetIO.ParseParameters(_document.DomainPayload, warnings);
 
@@ -601,6 +712,396 @@ namespace StoneEngine.Editor.UI.Graph
             }
         }
 
+
+        // ==================== 通用变量（参数表）面板（UseGenericVariables 宿主） ====================
+
+        /// <summary>通用变量面板：新建/改名/类型/默认值/删除 + 未声明变量检查与一键补建（全部由宿主钩子驱动）。</summary>
+        private void DrawGenericVariablesPanel()
+        {
+            var warnings = new List<string>();
+            var variables = new List<GraphVariableDef>(_host.ParseVariables(_document.DomainPayload, warnings));
+            var types = _host.VariableTypes;
+            string title = string.IsNullOrEmpty(_host.VariablesPanelTitle) ? "变量（参数表）" : _host.VariablesPanelTitle;
+            bool open = ImGuiNET.ImGui.CollapsingHeader($"{title}  共 {variables.Count} 个###graph_vars",
+                _variablesExpanded ? ImGuiNET.ImGuiTreeNodeFlags.DefaultOpen : ImGuiNET.ImGuiTreeNodeFlags.None);
+            _variablesExpanded = open;
+            var missing = _host.CollectUndeclaredVariables(_document);
+            if (!open)
+            {
+                if (missing.Count > 0)
+                {
+                    ImGuiNET.ImGui.SameLine();
+                    ImGuiNET.ImGui.TextColored(WarnColor, $"（{missing.Count} 个未声明变量被引用）");
+                }
+                return;
+            }
+
+            if (types.Count > 0 && ImGuiNET.ImGui.Button("新建变量"))
+            {
+                string before = _document.DomainPayload;
+                GraphVariableTypeOption firstType = types[0];
+                variables.Add(new GraphVariableDef
+                {
+                    Name = UniqueVariableName(variables, "NewVariable"),
+                    Type = firstType.Value,
+                    DefaultValue = firstType.DefaultValue,
+                });
+                ApplyGenericVariables(variables, before, "新建变量");
+            }
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip("变量 = 状态机参数：条件只能引用这里声明过的名字（脚本写入黑板）");
+
+            // —— 变量行：[名字] [类型▾] [默认值] [删除该变量] ——
+            int removeIndex = -1;
+            for (int i = 0; i < variables.Count; i++)
+            {
+                GraphVariableDef p = variables[i];
+                ImGuiNET.ImGui.PushID(i);
+                string rowBefore = _document.DomainPayload;
+                string nameBuf = p.Name;
+                ImGuiNET.ImGui.SetNextItemWidth(120f);
+                if (ImGuiNET.ImGui.InputTextWithHint("##var_name", "变量名", ref nameBuf, 64))
+                {
+                    p.Name = nameBuf;
+                    ApplyGenericVariables(variables, rowBefore, "改变量名");
+                }
+                TrackDomainEdit($"var:{i}:name", rowBefore);
+
+                ImGuiNET.ImGui.SameLine();
+                ImGuiNET.ImGui.SetNextItemWidth(120f);
+                int typeIndex = 0;
+                var typeLabels = new string[types.Count];
+                for (int t = 0; t < types.Count; t++)
+                {
+                    typeLabels[t] = types[t].Display;
+                    if (string.Equals(types[t].Value, p.Type, StringComparison.OrdinalIgnoreCase)) typeIndex = t;
+                }
+                if (types.Count > 0 && ImGuiNET.ImGui.Combo("##var_type", ref typeIndex, typeLabels, typeLabels.Length))
+                {
+                    GraphVariableTypeOption picked = types[Math.Clamp(typeIndex, 0, types.Count - 1)];
+                    if (!string.Equals(p.Type, picked.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.Type = picked.Value;
+                        p.DefaultValue = picked.DefaultValue;
+                        ApplyGenericVariables(variables, rowBefore, "改变量类型");
+                        PushDomainEdit(rowBefore, "改变量类型");
+                    }
+                }
+
+                DrawGenericVariableDefaultEditor(p, variables, rowBefore, types);
+
+                if (ImGuiNET.ImGui.SmallButton("删除该变量")) removeIndex = i;
+                ImGuiNET.ImGui.PopID();
+                ImGuiNET.ImGui.Separator();
+            }
+            if (removeIndex >= 0)
+            {
+                string before = _document.DomainPayload;
+                variables.RemoveAt(removeIndex);
+                ApplyGenericVariables(variables, before, "删除变量");
+                PushDomainEdit(before, "删除变量");
+            }
+
+            // —— 引用检查：条件引用了未声明变量 ⇒ 红字 + 一键补建 ——
+            if (missing.Count > 0)
+            {
+                ImGuiNET.ImGui.Spacing();
+                ImGuiNET.ImGui.TextColored(WarnColor,
+                    $"! {missing.Count} 个变量被条件引用但未声明（这些条件在运行期永远不会命中）：");
+                foreach (var (name, type) in missing)
+                    ImGuiNET.ImGui.BulletText($"{name}：建议类型 {_host.VariableTypeDisplay(type)}");
+                if (ImGuiNET.ImGui.Button("一键补建这些变量"))
+                {
+                    string before = _document.DomainPayload;
+                    int added = _host.AddUndeclaredVariables(_document, null);
+                    _domainEditPending = true;
+                    _domainEditBefore = before;
+                    _domainEditName = "补建变量";
+                    PushDomainEdit(before, "补建变量");
+                    Console.WriteLine($"[Graph] 变量面板：一键补建 {added} 个变量（类型取自条件）");
+                }
+            }
+        }
+
+        /// <summary>通用变量默认值编辑器（按类型选项的 EditorKind：Bool 下拉 / Int / Float / String；None 无默认值）。</summary>
+        private void DrawGenericVariableDefaultEditor(GraphVariableDef p, List<GraphVariableDef> variables,
+            string rowBefore, IReadOnlyList<GraphVariableTypeOption> types)
+        {
+            GraphVariableEditorKind kind = GraphVariableEditorKind.String;
+            for (int t = 0; t < types.Count; t++)
+            {
+                if (!string.Equals(types[t].Value, p.Type, StringComparison.OrdinalIgnoreCase)) continue;
+                kind = types[t].EditorKind;
+                break;
+            }
+            if (kind == GraphVariableEditorKind.None)
+            {
+                ImGuiNET.ImGui.TextDisabled("（无默认值）");
+                return;
+            }
+            ImGuiNET.ImGui.TextDisabled("默认值");
+            switch (kind)
+            {
+                case GraphVariableEditorKind.Bool:
+                {
+                    int idx = GraphConditionList.TryParseBool(p.DefaultValue, out bool b) && b ? 1 : 0;
+                    ImGuiNET.ImGui.SetNextItemWidth(140f);
+                    if (ImGuiNET.ImGui.Combo("##var_def_b", ref idx, BoolLabels, BoolLabels.Length))
+                    {
+                        p.DefaultValue = idx == 1 ? "true" : "false";
+                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
+                        PushDomainEdit(rowBefore, "改变量默认值");
+                    }
+                    break;
+                }
+                case GraphVariableEditorKind.Int:
+                {
+                    int v = int.TryParse(p.DefaultValue, System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
+                    ImGuiNET.ImGui.SetNextItemWidth(140f);
+                    if (ImGuiNET.ImGui.InputInt("##var_def_i", ref v, 0, 0))
+                    {
+                        p.DefaultValue = v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
+                    }
+                    TrackDomainEdit("var:def", rowBefore);
+                    break;
+                }
+                case GraphVariableEditorKind.Float:
+                {
+                    float v = float.TryParse(p.DefaultValue, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float parsed) ? parsed : 0f;
+                    ImGuiNET.ImGui.SetNextItemWidth(140f);
+                    if (ImGuiNET.ImGui.InputFloat("##var_def_f", ref v, 0f, 0f, "%.4g"))
+                    {
+                        p.DefaultValue = float.IsNaN(v) || float.IsInfinity(v)
+                            ? "0" : v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
+                    }
+                    TrackDomainEdit("var:def", rowBefore);
+                    break;
+                }
+                default:
+                {
+                    string v = p.DefaultValue ?? string.Empty;
+                    ImGuiNET.ImGui.SetNextItemWidth(180f);
+                    if (ImGuiNET.ImGui.InputText("##var_def_s", ref v, 128))
+                    {
+                        p.DefaultValue = v;
+                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
+                    }
+                    TrackDomainEdit("var:def", rowBefore);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>写回通用变量表（经宿主 FormatVariables）并标记撤销会话。</summary>
+        private void ApplyGenericVariables(List<GraphVariableDef> variables, string before, string commandName)
+        {
+            _document.DomainPayload = _host.FormatVariables(variables);
+            _domainEditPending = true;
+            _domainEditBefore = before;
+            _domainEditName = commandName;
+        }
+
+        /// <summary>生成不重名的变量名（baseName、baseName2、…）。</summary>
+        private static string UniqueVariableName(IReadOnlyList<GraphVariableDef> variables, string baseName)
+        {
+            string candidate = baseName;
+            for (int n = 2; ; n++)
+            {
+                bool taken = false;
+                foreach (GraphVariableDef v in variables)
+                {
+                    if (string.Equals(v.Name, candidate, StringComparison.Ordinal)) { taken = true; break; }
+                }
+                if (!taken) return candidate;
+                candidate = baseName + n;
+            }
+        }
+
+        /// <summary>通用条件行的默认值文本（Bool 默认 true：新建条件通常想表达「为真」；数值 0；字符串空）。</summary>
+        private static string GenericConditionDefaultValue(string? valueType) => (valueType ?? string.Empty).ToLowerInvariant() switch
+        {
+            "bool" => "true",
+            "int" or "float" => "0",
+            _ => string.Empty,
+        };
+
+        /// <summary>通用条件下拉缺省值类型（无变量时取宿主首个变量类型的条件类型；再退回 String）。</summary>
+        private string DefaultGenericValueType()
+        {
+            IReadOnlyList<GraphVariableTypeOption> types = _host.VariableTypes;
+            return types.Count > 0 ? _host.ConditionValueTypeForVariable(types[0].Value) : "String";
+        }
+
+        /// <summary>条件比较值类型文本 → 值编辑器种类（通用路径：Bool/Int/Float/String，未知按 String）。</summary>
+        private static GraphVariableEditorKind ValueEditorKind(string? valueType) => (valueType ?? string.Empty).ToLowerInvariant() switch
+        {
+            "bool" => GraphVariableEditorKind.Bool,
+            "int" => GraphVariableEditorKind.Int,
+            "float" => GraphVariableEditorKind.Float,
+            _ => GraphVariableEditorKind.String,
+        };
+
+        /// <summary>字符串列表包含判定（序数比较；null 安全）。</summary>
+        private static bool ContainsOrdinal(IReadOnlyList<string>? list, string? value)
+        {
+            if (list == null || value == null) return false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i], value, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 通用条件行编辑器（仅参数条件：变量 → 运算符 → 值；一元运算符无需值）。
+        /// 变量/运算符/值类型全部由宿主变量表与 schema 驱动；条件类型对话框已由 <see cref="IGraphHost.SupportsTriggerConditions"/> 等门控。
+        /// </summary>
+        private void DrawGenericConditionRowEditor(GraphEdge edge, GraphParamDef def, List<GraphConditionRow> rows, GraphConditionRow row)
+        {
+            var declared = new List<GraphVariableDef>(_host.ParseVariables(_document.DomainPayload));
+            var declaredTypes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var declaredNames = new List<string>();
+            foreach (GraphVariableDef v in declared)
+            {
+                if (string.IsNullOrEmpty(v.Name)) continue;
+                if (declaredTypes.ContainsKey(v.Name)) continue;
+                declaredTypes[v.Name] = v.Type;
+                declaredNames.Add(v.Name);
+            }
+
+            // —— 变量（下拉；列出已声明变量 + 当前未声明值占位）——
+            ImGuiNET.ImGui.TextDisabled("变量");
+            {
+                var labels = new List<string>(declaredNames);
+                int sel = declaredNames.IndexOf(row.Param ?? string.Empty);
+                if (sel < 0 && !string.IsNullOrEmpty(row.Param))
+                {
+                    labels.Add(row.Param + "（未声明）");
+                    sel = labels.Count - 1;
+                }
+                if (labels.Count == 0)
+                {
+                    ImGuiNET.ImGui.TextColored(WarnColor, "还没有变量 —— 请在上方「变量（参数表）」里新建一个");
+                }
+                else
+                {
+                    if (sel < 0) sel = 0;
+                    string varBefore = edge.Payload;
+                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                    if (ImGuiNET.ImGui.Combo("##cond_var", ref sel, labels.ToArray(), labels.Count))
+                    {
+                        string picked = sel >= 0 && sel < declaredNames.Count ? declaredNames[sel] : (row.Param ?? string.Empty);
+                        string newValueType = declaredTypes.TryGetValue(picked, out string? vt)
+                            ? _host.ConditionValueTypeForVariable(vt)
+                            : row.ValueType;
+                        bool typeChanged = !string.Equals(newValueType, row.ValueType, StringComparison.OrdinalIgnoreCase);
+                        row.Param = picked;
+                        row.ValueType = newValueType;
+                        if (typeChanged) row.Value = GenericConditionDefaultValue(newValueType);
+                        WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                    }
+                    CommitEdgePayload(edge, varBefore);
+                }
+                if (!string.IsNullOrEmpty(row.Param) && !declaredTypes.ContainsKey(row.Param))
+                    ImGuiNET.ImGui.TextColored(WarnColor,
+                        $"!「{row.Param}」未在变量表里声明（仍可用于脚本写入的黑板键；补建后条件才会按该类型校验）");
+            }
+
+            // —— 运算符（按当前值类型过滤；候选值与显示名来自 schema）——
+            ImGuiNET.ImGui.TextDisabled("运算符");
+            {
+                IReadOnlyList<string> allowed = _host.AllowedConditionOperators(row.ValueType);
+                var opts = new List<GraphEnumOption>();
+                foreach (GraphEnumOption o in def.Operators)
+                {
+                    if (allowed.Count == 0 || ContainsOrdinal(allowed, o.Value)) opts.Add(o);
+                }
+                if (opts.Count == 0) opts.AddRange(def.Operators);
+                var opLabels = new List<string>();
+                int opIndex = -1;
+                for (int i = 0; i < opts.Count; i++)
+                {
+                    opLabels.Add(opts[i].Display);
+                    if (opIndex < 0 && string.Equals(opts[i].Value, row.Mode, StringComparison.Ordinal)) opIndex = i;
+                }
+                if (opIndex < 0) opIndex = 0;
+                string opBefore = edge.Payload;
+                ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                if (opLabels.Count > 0 && ImGuiNET.ImGui.Combo("##cond_op", ref opIndex, opLabels.ToArray(), opLabels.Count))
+                {
+                    row.Mode = opts[Math.Clamp(opIndex, 0, opts.Count - 1)].Value;
+                    WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                }
+                CommitEdgePayload(edge, opBefore);
+            }
+
+            // —— 值（一元运算符无需值）——
+            if (ContainsOrdinal(def.ValueOptionalModes, row.Mode))
+            {
+                ImGuiNET.ImGui.TextDisabled("（无需值：由运算符自行判定）");
+                return;
+            }
+            ImGuiNET.ImGui.TextDisabled("值");
+            string valueBefore = edge.Payload;
+            switch (ValueEditorKind(row.ValueType))
+            {
+                case GraphVariableEditorKind.Bool:
+                {
+                    int idx = GraphConditionList.TryParseBool(row.Value, out bool b) && b ? 1 : 0;
+                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                    if (ImGuiNET.ImGui.Combo("##cond_vbool", ref idx, BoolLabels, BoolLabels.Length))
+                    {
+                        row.Value = idx == 1 ? "true" : "false";
+                        WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                    }
+                    CommitEdgePayload(edge, valueBefore);
+                    break;
+                }
+                case GraphVariableEditorKind.Int:
+                {
+                    int v = int.TryParse(row.Value, System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
+                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                    if (ImGuiNET.ImGui.InputInt("##cond_vint", ref v, 0, 0))
+                    {
+                        row.Value = v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                    }
+                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                    break;
+                }
+                case GraphVariableEditorKind.Float:
+                {
+                    float v = float.TryParse(row.Value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float parsed) ? parsed : 0f;
+                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                    if (ImGuiNET.ImGui.InputFloat("##cond_vfloat", ref v, 0f, 0f, "%.4g"))
+                    {
+                        row.Value = float.IsNaN(v) || float.IsInfinity(v)
+                            ? "0" : v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                        WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                    }
+                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                    break;
+                }
+                default:
+                {
+                    string v = row.Value ?? string.Empty;
+                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                    if (ImGuiNET.ImGui.InputText("##cond_vstr", ref v, 128))
+                    {
+                        row.Value = v;
+                        WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                    }
+                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                    break;
+                }
+            }
+        }
         /// <summary>按参数类型绘制默认值编辑器（触发器没有默认值）。</summary>
         private void DrawParameterDefaultEditor(StoneEngine.Animation.AnimationParameter p,
             List<StoneEngine.Animation.AnimationParameter> parameters, string rowBefore)
@@ -960,7 +1461,8 @@ namespace StoneEngine.Editor.UI.Graph
                     for (int i = 0; i < rows.Count; i++)
                     {
                         int opIndex = GraphConditionList.IndexOf(def.Operators, rows[i].Mode);
-                        string text = $"{i + 1}. {GraphConditionList.Summary(rows[i], GraphConditionList.LabelAt(def.Operators, opIndex), def.EventScopes, def.BuiltinEvents)}";
+                        bool valueOptional = ContainsOrdinal(def.ValueOptionalModes, rows[i].Mode);
+                        string text = $"{i + 1}. {GraphConditionList.Summary(rows[i], GraphConditionList.LabelAt(def.Operators, opIndex), def.EventScopes, def.BuiltinEvents, valueOptional)}";
                         if (ImGuiNET.ImGui.Selectable($"{text}##cond_row_{i}", i == _conditionIndex,
                                 ImGuiNET.ImGuiSelectableFlags.None, new Vector2(rowWidth, 26f)))
                             _conditionIndex = i;
@@ -1026,6 +1528,13 @@ namespace StoneEngine.Editor.UI.Graph
                 return;
             }
 
+            // ★ 通用宿主（AI 状态机）：条件行只有参数条件，变量/运算符/值全由宿主钩子驱动。
+            if (_host.UseGenericVariables)
+            {
+                DrawGenericConditionRowEditor(edge, def, rows, row);
+                return;
+            }
+
             // 已声明变量的类型表（变量下拉与值编辑器都按它走）
             var declaredTypes = DeclaredParameterTypes();
 
@@ -1053,12 +1562,12 @@ namespace StoneEngine.Editor.UI.Graph
                 }
 
                 if (!string.IsNullOrEmpty(row.Param) && !declaredTypes.ContainsKey(row.Param))
-                    ImGuiNET.ImGui.TextColored(WarnColor, $"!「{row.Param}」未在变量表里声明 ⇒ 运行期不会命中");
+                ImGuiNET.ImGui.TextColored(WarnColor, $"!「{row.Param}」未在变量表里声明 -> 运行期不会命中");
                 else if (!string.IsNullOrEmpty(row.Param)
                          && declaredTypes.TryGetValue(row.Param, out var actual)
                          && actual != StoneEngine.Animation.AnimationParameterType.Trigger)
                     ImGuiNET.ImGui.TextColored(WarnColor,
-                        $"!「{row.Param}」声明为 {StateMachineGraphHost.ParameterTypeLabel(actual)}（不是 trigger）⇒ 运行期不会命中");
+                         $"!「{row.Param}」声明为 {StateMachineGraphHost.ParameterTypeLabel(actual)}（不是 trigger）-> 运行期不会命中");
 
                 ImGuiNET.ImGui.TextDisabled("一次性事件：与其它条件按上面「组合逻辑」配合，\n" +
                                              "全部满足（AND）时即「条件满足且触发器触发」。\n" +
@@ -1102,7 +1611,7 @@ namespace StoneEngine.Editor.UI.Graph
 
                 if (!string.IsNullOrEmpty(row.Param) && !declaredTypes.ContainsKey(row.Param))
                     ImGuiNET.ImGui.TextColored(WarnColor,
-                        $"!「{row.Param}」未在变量表里声明 ⇒ 运行期不会命中（去上方变量面板补建）");
+                $"!「{row.Param}」未在变量表里声明 -> 运行期不会命中（去上方变量面板补建）");
             }
 
             var valueType = ParseRowValueType(row);
@@ -1665,7 +2174,8 @@ namespace StoneEngine.Editor.UI.Graph
             return false;
         }
 
-        private void MarkDirty() => _dirty = true;
+        /// <summary>标记为有未保存改动（重开图窗口恢复草稿 / 宿主需要标脏时用）。</summary>
+        public void MarkDirty() => _dirty = true;
 
         private void SetStatus(string message)
         {

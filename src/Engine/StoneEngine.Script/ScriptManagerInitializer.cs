@@ -21,7 +21,7 @@ namespace StoneEngine.Script
             var manager = new ScriptManager(engine);
             // 直接注册接口服务（GameServiceLocator.Register 对接口类型注册存在缺陷，故用 MonoGame 原生 AddService）
             engine.Services.AddService(typeof(IScriptSystem), manager);
-            // 绑定宿主侧静态门面（Scripts.Reload / AttachBehaviour 与脚本侧 SE.Reload 使用）
+            // 绑定宿主侧静态门面（Scripts.Reload / AttachBehaviour 与脚本侧 ScriptEnvironment.Reload 使用）
             Scripts.Bind(manager);
             // 命名清晰的全局关键对象门面（当前游戏 / 活跃场景）；SE 仅保留 Log / Events / Reload
             API.ScriptEnvironment.BindManager(manager);

@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using FontStashSharp;
 
 namespace StoneEngine.Rendering.Text
@@ -25,7 +25,7 @@ namespace StoneEngine.Rendering.Text
         /// 资源已嵌入 StoneEngine.Rendering.dll，运行时无需关心磁盘路径。
         /// </summary>
         public const string BuiltinFontResourceUri =
-            "res://StoneEngine.Rendering/StoneEngine.Rendering.font_sources.SourceHanSansSC-Regular-2.otf";
+            "res://StoneEngine.Rendering/StoneEngine.Rendering.font_sources.SourceHanSansSC-Regular.ttf";
 
         /// <summary>
         /// 加载引擎内置字体（思源黑体 Regular），默认 16px。
@@ -68,10 +68,29 @@ namespace StoneEngine.Rendering.Text
             return font;
         }
 
+        /// <summary>
+        /// 引擎内置字体**原始字节**（思源黑体 Regular，TrueType 轮廓）。
+        /// <para>
+        /// 编辑器把这份字节直接喂给 ImGui 的字体图集（<c>AddFontFromMemoryTTF</c>），
+        /// 从而"编辑器 UI / 游戏 UI / Player"三者引用<b>同一个内置字体文件</b>，
+        /// 不依赖操作系统的 msyh/simhei（那些字体商用需授权）。
+        /// </para>
+        /// </summary>
+        public static byte[] LoadBuiltinFontBytes() => ResourceHelper.LoadBytes(BuiltinFontResourceUri);
+        /// <summary>
+        /// UI 字体的**基准光栅倍率**（默认 = <see cref="FontStashSharpFont.DefaultFontResolutionFactor"/>）。
+        /// <para>
+        /// 高倍缩放（≥2×）时由 Desktop 按呈现缩放上调（2→3→4），然后重建界面树，
+        /// 让字形图集的密度跟上屏幕像素。倍率越大图集内存 ∝ 倍率²（4 = 16× 基准）。
+        /// </para>
+        /// </summary>
+        public static float UiRasterScale { get; set; } = FontStashSharpFont.DefaultFontResolutionFactor;
         public static FontStashSharpFont LoadBuiltinFont(float size = 16f, float fontResolutionFactor = FontStashSharpFont.DefaultFontResolutionFactor)
         {
             byte[] bytes = ResourceHelper.LoadBytes(BuiltinFontResourceUri);
-            return new FontStashSharpFont(bytes, size, fontResolutionFactor);
+            // UI 基准倍率(re)高时不降级：保证高倍缩放下的字形密度。
+            float factor = MathF.Max(fontResolutionFactor, UiRasterScale);
+            return new FontStashSharpFont(bytes, size, factor);
         }
 
         /// <summary>

@@ -471,7 +471,7 @@ namespace StoneEngine.Editor.UI
                 bool additive = emitter.Additive;
                 _previewBatch.Begin(SpriteSortMode.Deferred,
                     additive ? BlendState.Additive : BlendState.AlphaBlend,
-                    SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+                    SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
                 try
                 {
                     ReadOnlySpan<Particle> particles = emitter.AliveParticles;

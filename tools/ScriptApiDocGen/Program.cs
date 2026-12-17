@@ -39,7 +39,7 @@ namespace StoneEngine.ScriptApiDocGen
                 bool init = Array.IndexOf(args, "--init") >= 0;
 
                 // 1) 程序集（ProjectReference 已载入默认 ALC）
-                var scriptAsm = typeof(SE).Assembly;             // StoneEngine.Script.dll
+                var scriptAsm = typeof(ScriptType).Assembly;    // StoneEngine.Script.dll
                 var coreAsm = typeof(IScriptSystem).Assembly;    // StoneEngine.Core.dll
 
                 // 2) XML 文档索引：member name → 中文说明
@@ -102,7 +102,7 @@ namespace StoneEngine.ScriptApiDocGen
                 //   手列类型清单天然会漏（实测漏掉 StoneEngine.Script 里的 ScriptManager.FixedUpdate）——
                 //   而"文档与实现不漂移"正是本章存在的唯一理由。
                 new Chapter("BottomZone", "⚠ 底层入口（[EngineBottom] 文档标注 —— 2026-12-01 起不再拦截）", false, true),
-                new Chapter("SE", "② SE 门面（兼容层，新脚本优先用直连 API）", false, typeof(SE)),
+                new Chapter("ScriptEnvironment", "② ScriptEnvironment（脚本环境门面）", false, typeof(ScriptEnvironment)),
                 new Chapter("Script", "③ Script 基类", false, typeof(ScriptType)),
                 new Chapter("ScriptBehaviour", "③ ScriptBehaviour（节点绑定脚本）", false, typeof(ScriptBehaviour)),
                 // ★ 2026-12-01：ScriptInput / ScriptAudio / ScriptTime / ScriptScene / ScriptGame /
@@ -469,7 +469,7 @@ namespace StoneEngine.ScriptApiDocGen
             sb.AppendLine();
             sb.AppendLine("脚本已升级为**引擎全量直连**：可直接 `using` 全部引擎程序集并使用真实类型");
             sb.AppendLine("（`Node` / `Scene` / `Component` / `Transform` / `RigidBody2D` …）。");
-            sb.AppendLine("`SE.*` 门面作为**兼容层**保留，旧脚本无需修改。");
+            sb.AppendLine("旧的简称 `SE` 门面已移除；全局脚本环境通过 `ScriptEnvironment` 访问。");
             sb.AppendLine();
             sb.AppendLine("**唯一禁止**的是底层调用级成员（渲染循环接管 / 更新驱动入口 / 组件表内核），");
             sb.AppendLine("编译期报 `SE1006`；运行期另有 `[SE-BOUNDARY]` 观测日志（不阻断）。");

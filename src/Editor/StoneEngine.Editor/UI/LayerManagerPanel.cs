@@ -9,7 +9,7 @@ namespace StoneEngine.Editor.UI
     /// <summary>
     /// 图层管理面板（项目菜单 → 图层管理）——<b>表格化排版</b>：表头只写一次，每层只占一行。
     /// <para>
-    /// <b>列</b>：可见 · 名称 · 顺序 · 处理 · 相机 · 输出纹理 · 需要输入 · 操作。
+    /// <b>列</b>：可见 · 名称 · 顺序 · 处理 · 相机 · 输出纹理 · 需要输入 · Y排序 · 视差 · 过滤 · 操作。
     /// 内置层与自定义层用<b>表格外的独立标签</b>分段（「引擎内置图层」/「自定义图层」各带一张表），
     /// 不再把分区文字当作表格行嵌进表内；各属性的含义放在<b>列头悬停提示</b>，消除逐行重复的小字标注。
     /// </para>
@@ -30,6 +30,10 @@ namespace StoneEngine.Editor.UI
         private string? _pendingFilterLayerName;
         private string? _openFilterLayerName;
 
+        // 「视差」弹窗状态（阶段 5-2）：同上，延迟一帧在面板级打开
+        private string? _pendingParallaxLayerName;
+        private string? _openParallaxLayerName;
+
         // 「添加图层」输入缓冲
         private string _addName = string.Empty;
         private int _addOrder = 60;
@@ -47,6 +51,9 @@ namespace StoneEngine.Editor.UI
         public void Draw()
         {
             bool open = _app.Flags.ShowLayerManager;
+            // 取证模式（--layers-shot）：用 SetNextWindowFocus 在 Begin 之前请求焦点，
+            // 否则面板只是同停靠区的「视口」标签旁边的一个非激活标签，整窗截图看不到表格。
+            if (_app.IsLayersShot) ImGuiNET.ImGui.SetNextWindowFocus();
             if (!ImGuiNET.ImGui.Begin("图层管理", ref open))
             {
                 if (!open) _app.Flags.ShowLayerManager = false;
@@ -83,7 +90,7 @@ namespace StoneEngine.Editor.UI
 
             // ① 引擎内置图层：★ 标签在表格**外**（独立说明在上），表格内只放图层行
             ImGuiNET.ImGui.TextDisabled("引擎内置图层");
-            if (ImGuiNET.ImGui.BeginTable("##layers_builtin", 9, TableFlags))
+            if (ImGuiNET.ImGui.BeginTable("##layers_builtin", 11, TableFlags))
             {
                 SetupColumns();
                 DrawHeaderRow();
@@ -101,7 +108,7 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.TextDisabled("（暂无自定义图层——在下方添加）");
             }
-            else if (ImGuiNET.ImGui.BeginTable("##layers_custom", 9, TableFlags))
+            else if (ImGuiNET.ImGui.BeginTable("##layers_custom", 11, TableFlags))
             {
                 SetupColumns();
                 DrawHeaderRow();
@@ -123,6 +130,15 @@ namespace StoneEngine.Editor.UI
                 _pendingFilterLayerName = null;
             }
             DrawTypeFilterPopup();
+
+            // ★ 视差弹窗：同样延迟一帧（见上）
+            if (_pendingParallaxLayerName != null)
+            {
+                ImGuiNET.ImGui.OpenPopup("##parallax_edit");
+                _openParallaxLayerName = _pendingParallaxLayerName;
+                _pendingParallaxLayerName = null;
+            }
+            DrawParallaxPopup();
         }
 
         /// <summary>
@@ -229,18 +245,103 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.EndPopup();
         }
 
+        /// <summary>
+        /// 视差编辑弹窗（阶段 5-2）。
+        /// <para>
+        /// 语义：<c>ParallaxFactor</c> = 本层跟随相机的比例。1 = 普通世界；0.5 = 半速远景；
+        /// 0 = 钉在相机上；&gt;1 = 近景。默认 (1,1) ⇒ 与历史完全一致。
+        /// </para>
+        /// </summary>
+        private void DrawParallaxPopup()
+        {
+            if (_openParallaxLayerName == null) return;
+            if (!ImGuiNET.ImGui.BeginPopup("##parallax_edit"))
+            {
+                _openParallaxLayerName = null;
+                return;
+            }
+
+            var layer = RenderLayer.ByName(_openParallaxLayerName);
+            if (layer == null)
+            {
+                ImGuiNET.ImGui.TextDisabled("（该图层已不存在）");
+                ImGuiNET.ImGui.EndPopup();
+                _openParallaxLayerName = null;
+                return;
+            }
+
+            ImGuiNET.ImGui.Text($"视差 —— {layer.Name}");
+            ImGuiNET.ImGui.Separator();
+            ImGuiNET.ImGui.TextDisabled("系数 = 本层跟随相机的比例：1 = 普通世界，0.5 = 半速远景，0 = 钉在相机上");
+            ImGuiNET.ImGui.TextDisabled("仅作用于 ApplyCameraTransform = true 的层（UI 层不受影响）");
+            ImGuiNET.ImGui.Spacing();
+
+            var factor = layer.ParallaxFactor;
+            float fx = factor.X, fy = factor.Y;
+            ImGuiNET.ImGui.SetNextItemWidth(180f);
+            if (ImGuiNET.ImGui.DragFloat("X", ref fx, 0.01f, 0f, 4f, "%.3f"))
+            {
+                layer.ParallaxFactor = new Microsoft.Xna.Framework.Vector2(fx, layer.ParallaxFactor.Y);
+                InvalidateAndPersist();
+            }
+            ImGuiNET.ImGui.SetNextItemWidth(180f);
+            if (ImGuiNET.ImGui.DragFloat("Y", ref fy, 0.01f, 0f, 4f, "%.3f"))
+            {
+                layer.ParallaxFactor = new Microsoft.Xna.Framework.Vector2(layer.ParallaxFactor.X, fy);
+                InvalidateAndPersist();
+            }
+
+            ImGuiNET.ImGui.Spacing();
+            void Preset(string label, float x, float y)
+            {
+                if (!ImGuiNET.ImGui.Button(label)) return;
+                layer.ParallaxFactor = new Microsoft.Xna.Framework.Vector2(x, y);
+                InvalidateAndPersist();
+            }
+            Preset("正常 (1,1)", 1f, 1f);
+            ImGuiNET.ImGui.SameLine();
+            Preset("远景 (0.5,0.5)", 0.5f, 0.5f);
+            ImGuiNET.ImGui.SameLine();
+            Preset("钉住 (0,0)", 0f, 0f);
+            ImGuiNET.ImGui.SameLine();
+            Preset("近景 (1.2,1.2)", 1.2f, 1.2f);
+
+            if (layer.HasDefaults)
+            {
+                ImGuiNET.ImGui.Spacing();
+                if (ImGuiNET.ImGui.Button("还原默认"))
+                {
+                    layer.RestoreDefaults();
+                    InvalidateAndPersist();
+                }
+            }
+
+            ImGuiNET.ImGui.Separator();
+            ImGuiNET.ImGui.TextDisabled("★ 相机旋转时视差不做旋转补偿；流式瓦片地图层不建议用视差。");
+            if (ImGuiNET.ImGui.Button("关闭"))
+                ImGuiNET.ImGui.CloseCurrentPopup();
+
+            ImGuiNET.ImGui.EndPopup();
+        }
+
         /// <summary>列定义（两个表格共用，保证列宽一致）。</summary>
+        /// <remarks>
+        /// ★ 列宽总和必须给「名称」（WidthStretch）留出可读空间：加列（Y排序 / 视差）时
+        ///   同步压缩其余列，否则名称会被挤成 "Backg" 这种截断（12-12 实测踩到）。
+        /// </remarks>
         private void SetupColumns()
         {
             ImGuiNET.ImGui.TableSetupColumn("可见", ImGuiTableColumnFlags.WidthFixed, 34f);
             ImGuiNET.ImGui.TableSetupColumn("名称", ImGuiTableColumnFlags.WidthStretch);
-            ImGuiNET.ImGui.TableSetupColumn("顺序", ImGuiTableColumnFlags.WidthFixed, 86f);
-            ImGuiNET.ImGui.TableSetupColumn("处理", ImGuiTableColumnFlags.WidthFixed, 112f);
-            ImGuiNET.ImGui.TableSetupColumn("相机", ImGuiTableColumnFlags.WidthFixed, 52f);
-            ImGuiNET.ImGui.TableSetupColumn("输出纹理", ImGuiTableColumnFlags.WidthFixed, 80f);
-            ImGuiNET.ImGui.TableSetupColumn("需要输入", ImGuiTableColumnFlags.WidthFixed, 78f);
-            ImGuiNET.ImGui.TableSetupColumn("过滤", ImGuiTableColumnFlags.WidthFixed, 92f);
-            ImGuiNET.ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 74f);
+            ImGuiNET.ImGui.TableSetupColumn("顺序", ImGuiTableColumnFlags.WidthFixed, 74f);
+            ImGuiNET.ImGui.TableSetupColumn("处理", ImGuiTableColumnFlags.WidthFixed, 96f);
+            ImGuiNET.ImGui.TableSetupColumn("相机", ImGuiTableColumnFlags.WidthFixed, 46f);
+            ImGuiNET.ImGui.TableSetupColumn("输出纹理", ImGuiTableColumnFlags.WidthFixed, 70f);
+            ImGuiNET.ImGui.TableSetupColumn("需要输入", ImGuiTableColumnFlags.WidthFixed, 66f);
+            ImGuiNET.ImGui.TableSetupColumn("Y排序", ImGuiTableColumnFlags.WidthFixed, 50f);
+            ImGuiNET.ImGui.TableSetupColumn("视差", ImGuiTableColumnFlags.WidthFixed, 78f);
+            ImGuiNET.ImGui.TableSetupColumn("过滤", ImGuiTableColumnFlags.WidthFixed, 80f);
+            ImGuiNET.ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 62f);
         }
 
         /// <summary>表头（只写一次）；列语义说明放在悬浮提示，避免逐行重复小字。</summary>
@@ -286,18 +387,32 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.SetTooltip("预留属性：当前引擎尚无消费者，改动暂不产生渲染效果");
 
             ImGuiNET.ImGui.TableSetColumnIndex(7);
+            ImGuiNET.ImGui.TableHeader("Y排序");
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip("层内按世界 Y 排序（2.5D 叠放，默认关）\n" +
+                                          "层内显式 Order 优先；Order 相等时 Y 小的先画（靠上=远）、Y 大的后画（靠下=近）\n" +
+                                          "代价：同层不同渲染器类型会按 Y 交替，批渲染合批被打断（适合以 Sprite 为主的层）");
+
+            ImGuiNET.ImGui.TableSetColumnIndex(8);
+            ImGuiNET.ImGui.TableHeader("视差");
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip("视差系数（本层跟随相机的比例，默认 1,1 = 普通世界）\n" +
+                                          "0.5 = 半速远景；0 = 钉在相机上；>1 = 近景\n" +
+                                          "仅对 ApplyCameraTransform = true 的层生效；相机旋转时不做补偿");
+
+            ImGuiNET.ImGui.TableSetColumnIndex(9);
             ImGuiNET.ImGui.TableHeader("过滤");
             if (ImGuiNET.ImGui.IsItemHovered())
                 ImGuiNET.ImGui.SetTooltip("类型白名单（AllowedTypes）：本层只接收所选类型\n" +
                                           "留空 = 不过滤（接收全部类型）\n勾选会自动从「排除列表」移出（两列表互斥）");
 
-            ImGuiNET.ImGui.TableSetColumnIndex(8);
+            ImGuiNET.ImGui.TableSetColumnIndex(10);
             ImGuiNET.ImGui.TableHeader("操作");
             if (ImGuiNET.ImGui.IsItemHovered())
                 ImGuiNET.ImGui.SetTooltip("内置层：还原该层出厂默认值\n自定义层：删除该图层");
         }
 
-        /// <summary>单层一行：可见 · 名称 · 顺序 · 处理 · 相机 · 输出纹理 · 需要输入 · 操作。</summary>
+        /// <summary>单层一行：可见 · 名称 · 顺序 · 处理 · 相机 · 输出纹理 · 需要输入 · Y排序 · 过滤 · 操作。</summary>
         private void DrawLayerRow(RenderLayer layer)
         {
             ImGuiNET.ImGui.PushID(layer.Name);
@@ -370,8 +485,28 @@ namespace StoneEngine.Editor.UI
                 _app.SyncLayerSettingsToProject(save: true);
             }
 
-            // 过滤（类型白名单摘要 + 打开编辑弹窗）
+            // 层内按世界 Y 排序（阶段 5）
             ImGuiNET.ImGui.TableSetColumnIndex(7);
+            bool ySort = layer.YSortEnabled;
+            if (ImGuiNET.ImGui.Checkbox("##ysort", ref ySort))
+            {
+                layer.YSortEnabled = ySort;
+                InvalidateAndPersist();   // 开启/关闭都要让排序重算（并落盘到 LayerSettings）
+            }
+
+            // 视差（阶段 5-2）：按钮显示当前系数，点开弹窗编辑
+            ImGuiNET.ImGui.TableSetColumnIndex(8);
+            var parallax = layer.ParallaxFactor;
+            string parallaxSummary = layer.HasParallax
+                ? $"{parallax.X:0.##}/{parallax.Y:0.##}"
+                : "1/1";
+            if (ImGuiNET.ImGui.SmallButton($"{parallaxSummary}##parallax"))
+                _pendingParallaxLayerName = layer.Name;   // ★ 延迟一帧在面板级打开（行内 id 无效）
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip("编辑本层视差系数（跟随相机的比例）\n1/1 = 普通世界（默认）");
+
+            // 过滤（类型白名单摘要 + 打开编辑弹窗）
+            ImGuiNET.ImGui.TableSetColumnIndex(9);
             string filterSummary = layer.AllowedTypes.Count > 0
                 ? $"限定{layer.AllowedTypes.Count}"
                 : (layer.ExcludedTypes.Count > 0 ? $"不过滤/排除{layer.ExcludedTypes.Count}" : "不过滤");
@@ -381,7 +516,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.SetTooltip("编辑该层的类型白名单（AllowedTypes）\n留空 = 不过滤（接收全部类型）");
 
             // 操作：内置层「还原」/ 自定义层「删除」
-            ImGuiNET.ImGui.TableSetColumnIndex(8);
+            ImGuiNET.ImGui.TableSetColumnIndex(10);
             if (layer.HasDefaults)
             {
                 if (ImGuiNET.ImGui.SmallButton("还原"))
@@ -391,7 +526,7 @@ namespace StoneEngine.Editor.UI
                     DebugLog.Info($"[图层管理] 已恢复内置图层「{layer.Name}」默认设置");
                 }
                 if (ImGuiNET.ImGui.IsItemHovered())
-                    ImGuiNET.ImGui.SetTooltip($"把「{layer.Name}」的全部属性重置为出厂默认值\n（顺序/可见/处理/相机/输出纹理/需要输入）");
+                    ImGuiNET.ImGui.SetTooltip($"把「{layer.Name}」的全部属性重置为出厂默认值\n（顺序/可见/处理/相机/输出纹理/需要输入/Y 排序）");
             }
             else if (layer.IsCustom)
             {

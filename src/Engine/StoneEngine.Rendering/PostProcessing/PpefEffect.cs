@@ -135,7 +135,7 @@ namespace StoneEngine.Rendering.PostProcessing
 
             context.GraphicsDevice.SetRenderTarget(context.Destination);
             context.SpriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, _effect);
+                SamplerState.LinearClamp, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, _effect);
             context.SpriteBatch.Draw(context.Source, context.Bounds, Color.White);
             context.SpriteBatch.End();
         }

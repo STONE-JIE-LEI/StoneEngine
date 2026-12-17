@@ -45,6 +45,7 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
@@ -57,7 +58,6 @@
         StoneEngine.SceneAssets —— 编辑器场景装配用；且 .Script 已依赖它，反向引用成环会让 IDE 索引异常。
         StoneEngine.Editor     —— 编辑器本体（ImGui 面板/自检），游戏侧不应引用。
         StoneEngine.ImGui      —— 编辑器 UI 底座。
-        StoneEngine.AI         —— 暂无源码（仅占位 csproj）。
         StoneEngine.Runtime    —— 宿主基础设施（RuntimeHost），非游戏逻辑能力。
     -->
   </ItemGroup>

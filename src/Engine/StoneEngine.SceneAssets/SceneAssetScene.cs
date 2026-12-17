@@ -136,6 +136,9 @@ namespace StoneEngine.SceneAssets
             SceneAnimationBinder.Bind(Game, this, animWarnings);
             // 状态机资产（.asm）同样按名装载（Binder 内部宽容，单节点失败不中断装配）
             SceneStateMachineBinder.Bind(Game, this, animWarnings);
+            // AI 资产（.ainav/.aifsm）：导航网格 → ChaseAgentComponent/AIPerceptionComponent.Grid，
+            // 状态机 → AIStateMachineComponent.LoadAsset（与编辑器 EditorScene 共用 SceneAIBinder）
+            SceneAIBinder.Bind(Game, this, animWarnings);
             // 计时器事件（[TimerEventCallback]）：给场景内所有 Timer 挂上派发器。
             // 派发时机在 Tick 触发时，脚本实例每次重新解析 ⇒ 此处不必等脚本绑定完成。
             // （编辑态 EditorScene 不绑：编辑模式不执行游戏逻辑，与「不做物理求解」同一约定。）

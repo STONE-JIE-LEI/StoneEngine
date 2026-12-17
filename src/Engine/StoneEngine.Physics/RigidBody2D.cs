@@ -1569,6 +1569,17 @@ namespace StoneEngine.Physics
                 return;
             }
 
+            // 物理/渲染插值（opt-in）：写回前记录本固定步前的世界位姿，写回后登记「前→后」区间。
+            // 默认关闭时不做任何额外矩阵读取/分解。
+            bool captureInterpolation = StoneEngine.Components.RenderInterpolation.Enabled;
+            Vector3 interpPrevPos = default;
+            Quaternion interpPrevRot = default;
+            if (captureInterpolation)
+            {
+                interpPrevPos = _mountNode.Transform.WorldPosition;
+                interpPrevRot = _mountNode.Transform.WorldRotation;
+            }
+
             // 1) 世界位置 → 局部位置
             var worldPosPx = Body.Position.ToXna() - Offset;
             var parent = _mountNode.Parent;
@@ -1615,6 +1626,13 @@ namespace StoneEngine.Physics
                     localRotRad += MathHelper.TwoPi;
                 }
                 _mountNode.Transform.SetRotation2D(localRotRad);
+            }
+
+            if (captureInterpolation)
+            {
+                _mountNode.Transform.SetRenderInterpolationPose(
+                    interpPrevPos, interpPrevRot,
+                    _mountNode.Transform.WorldPosition, _mountNode.Transform.WorldRotation);
             }
         }
 

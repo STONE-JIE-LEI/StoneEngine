@@ -46,7 +46,19 @@ namespace StoneEngine.Rendering
         private readonly Dictionary<RenderLayer, List<IRenderable<IRenderer>>> _buckets = new();
         /// <summary>收集期分配的叠放次序（前序序号）——排序比较器的第 4 键，键相等时用它而不是对象哈希。</summary>
         private readonly Dictionary<IRenderable<IRenderer>, int> _collectOrder = new();
+        // 阶段 5：可渲染项的世界 Y（收集期登记；启用 Y 排序时逐帧刷新，保证物体移动后排序立即跟随）。
+        private readonly Dictionary<IRenderable<IRenderer>, float> _worldY = new();
+        /// <summary>本帧收集结果里是否存在「可见 + 开启 Y 排序」的层。false ⇒ 排序只在脏时重算（历史行为）。</summary>
+        private bool _hasYSortLayer;
         private readonly List<LayerBucket> _bucketList = new(capacity: 16);
+        // —— 每帧暂存列表（跨帧复用，避免 Draw 内 new List / LINQ ToList 造成的逐帧 GC 分配）——
+        private readonly List<IGrouping<RenderLayer, IRenderable<IRenderer>>> _chainGroupsScratch = new();
+        private readonly List<IGrouping<RenderLayer, IRenderable<IRenderer>>> _postGroupsScratch = new();
+        private readonly List<IGrouping<RenderLayer, IRenderable<IRenderer>>> _perCameraGroupsScratch = new();
+        private readonly List<IGrouping<RenderLayer, IRenderable<IRenderer>>> _fullscreenGroupsScratch = new();
+        private readonly List<IRenderable<IRenderer>> _batchScratch = new();
+        /// <summary>相机栈合成用 SpriteBatch（跨帧复用；设备变化时重建；Dispose 释放）。</summary>
+        private SpriteBatch? _compositeBatch;
         // —— 渲染排序比较器（按 (Layer.Order, RendererTypeHash, Renderable.Order, 对象引用哈希)）——
         // 关键：桶内排序主键改为 Renderer 指纹，次键才是用户指定 Renderable.Order。
         // 这样同 Layer 下 SpriteRenderer/TextRenderer/Light2DRenderer 的项会各自形成连续段，
@@ -64,41 +76,78 @@ namespace StoneEngine.Rendering
             /// <summary>收集期分配的前序序号（= 节点树叠放次序）；键相等时用它替代对象哈希。</summary>
             internal Dictionary<IRenderable<IRenderer>, int>? CollectOrder;
 
+            /// <summary>阶段 5：各可渲染项的世界 Y（收集/刷新期填）；仅 Y 排序层参与比较。</summary>
+            internal Dictionary<IRenderable<IRenderer>, float>? WorldY;
+
+            // ★ 比较规则**只有一份**：转调公开纯函数 CompareRenderablesForSort。
+            //   这样回归/自检可以对着生产同源函数断言，不会出现"测试绿、实机红"的分叉。
             public int Compare(IRenderable<IRenderer>? x, IRenderable<IRenderer>? y)
+                => CompareRenderablesForSort(x, y, WorldY, CollectOrder);
+        }
+
+        /// <summary>
+        /// 渲染排序比较器（纯函数形态，生产排序与回归断言共用）。
+        /// <para>
+        /// 键序：<c>Layer.Order</c>（层序）→ <c>Order</c>（层内显式次序）→
+        /// <b>[Y 排序启用时] 世界 Y</b> → 渲染器类型指纹 → 收集前序。
+        /// </para>
+        /// <para>
+        /// ★ Y 键的生效条件（三者同时满足）：同一层实例、该层 <see cref="RenderLayer.YSortEnabled"/>、
+        /// 两侧都已在 <paramref name="worldY"/> 里登记。任一不满足即回落原键序
+        /// ⇒ 未开启 Y 排序的工程与历史逐项一致（默认关闭，零行为变化）。
+        /// </para>
+        /// <para>
+        /// ★ 方向：Y <b>小的先画</b>（屏幕靠上 = 远），Y 大的后画（靠下 = 近，盖在上面）。
+        /// 这是 2.5D 俯视的通行约定；若某天需要反向，必须做成显式开关而不是改这里的符号。
+        /// </para>
+        /// </summary>
+        public static int CompareRenderablesForSort(
+            IRenderable<IRenderer>? x, IRenderable<IRenderer>? y,
+            IReadOnlyDictionary<IRenderable<IRenderer>, float>? worldY = null,
+            IReadOnlyDictionary<IRenderable<IRenderer>, int>? collectOrder = null)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x == null) return -1;
+            if (y == null) return 1;
+
+            int c = x.Layer.Order.CompareTo(y.Layer.Order);
+            if (c != 0) return c;
+            // 关键修复（历史）：Order（层内绘制顺序）必须优先于渲染器类型。
+            // 原先先按 Renderer 类型哈希分组，导致不同渲染器（如 Sprite vs Text）的
+            // 相对顺序由 Type.GetHashCode() 决定——而该哈希受 ASLR 影响在每次运行/
+            // Debug-Release 间不稳定，可能出现 Text 先绘制、不透明 Sprite 后绘制覆盖文字的情况。
+            // 改为先按 Order 排序后，用户显式设置的 Order（卡牌框 Order=200 < 文字 Order=202）
+            // 才能正确保证"先画卡面、再画文字"的叠放关系。
+            c = x.Order.CompareTo(y.Order);
+            if (c != 0) return c;
+
+            // ★ 阶段 5：Y 排序键（层内 Order 相等时才轮到它）。
+            if (worldY != null
+                && ReferenceEquals(x.Layer, y.Layer) && x.Layer.YSortEnabled
+                && worldY.TryGetValue(x, out float wx) && worldY.TryGetValue(y, out float wy))
             {
-                if (ReferenceEquals(x, y)) return 0;
-                if (x == null) return -1;
-                if (y == null) return 1;
-                int c = x.Layer.Order.CompareTo(y.Layer.Order);
+                c = wx.CompareTo(wy);
                 if (c != 0) return c;
-                // 关键修复：Order（层内绘制顺序）必须优先于渲染器类型。
-                // 原先先按 Renderer 类型哈希分组，导致不同渲染器（如 Sprite vs Text）的
-                // 相对顺序由 Type.GetHashCode() 决定——而该哈希受 ASLR 影响在每次运行/
-                // Debug-Release 间不稳定，可能出现 Text 先绘制、不透明 Sprite 后绘制覆盖文字的情况。
-                // 改为先按 Order 排序后，用户显式设置的 Order（卡牌框 Order=200 < 文字 Order=202）
-                // 才能正确保证"先画卡面、再画文字"的叠放关系。
-                c = x.Order.CompareTo(y.Order);
-                if (c != 0) return c;
-                int rhx = x.GetMatchRendererType().GetHashCode();
-                int rhy = y.GetMatchRendererType().GetHashCode();
-                c = rhx.CompareTo(rhy);
-                if (c != 0) return c;
-                // ★ 第 4 键 = **节点树前序序号**（同一节点的多个组件按组件顺序）：
-                //   取代原先的"对象引用哈希"。理由：哈希只保证排序确定，结果对人毫无意义
-                //   （同层同类型多个 Sprite 的 Order 默认都是 0 时，谁盖谁完全看哈希）；
-                //   而按节点树前序（兄弟按 Order 升序递归）得到的次序，正好就是用户在层级面板里
-                //   看到的叠放关系，并且**子节点永远待在父节点的槽位内**（不会盖过父节点更靠前的兄弟）。
-                if (CollectOrder != null
-                    && CollectOrder.TryGetValue(x, out int ox) && CollectOrder.TryGetValue(y, out int oy))
-                    return ox.CompareTo(oy);
-                // 兜底（理论上收集期一定填过）：对象引用哈希，至少保证确定
-                return RuntimeHelpers.GetHashCode(x).CompareTo(RuntimeHelpers.GetHashCode(y));
             }
+
+            int rhx = x.GetMatchRendererType().GetHashCode();
+            int rhy = y.GetMatchRendererType().GetHashCode();
+            c = rhx.CompareTo(rhy);
+            if (c != 0) return c;
+            // ★ 第 4 键 = **节点树前序序号**（同一节点的多个组件按组件顺序）：
+            //   取代原先的"对象引用哈希"。理由：哈希只保证排序确定，结果对人毫无意义
+            //   （同层同类型多个 Sprite 的 Order 默认都是 0 时，谁盖谁完全看哈希）；
+            //   而按节点树前序（兄弟按 Order 升序递归）得到的次序，正好就是用户在层级面板里
+            //   看到的叠放关系，并且**子节点永远待在父节点的槽位内**（不会盖过父节点更靠前的兄弟）。
+            if (collectOrder != null
+                && collectOrder.TryGetValue(x, out int ox) && collectOrder.TryGetValue(y, out int oy))
+                return ox.CompareTo(oy);
+            // 兜底（理论上收集期一定填过）：对象引用哈希，至少保证确定
+            return RuntimeHelpers.GetHashCode(x).CompareTo(RuntimeHelpers.GetHashCode(y));
         }
 
         private static readonly RenderableOrderComparer SharedComparer = new();
         private List<IGrouping<RenderLayer, IRenderable<IRenderer>>> _groups = new();
-
         private bool _isRenderDataDirty = true;
 
         /// <summary>
@@ -107,6 +156,11 @@ namespace StoneEngine.Rendering
         /// </summary>
         public static int GeometryDebugFrames;
 
+        /// <summary>诊断：>0 时逐帧打印呈现链路（PresentTarget / presentRect / viewport）。</summary>
+        public static int PresentDiagFrames;
+
+        private static int _presentDiagIndex;
+
         /// <summary>上次重收集时所在的活动场景。若与当前活动场景不同，即便 dirty 标志未置位也要强制重收集（场景切换修复）。</summary>
         private Scene? _lastCollectedScene;
 
@@ -114,6 +168,18 @@ namespace StoneEngine.Rendering
         private RenderTarget2D _renderTargetA;
         private RenderTarget2D _renderTargetB;
         private bool _useTargetA = true; // 当前写入的目标
+
+        // 阶段 3 相机栈：每台相机的场景结果先画到独立合成 RT，再按顺序叠到 _cameraComposite。
+        // 仅在有相机参与栈时按需创建 —— 单相机路径不分配、行为与旧版完全一致。
+        private RenderTarget2D _cameraComposite;
+
+        // ★ 阶段 4：RT 的深度/模板格式是启动期决策，但编辑器设置面板可在运行期改 StencilEnabled。
+        //   EnsureRenderTarget 原本只按尺寸判重建，改档位不会生效；这里记下上次建 RT 时的档位，
+        //   变化时一次性丢弃 A/B/相机栈合成 RT，下一帧按新档位重建（默认 false ⇒ 首次不触发）。
+        private bool _rtStencilEnabled;
+
+        /// <summary>诊断：最近一帧实际参与相机栈的相机数（0 = 走原单相机链）。自检据此断言未误启用栈。</summary>
+        public int LastStackCameraCount { get; private set; }
 
         /// <summary>
         /// 已注册的渲染图层（按 Order 排序；Default/Background/Foreground/Lighting/UI）。
@@ -159,6 +225,16 @@ namespace StoneEngine.Rendering
         /// </para>
         /// </summary>
         public Rectangle PresentRectInTarget { get; private set; }
+
+        /// <summary>
+        /// 本帧刚刚 blit 到呈现表面的世界纹理（<c>null</c> = 本帧没有世界内容）。
+        /// <para>
+        /// 呈现后叠加层（UI）以它为 <see cref="IRenderInfo.InputTexture"/>：Player 路径下
+        /// <see cref="UIRenderer"/> 需要把前层画面合成进自己的离屏 RT（圆角控件的 RT 隔离前提），
+        /// 拿不到就会"UI 之外全黑"。
+        /// </para>
+        /// </summary>
+        private Texture2D? _lastPresentedTexture;
 
         /// <summary>构造渲染管理器：注册默认图层与渲染器，并加载内置光照 effect。</summary>
         /// <param name="game">宿主游戏。</param>
@@ -235,6 +311,85 @@ namespace StoneEngine.Rendering
         /// 细线（如编辑器网格）落在非整数像素上被抹掉，表现为"某些行列缺失、像被合并成大格"。
         /// </para>
         /// </summary>
+        /// <summary>
+        /// 计算并写入本帧的<b>呈现矩形</b>与<b>相机呈现变换</b>（设计空间 → 呈现表面像素）。
+        /// <para>
+        /// ★ 为什么要独立成方法且<b>每帧</b>都调：编辑器是"按需重绘"的，一幅画面可能在
+        ///   PresentTarget 还没建立时先画了一帧（那时 presentRect 按窗口算），随后面板才把视口 RT
+        ///   挂上 PresentTarget；如果这之后没有新的绘制（用户不动鼠标），相机里留着的仍是
+        ///   <b>窗口尺寸</b>的呈现变换，而视口里显示的是 RT 里的画面 ⇒
+        ///   叠加层（相机取景框/网格/Gizmo）会比实际画面放大"窗口÷RT"倍。
+        ///   实测症状：1280×720 设计、窗口 1439×818、视口 RT 1423×726 时，取景框按 1.124 缩放画，
+        ///   而世界按 1.112 缩放进 RT —— 用户看到的就是"视锥比实际大好几倍"。
+        /// </para>
+        /// <para>
+        /// 唯一真源：<see cref="PresentRectInTarget"/>。绘制链与叠加层都用它导出的同一个变换。
+        /// </para>
+        /// </summary>
+        /// <returns>本帧的呈现矩形（目标局部像素）。</returns>
+        public Rectangle RefreshPresentRect()
+        {
+            Rectangle presentRect;
+            if (PresentTarget != null)
+            {
+                if (_engineGame.CameraBoundsOverride is Size2 freeOv && freeOv.Width > 0 && freeOv.Height > 0)
+                {
+                    // 编辑器自由比例视口（opt-in）：世界按视口 RT 像素空间渲染（1 单位=1 像素@zoom1），
+                    // 无信箱直接铺满呈现目标；改变面板大小只改变可视范围，不改变场景缩放。
+                    presentRect = new Rectangle(0, 0, PresentTarget.Width, PresentTarget.Height);
+                }
+                else
+                {
+                    // 视口化：世界信箱/拉伸进视口 RT。
+                    presentRect = FitVirtualResolutionInto(PresentTarget.Width, PresentTarget.Height);
+                }
+            }
+            else
+            {
+                // 直画后备缓冲：按引擎设置的适配视口（CalculateViewport 的结果）。
+                presentRect = new Rectangle(
+                    GraphicsDevice.Viewport.X, GraphicsDevice.Viewport.Y,
+                    GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+            }
+
+            PresentRectInTarget = presentRect;
+
+            // 把设计空间→窗口的呈现变换写入**当前活跃相机**，使
+            // WindowToWorld(鼠标窗口坐标) 与 DebugDraw/叠加层 的 World→Screen 都能正确逆推。
+            // ★ 分母必须是设计分辨率（不是 RT 尺寸）：presentRect 是「设计空间 → 呈现表面像素」的映射，
+            //   误用 RT 尺寸会让 RenderScale≠1 时鼠标拾取整体偏移。
+            if (_engineGame.Scenes?.ActiveCamera is Camera2D cam2d)
+            {
+                if (PresentTarget != null && _engineGame.CameraBoundsOverride is Size2 freeOv2
+                    && freeOv2.Width > 0 && freeOv2.Height > 0)
+                {
+                    // 自由比例视口空间 == 视口 RT 像素：呈现变换恒等（1:1），相机 Bounds 同为该尺寸。
+                    ApplyPresentTransform(cam2d, presentRect, freeOv2);
+                }
+                else
+                {
+                    ApplyPresentTransform(cam2d, presentRect, _engineGame.VirtualResolution);
+                }
+            }
+            
+            return presentRect;
+        }
+
+        /// <summary>
+        /// 把"设计空间 → 呈现表面"的变换写入<b>指定相机</b>（供编辑器给非活跃相机也写一份）。
+        /// <para>
+        /// ★ 为什么需要：只有活跃相机每帧被刷新。编辑器里"独立取景"后活跃相机是自由相机，
+        ///   而主相机仍会被取景框/拾取等代码用 <c>WorldToScreen</c> 换算 —— 它若停留在旧变换
+        ///   （典型是首帧窗口尺度），取景框就会按错误比例画出来，且"改一下缩放"才恢复。
+        /// </para>
+        /// </summary>
+        public static void ApplyPresentTransform(ICamera2D? camera, Rectangle presentRect, Size2 designRes)
+        {
+            if (camera is not Camera2D cam2d) return;
+            float sx = designRes.Width > 0 ? presentRect.Width / (float)designRes.Width : 1f;
+            float sy = designRes.Height > 0 ? presentRect.Height / (float)designRes.Height : 1f;
+            cam2d.SetPresentTransform(sx, sy, presentRect.X, presentRect.Y);
+        }
         private Rectangle FitVirtualResolutionInto(int targetW, int targetH)
         {
             var vr = _engineGame.VirtualResolution;
@@ -258,12 +413,16 @@ namespace StoneEngine.Rendering
         public override void Draw(GameTime gameTime)
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            // 物理/渲染插值作用域（opt-in，默认关）：仅 Draw 期间 Transform 世界矩阵按 α 插值；
+            // finally 保证异常时也恢复逻辑读取口径（绝不把插值状态漏到 Update/脚本/Gizmo）。
+            RenderInterpolation.BeginRenderFrame(_engineGame != null ? _engineGame.FixedStepAlpha : 0f);
             try
             {
                 DrawCore(gameTime);
             }
             finally
             {
+                RenderInterpolation.EndRenderFrame();
                 LastDrawMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0
                              / System.Diagnostics.Stopwatch.Frequency;
             }
@@ -275,144 +434,108 @@ namespace StoneEngine.Rendering
 
             // ====== 每帧开始：清零剔除统计计数器 ======
             FrustumCulling2D.Stats.ResetFrame();
+            _lastPresentedTexture = null;
 
             base.Draw(gameTime);
             ICamera2D camera = _engineGame.Scenes.ActiveCamera;
 
-            // ★ 无可渲染组时也要"交付"呈现目标：计算呈现矩形（宿主靠它反算鼠标坐标）并
-            //   把目标清成场景清屏色 —— 否则（1）宿主拿到的矩形恒为 0×0，鼠标换算失效；
-            //   （2）目标 RT 从未被写入，视口呈全黑（实测：PresentRectInTarget=0x0、RT 非黑 0%）。
+            // ★ 呈现矩形 + 相机呈现变换：**每帧无条件刷新**（放在"有无可渲染组"判断之前）。
+            //   它只依赖 PresentTarget 与 GraphicsDevice.Viewport，与场景内容无关；
+            //   放在判断之后会漏掉"空场景/刚改完窗口的前几帧"，宿主读到的就是上一帧的旧矩形
+            //   （Player 改后备缓冲后 UI/世界的缩放会滞后若干帧）。
+            var presentRect = RefreshPresentRect();
+
+            // ★ 无可渲染组时也要"交付"呈现目标：把目标清成场景清屏色 ——
+            //   否则目标 RT 从未被写入，视口呈全黑（实测：PresentRectInTarget=0x0、RT 非黑 0%）。
             if (_groups == null || _groups.Count == 0)
             {
                 if (PresentTarget != null)
                 {
-                    PresentRectInTarget = FitVirtualResolutionInto(PresentTarget.Width, PresentTarget.Height);
-                    GraphicsDevice.SetRenderTarget(PresentTarget);
-                    GraphicsDevice.Clear(_engineGame.Scenes.Current?.EffectiveScreenClearColor ?? Microsoft.Xna.Framework.Color.Black);
-                    GraphicsDevice.SetRenderTarget(null);
+                    SetTarget(PresentTarget);
+                    ClearTarget(_engineGame.Scenes.Current?.EffectiveScreenClearColor ?? Microsoft.Xna.Framework.Color.Black, PresentTarget);
+                    SetTarget(null);
                 }
                 return;
             }
 
-            // 记录引擎在 Draw 中设置的信箱/适配子视口（绝对 BackBuffer 坐标）：
-            // 世界 RT 以虚拟分辨率（设计分辨率）渲染，最终缩放进该矩形 → “适配窗口缩放”。
-            // 视口化：呈现目标由宿主指定（编辑器视口 RT），此时呈现矩形即该目标全域；
-            // 否则按原来的窗口/适配模式计算（行为不变）。
-            var presentRect = PresentTarget != null
-                ? FitVirtualResolutionInto(PresentTarget.Width, PresentTarget.Height)
-                : new Rectangle(
-                GraphicsDevice.Viewport.X, GraphicsDevice.Viewport.Y,
-                GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-            // 无论是否视口化都记录：Player 直画后缓冲时 UI 层要靠它把前层画面按信箱矩形落到自己的合成 RT。
-            PresentRectInTarget = presentRect;
-
-            // 渲染目标尺寸固定为虚拟分辨率（设计分辨率）：窗口缩放只改变最后的 blit 缩放，
-            // 不改变世界坐标系尺寸——保证世界内容（物体大小）随窗口比例统一缩放，且 RT 不会随窗口反复重建。
-            int width = _engineGame.VirtualResolution.Width;
-            int height = _engineGame.VirtualResolution.Height;
-
-            // 把设计空间→窗口的呈现变换（信箱缩放+偏移）写入相机，
-            // 使 WindowToWorld(鼠标窗口坐标) 能正确逆推回设计空间（否则鼠标拾取会因 VR→窗口缩放而错位）。
-            if (camera is Camera2D cam2d)
+            // ★ 分区：PostPresent 层（当前只有 UI）退出图层链。
+            //   旧行为是 UI 当普通层画进世界 RT，再由 blit 缩放一次 ⇒ 排版空间与绘制空间不一致
+            //   （编辑器视口"控件分辨率和位置严重错位"的根因）。现在它单独在呈现后画。
+            var chainGroups = _chainGroupsScratch;
+            var postGroups = _postGroupsScratch;
+            chainGroups.Clear();
+            postGroups.Clear();
+            foreach (var group in _groups)
             {
-                float sx = width > 0 ? (float)presentRect.Width / width : 1f;
-                float sy = height > 0 ? (float)presentRect.Height / height : 1f;
-                cam2d.SetPresentTransform(sx, sy, presentRect.X, presentRect.Y);
+                if (group.Key.PostPresent) postGroups.Add(group);
+                else chainGroups.Add(group);
             }
+
+            // 诊断（可选）：逐帧打印呈现链路，定位"presentRect 用了窗口尺寸"这类问题。
+            if (PresentDiagFrames > 0)
+            {
+                PresentDiagFrames--;
+                Console.WriteLine($"[RMPresent] frame#{_presentDiagIndex++} PresentTarget=" +
+                                  $"{(PresentTarget == null ? "null" : PresentTarget.Width + "x" + PresentTarget.Height)} " +
+                                  $"presentRect={presentRect} viewport={GraphicsDevice.Viewport.Bounds} " +
+                                  $"VR={_engineGame.VirtualResolution.Width}x{_engineGame.VirtualResolution.Height} adapter={_engineGame.AdapterMode}");
+            }
+
+            // 渲染目标尺寸 = 渲染分辨率（= 设计分辨率 × RenderScale）：窗口缩放只改变最后的 blit 缩放，
+            // 不改变世界坐标系尺寸——保证世界内容（物体大小）随窗口比例统一缩放，且 RT 不会随窗口反复重建。
+            // ★ 设计分辨率与渲染分辨率已解耦：RenderScale=2 时 RT 变大一倍，投影矩阵仍把「设计空间」铺满
+            //   RT 视口 ⇒ 等效超采样，相机视野（Bounds/设计分辨率）完全不动。
+            var renderRes = _engineGame.RenderResolution;
+            if (PresentTarget != null && _engineGame.CameraBoundsOverride is Size2 freeSpace
+                && freeSpace.Width > 0 && freeSpace.Height > 0)
+            {
+                // 编辑器自由比例视口：世界 RT = 呈现目标 × RenderScale（与视口同比例、无信箱拉伸）。
+                float freeScale = _engineGame.RenderScale;
+                renderRes = new Size2(
+                    Math.Max(1, (int)Math.Round(PresentTarget.Width * freeScale)),
+                    Math.Max(1, (int)Math.Round(PresentTarget.Height * freeScale)));
+            }
+            int width = renderRes.Width;
+            int height = renderRes.Height;
 
             // 确保渲染目标尺寸正确
             EnsureRenderTarget(ref _renderTargetA, width, height);
             EnsureRenderTarget(ref _renderTargetB, width, height);
 
-            // 当前输入纹理（第一个图层的输入为 null）
-            RenderTarget2D inputTexture = null;
-            _useTargetA = true;
-
-            // 遍历所有图层（已按 Layer.Order 排序）
-            for (int i = 0; i < _groups.Count; i++)
+            // ====== 阶段 3：相机栈分派 ======
+            // 有相机显式参与栈时走段 A（每相机）+ 段 B（全屏层）；否则走原单相机链（行为不变）。
+            if (chainGroups.Count == 0)
             {
-                var group = _groups[i];
-                var layer = group.Key;
-
-                // 决定是否直接输出到屏幕：
-                // 1. 如果是最后一个图层 且 图层未强制输出到纹理，则直接绘制到屏幕
-                // 2. 否则绘制到离屏纹理（供下一图层使用）
-                // ★ 视口化（PresentTarget != null）时绝不能直接写 BackBuffer：编辑器要把
-                //   整帧（含 UI 层）合成进视口 RT，Rendered 叠加层也必须继续画在同一 RT。
-                //   UI 层 OutputToTexture=false 曾让最后一层切到 BackBuffer，导致网格/Gizmo
-                //   画到窗口背后、编辑器视口里完全看不到（UIDesktop 存在即触发）。
-                bool isLastLayer = (i == _groups.Count - 1);
-                bool renderToScreen = isLastLayer && !layer.OutputToTexture && PresentTarget == null;
-
-                // 关键修复：如果当前图层要直接绘制到屏幕，且之前积累了中间纹理，
-                // 必须先把中间纹理 blit 到屏幕，否则前面图层（尤其是 Lighting）的结果会丢失。
-                // ★ 但**不置空 inputTexture**：末层渲染器（UIRenderer）要把"已合成的场景"画进
-                //   自己的合成 RT（圆角控件需要 RT 隔离，不能直接画在后缓冲上）。置空会让它
-                //   只画 UI、把场景丢掉（实测整屏只剩 UI 与黑底）。已 blit 过 ⇒ 不处理的渲染器也有画面。
-                if (renderToScreen && inputTexture != null)
+                // 场景里只有 PostPresent 层（例如只有一个 UIDesktop）：没有世界要画，
+                // 呈现表面仍需按场景清屏色清一次，UI 随后 1:1 叠加。
+                ClearPresentSurface();
+            }
+            else
+            {
+                var stackCameras = _engineGame.Scenes.EnumerateStackCameras();
+                LastStackCameraCount = stackCameras.Count;
+                if (stackCameras.Count > 0)
                 {
-                    BlitToScreen(inputTexture, presentRect);
-                }
-
-                RenderTarget2D outputTarget = renderToScreen ? null : GetCurrentOutputTarget();
-
-                var renderInfo = new RenderInfo(GraphicsDevice, inputTexture, outputTarget, camera);
-
-                // 临时诊断（定位黑屏）：每层输入/输出/是否直画屏幕
-                if (GeometryDebugFrames > 0)
-                    DebugLog.Info($"[RMDraw] {layer.Name} count={System.Linq.Enumerable.Count(group)} " +
-                                  $"input={(inputTexture == null ? "-" : inputTexture.Width + "x" + inputTexture.Height)} " +
-                                  $"out={(outputTarget == null ? "backbuffer" : outputTarget.Width + "x" + outputTarget.Height)} " +
-                                  $"toScreen={renderToScreen}");
-
-                // 设置渲染目标并清屏（离屏纹理需要清除；直接绘制到屏幕时不自动清除）
-                GraphicsDevice.SetRenderTarget(outputTarget);
-                if (outputTarget != null)
-                {
-                    // 清屏色取自活动场景链（子场景可覆盖父场景），与 EngineGame.Draw 保持一致
-                    GraphicsDevice.Clear(_engineGame.Scenes.Current?.EffectiveScreenClearColor ?? Color.Black);
-                }
-
-                // 执行此图层的所有渲染器；RenderGroup 内部会在多个渲染器之间做 ping-pong 链式传递，
-                // 避免后一个渲染器把“本图层初始输入”当成背景而覆盖掉前一个渲染器已绘制的内容。
-                var finalInfo = RenderGroup(group, gameTime, renderInfo);
-
-                // 准备下一图层的输入
-                if (renderToScreen)
-                {
-                    // 已直接绘制到屏幕，后续图层无法获得纹理输入（因此后续图层应直接绘制到屏幕）
-                    inputTexture = null;
-                    // 一旦遇到 OutputToTexture=false 的图层，它直接绘制到屏幕，后续图层直接叠加。
-                    // 继续循环，后续图层的 inputTexture 为 null，它们自己决定如何绘制。
+                    DrawCoreCameraStack(gameTime, stackCameras, chainGroups, presentRect, width, height);
                 }
                 else
                 {
-                    // 输出到纹理，该纹理成为下一图层的输入。
-                    //
-                    // ★ 双缓冲只在"本层真的写了 outputTarget"时翻转：
-                    //   透传型渲染器（后处理在"无启用效果"时）会把上游纹理原样交回，
-                    //   本层分配的 RT 一个像素都没写。若无条件翻转，下一层的
-                    //   GetCurrentOutputTarget() 会和 inputTexture 撞成同一个 RT
-                    //   ⇒ 自我采样 ⇒ **关掉后处理效果后整屏黑**（实测）。
-                    bool wroteOwnTarget = ReferenceEquals(finalInfo?.OutputTarget, outputTarget);
-                    inputTexture = finalInfo?.OutputTarget ?? outputTarget;
-                    if (wroteOwnTarget) _useTargetA = !_useTargetA;
+                    // 当前输入纹理（第一个图层的输入为 null）
+                    RenderTarget2D inputTexture = RenderLayerChain(gameTime, chainGroups, camera,
+                        presentRect, frameStartIndex: 0, out _);
 
-                    // 兜底：万一仍有"输入 == 下一层输出"的撞车（任何 provider 漏写都能自愈）
-                    if (inputTexture != null && ReferenceEquals(GetCurrentOutputTarget(), inputTexture))
+                    // 如果最后一层仍然输出到纹理，则需要将最终纹理 blit 到屏幕
+                    if (inputTexture != null)
                     {
-                        _useTargetA = !_useTargetA;
-                        DebugLog.Warn($"[RenderManager] 检测到 RT 自我采样（{layer.Name} 之后 input==下一层输出），" +
-                                      "已自动切换双缓冲。通常是某个渲染器透传时未写本层 RT。");
+                        BlitToScreen(inputTexture, presentRect);
                     }
                 }
             }
 
-            // 如果最后一层仍然输出到纹理，则需要将最终纹理 blit 到屏幕
-            if (inputTexture != null)
-            {
-                BlitToScreen(inputTexture, presentRect);
-            }
+            // ★ 呈现后叠加（2026-12-12 结构改造）：UI 层不再是图层链的一环，而是在世界已经
+            //   blit 到呈现表面<b>之后</b>直接画在同一表面上 ⇒ UI 坐标空间 == 呈现表面像素，1:1 不缩放。
+            //   次序因此固定为「世界 → UI → 叠加层」：下面的 OnRendered 里编辑器才画网格/Gizmo/选中框。
+            DrawPostPresentLayers(gameTime, postGroups);
 
             OnRendered(this, new RenderManagerEventArgs(_spriteBatch));
             if (GeometryDebugFrames > 0 && PresentTarget == null)
@@ -449,12 +572,249 @@ namespace StoneEngine.Rendering
             //   叠加层（网格/Gizmo/选中框）在上面的 Rendered 事件里已经画进 RT，此处安全解除；
             //   ImGui（DrawOrder=1000）随后绘制到后备缓冲。
             if (PresentTarget != null)
-                GraphicsDevice.SetRenderTarget(null);
+                SetTarget(null);
+        }
+
+        /// <summary>
+        /// 渲染一段图层链（阶段 3 抽取自原 DrawCore 循环）：逐层 ping-pong，返回最终纹理。
+        /// <para>单相机路径一次调用处理全部层；相机栈路径每台相机调用一次（只传 PerCamera 层）。</para>
+        /// </summary>
+        /// <param name="groups">本段要渲染的图层组（已按 Order 排序）。</param>
+        /// <param name="camera">本段使用的相机。</param>
+        /// <param name="frameStartIndex">本段首层写入 RenderInfo 的帧序号。</param>
+        /// <param name="renderedToScreen">本段是否曾直接绘制到屏幕（供调用方决定是否还需 blit）。</param>
+        private RenderTarget2D RenderLayerChain(GameTime gameTime,
+            IReadOnlyList<IGrouping<RenderLayer, IRenderable<IRenderer>>> groups,
+            ICamera2D camera, Rectangle presentRect, int frameStartIndex, out bool renderedToScreen,
+            Texture2D initialInput = null, bool allowDirectScreen = true)
+        {
+            renderedToScreen = false;
+            // ★ 输入是通用纹理：单相机路径首层为 null；相机栈段 B 的首层输入是 _cameraComposite（RT）。
+            //   不要在这里 as RenderTarget2D 丢掉非 RT 输入 —— 渲染器只认 Texture2D。
+            Texture2D inputTexture = initialInput;
+            _useTargetA = true;
+            // ★ 阶段 5-2：视图矩阵**逐层**计算（视差层与普通层的视图不同），投影矩阵全场一致。
+            Matrix projection = camera?.GetProjectionMatrix() ?? Matrix.Identity;
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var group = groups[i];
+                var layer = group.Key;
+
+                // ★ 层遮罩：本相机的 CullingMask 与该层 MaskBit 按位与为 0 则跳过（全屏层 MaskBit=0 不参与过滤）
+                if (!CameraAcceptsLayer(camera, layer))
+                    continue;
+
+                // 决定是否直接输出到屏幕。
+                // ★ 相机栈段 A/段 B 必须 allowDirectScreen=false：每段都要交回 RT 供合成/最终一次 Blit，
+                //   否则每台相机都抢着画后备缓冲（最后一台覆盖前面，且段 B 拿不到合成纹理）。
+                bool isLastLayer = (i == groups.Count - 1);
+                bool renderToScreen = isLastLayer && !layer.OutputToTexture
+                                      && PresentTarget == null && allowDirectScreen;
+
+                if (renderToScreen && inputTexture != null)
+                    BlitToScreen(inputTexture, presentRect);
+
+                RenderTarget2D outputTarget = renderToScreen ? null : GetCurrentOutputTarget();
+                // ★ 阶段 5-2：本层视图矩阵（普通层 = 相机视图；视差层 = 相机视图左侧乘世界平移）。
+                //   渲染器一律读 input.ViewMatrix ⇒ 视差、相机栈、单相机三种路径共用同一份变换来源。
+                Matrix view = ComputeLayerViewMatrix(camera, layer.ParallaxFactor);
+                var renderInfo = new RenderInfo(GraphicsDevice, inputTexture, outputTarget, camera,
+                    view, projection, frameStartIndex);
+
+                if (GeometryDebugFrames > 0)
+                    DebugLog.Info($"[RMDraw] {layer.Name} count={System.Linq.Enumerable.Count(group)} " +
+                                  $"input={(inputTexture == null ? "-" : inputTexture.Width + "x" + inputTexture.Height)} " +
+                                  $"out={(outputTarget == null ? "backbuffer" : outputTarget.Width + "x" + outputTarget.Height)} " +
+                                  $"toScreen={renderToScreen}");
+
+                SetTarget(outputTarget);
+                if (outputTarget != null)
+                    ClearTarget(_engineGame.Scenes.Current?.EffectiveScreenClearColor ?? Color.Black, outputTarget);
+
+                var finalInfo = RenderGroup(group, gameTime, renderInfo);
+
+                if (renderToScreen)
+                {
+                    inputTexture = null;
+                    renderedToScreen = true;
+                }
+                else
+                {
+                    bool wroteOwnTarget = ReferenceEquals(finalInfo?.OutputTarget, outputTarget);
+                    inputTexture = finalInfo?.OutputTarget ?? outputTarget;
+                    if (wroteOwnTarget) _useTargetA = !_useTargetA;
+
+                    if (inputTexture != null && ReferenceEquals(GetCurrentOutputTarget(), inputTexture))
+                    {
+                        _useTargetA = !_useTargetA;
+                        DebugLog.Warn($"[RenderManager] 检测到 RT 自我采样（{layer.Name} 之后 input==下一层输出），" +
+                                      "已自动切换双缓冲。通常是某个渲染器透传时未写本层 RT。");
+                    }
+                }
+            }
+            // 链尾必须是 RT（渲染器输出或 GetCurrentOutputTarget）；若整段被层遮罩全部跳过，
+            // 则回传 initialInput 中的 RT（非 RT 输入返回 null，调用方按“无结果”处理）。
+            return inputTexture as RenderTarget2D;
+        }
+
+        /// <summary>阶段 3 相机栈主流程：段 A 逐相机渲染 PerCamera 层并合成，段 B 画一次全屏层。</summary>
+        private void DrawCoreCameraStack(GameTime gameTime, IReadOnlyList<ICamera2D> cameras,
+            IReadOnlyList<IGrouping<RenderLayer, IRenderable<IRenderer>>> groups,
+            Rectangle presentRect, int width, int height)
+        {
+            // 合成目标：持有相机栈的累积结果（与双缓冲分离，避免与逐相机 A/B 撞车）
+            EnsureRenderTarget(ref _cameraComposite, width, height);
+            SetTarget(_cameraComposite);
+            ClearTarget(Color.Transparent, _cameraComposite);
+
+            // 分段只算一次：段 A 的层集合对所有相机相同，段 B 只画一次。
+            // ★ 暂存列表跨帧复用（旧实现 Where().ToList() 每帧分配两个 List）。
+            var perCameraGroups = _perCameraGroupsScratch;
+            var fullscreenGroups = _fullscreenGroupsScratch;
+            perCameraGroups.Clear();
+            fullscreenGroups.Clear();
+            foreach (var g in groups)
+            {
+                if (g.Key.PerCamera) perCameraGroups.Add(g);
+                else fullscreenGroups.Add(g);
+            }
+
+            int frameIndex = 0;
+            // ★ 独立 SpriteBatch 跨帧复用（旧实现每帧 new SpriteBatch → 每帧重新分配 GPU 顶点缓冲）；
+            //   不与渲染器共用的 _spriteBatch 混用，避免把渲染器残留的 Begin/End 状态带进合成阶段。
+            //   Begin/End 用 try/finally 严格配对：异常时不会把"已 Begin 未 End"的状态留给下一帧。
+            SpriteBatch compositeBatch = EnsureCompositeBatch();
+            foreach (var camera in cameras)
+            {
+                // 段 A：本相机只画 PerCamera 层（层遮罩在 RenderLayerChain 内按本相机过滤）。
+                // ★ allowDirectScreen=false：结果必须交回 RT 才能合成，禁止抢画后备缓冲。
+                var cameraResult = RenderLayerChain(gameTime, perCameraGroups, camera,
+                    presentRect, frameStartIndex: frameIndex++, out bool drewToScreen,
+                    allowDirectScreen: false);
+
+                if (cameraResult == null || drewToScreen) continue;
+
+                // 合成到累积目标：Override=Opaque 覆盖，Additive=加法叠加。
+                SetTarget(_cameraComposite);
+                compositeBatch.Begin(SpriteSortMode.Deferred,
+                    camera.StackBlend == CameraStackBlendMode.Additive ? BlendState.Additive : BlendState.Opaque,
+                    SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
+                try
+                {
+                    compositeBatch.Draw(cameraResult, _cameraComposite.Bounds, Color.White);
+                }
+                finally
+                {
+                    compositeBatch.End();
+                }
+            }
+
+            // 段 B：全屏层（PerCamera=false）以相机栈合成结果为输入，只画一次。
+            // ★ 同样 allowDirectScreen=false：最后统一由本方法 BlitToScreen。
+            RenderTarget2D final = _cameraComposite;
+            if (fullscreenGroups.Count > 0)
+            {
+                ICamera2D fullscreenCamera = _engineGame.Scenes.ActiveCamera ?? cameras[0];
+                final = RenderLayerChain(gameTime, fullscreenGroups, fullscreenCamera,
+                    presentRect, frameStartIndex: frameIndex, out _,
+                    initialInput: _cameraComposite, allowDirectScreen: false);
+            }
+
+            SetTarget(null);
+            if (final != null) BlitToScreen(final, presentRect);
+        }
+
+        /// <summary>
+        /// 阶段 5-2：计算某图层在本帧使用的<b>视图矩阵</b>（视差的核心，纯函数，回归可直接断言）。
+        /// <para>
+        /// 推导（MonoGame 行向量约定：<c>Vector2.Transform(v, M) = v * M</c>，<c>A*B</c> 先 A 后 B）：
+        /// 普通层屏幕坐标 <c>S = W − camPos</c>。视差系数 <c>p</c> 定义为"本层跟随相机的比例"，
+        /// 即希望 <c>S = W − p·camPos</c>。把世界内容先平移 <c>(1−p)·camPos</c> 再走原视图矩阵即可：
+        /// <c>(W + (1−p)camPos) − camPos = W − p·camPos</c> ✓。
+        /// 故 <c>View = T((1−p)·camPos) × cameraView</c>（左侧乘 = 在世界空间先平移）。
+        /// </para>
+        /// <para>
+        /// 校验：<c>p=(1,1)</c> ⇒ 平移 0 ⇒ 与历史逐字节一致（默认关闭）；<c>p=(0,0)</c> ⇒ 内容钉在相机上；
+        /// <c>p=(0.5,0.5)</c> ⇒ 半速滚动（远景）。
+        /// </para>
+        /// <para>
+        /// ★ 为什么不右乘（相机局部空间平移）：右乘会让平移量随 zoom 缩放、随 rotation 旋转，
+        ///   远景层在缩放时会抖动；左乘的语义是"世界整体挪一段"，与美术对视差的预期一致。
+        ///   ！限制：相机<b>旋转</b>时本方法不做补偿（见 <see cref="RenderLayer.ParallaxFactor"/> 的限制说明）。
+        /// </para>
+        /// </summary>
+        /// <param name="camera">本帧相机（null ⇒ 单位矩阵，与历史行为一致）。</param>
+        /// <param name="parallaxFactor">本层视差系数（(1,1) = 普通层）。</param>
+        public static Matrix ComputeLayerViewMatrix(ICamera2D? camera, Vector2 parallaxFactor)
+        {
+            if (camera == null) return Matrix.Identity;
+            Matrix view = camera.GetViewMatrix();
+            if (parallaxFactor.X == 1f && parallaxFactor.Y == 1f) return view;   // 快速路径：普通层不做任何额外运算
+            Vector2 shift = (Vector2.One - parallaxFactor) * camera.Position;
+            return Matrix.CreateTranslation(shift.X, shift.Y, 0f) * view;
+        }
+
+        /// <summary>
+        /// 阶段 5-2：视差层的<b>剔除换算</b>（纯函数）。把"视差层里的世界坐标"折算成
+        /// "基础相机视角下等价的世界坐标"，供 <see cref="FrustumCulling2D"/> 用同一套视锥判定：
+        /// 由 <c>S = W − p·camPos</c> 与基础相机的 <c>S = W' − camPos</c> 相等解出
+        /// <c>W' = W + (1−p)·camPos</c> ⇒ 与视图矩阵用的是同一个平移量，两条路径不可能分叉。
+        /// </summary>
+        public static Vector2 ToParallaxCullSpace(Vector2 worldPosition, Vector2 parallaxFactor, ICamera2D? camera)
+        {
+            if (camera == null) return worldPosition;
+            if (parallaxFactor.X == 1f && parallaxFactor.Y == 1f) return worldPosition;
+            return worldPosition + (Vector2.One - parallaxFactor) * camera.Position;
         }
 
         private RenderTarget2D GetCurrentOutputTarget()
         {
             return _useTargetA ? _renderTargetA : _renderTargetB;
+        }
+
+        /// <summary>取得相机栈合成用 SpriteBatch（懒创建 / 跨帧复用；GraphicsDevice 变化时重建）。</summary>
+        private SpriteBatch EnsureCompositeBatch()
+        {
+            if (_compositeBatch == null || !ReferenceEquals(_compositeBatch.GraphicsDevice, GraphicsDevice))
+            {
+                _compositeBatch?.Dispose();
+                _compositeBatch = new SpriteBatch(GraphicsDevice);
+            }
+            return _compositeBatch;
+        }
+
+        /// <summary>
+        /// 阶段 4：切换渲染目标后重设裁剪矩形。MonoGame 的 SetRenderTarget 会把 ScissorRectangle
+        /// 重置为整个目标；没有活跃 ScissorScope 时是纯零开销判断。
+        /// </summary>
+        private void SetTarget(RenderTarget2D target)
+        {
+            GraphicsDevice.SetRenderTarget(target);
+            if (StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.ScissorDepth > 0
+                && StoneEngine.Rendering.Compositing.RenderScissorScope.ActiveRectangle is Microsoft.Xna.Framework.Rectangle r)
+            {
+                Viewport vp = GraphicsDevice.Viewport;
+                int x = Math.Clamp(r.X, 0, vp.Width);
+                int y = Math.Clamp(r.Y, 0, vp.Height);
+                GraphicsDevice.ScissorRectangle = new Microsoft.Xna.Framework.Rectangle(
+                    x, y,
+                    Math.Clamp(r.Width, 0, vp.Width - x),
+                    Math.Clamp(r.Height, 0, vp.Height - y));
+                GraphicsDevice.RasterizerState = StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.ScissorRasterizerState;
+            }
+        }
+
+        /// <summary>
+        /// 阶段 4：清屏时按目标实际格式决定是否同时清模板位。降级到 Depth24 的目标不会收到 Stencil 清理，
+        /// 因此低端点设备不会因 ClearOptions.Stencil 抛异常。
+        /// </summary>
+        private void ClearTarget(Microsoft.Xna.Framework.Color color, RenderTarget2D target)
+        {
+            if (target != null && target.DepthStencilFormat == DepthFormat.Depth24Stencil8)
+                GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, color, 1f, 0);
+            else
+                GraphicsDevice.Clear(color);
         }
 
         /// <summary>
@@ -464,9 +824,10 @@ namespace StoneEngine.Rendering
         /// </summary>
         /// <param name="texture">设计分辨率渲染目标。</param>
         /// <param name="presentRect">窗口内目标矩形（绝对 BackBuffer 坐标，已含信箱居中偏移）。</param>
-        private void BlitToScreen(RenderTarget2D texture, Rectangle presentRect)
+        private void BlitToScreen(Texture2D texture, Rectangle presentRect)
         {
-            GraphicsDevice.SetRenderTarget(PresentTarget); // null = 后备缓冲（原行为）
+            _lastPresentedTexture = texture;
+            SetTarget(PresentTarget); // null = 后备缓冲（原行为）
             // 重置为「整个呈现目标」：destinationRectangle 用绝对坐标，避免被信箱子视口的偏移二次叠加。
             // ★ 尺寸必须跟随<b>呈现目标</b>而不是窗口：视口化后目标是视口 RT（小于窗口），
             //   若仍按窗口尺寸设视口，之后画进该目标的叠加层（编辑器网格/Gizmo/选中框）
@@ -480,7 +841,7 @@ namespace StoneEngine.Rendering
             //   不清的话 RT 里未被 blit 覆盖的上下条带会显示<b>未初始化的旧内容</b>
             //   （用户截图：上下两条定格的彩色噪声 = 正是这个洞）。
             if (PresentTarget != null)
-                GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Black);
+                ClearTarget(Microsoft.Xna.Framework.Color.Black, PresentTarget);
             if (GeometryDebugFrames > 0)
             {
                 DebugLog.Info($"[RMBlit] tex={texture.Width}x{texture.Height} " +
@@ -496,7 +857,7 @@ namespace StoneEngine.Rendering
                               $"center={center} corner={corner}");
             }
             _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
-                SpriteRenderConfiguration.DefaultSamplerState, DepthStencilState.None, RasterizerState.CullNone);
+                SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState);
             _spriteBatch.Draw(texture, presentRect, Color.White);
             _spriteBatch.End();
             if (GeometryDebugFrames > 0 && PresentTarget == null)
@@ -515,6 +876,69 @@ namespace StoneEngine.Rendering
             }
         }
 
+        /// <summary>
+        /// 只有呈现后叠加层（没有世界层）时清一次呈现表面：UI 需要一层确定的底色，
+        /// 否则 Player 路径下 UI 的圆角合成 RT 会把未初始化的旧内容带上来。
+        /// </summary>
+        private void ClearPresentSurface()
+        {
+            _lastPresentedTexture = null;
+            if (PresentTarget == null) return;   // 后备缓冲由 EngineGame.Draw 每帧预清
+            PresentRectInTarget = _engineGame.CameraBoundsOverride is Size2 freeOv && freeOv.Width > 0 && freeOv.Height > 0
+                ? new Rectangle(0, 0, PresentTarget.Width, PresentTarget.Height)
+                : FitVirtualResolutionInto(PresentTarget.Width, PresentTarget.Height);
+            SetTarget(PresentTarget);
+            GraphicsDevice.Viewport = new Viewport(0, 0, PresentTarget.Width, PresentTarget.Height);
+            ClearTarget(_engineGame.Scenes.Current?.EffectiveScreenClearColor
+                        ?? Microsoft.Xna.Framework.Color.Black, PresentTarget);
+        }
+
+        /// <summary>
+        /// <b>呈现后叠加层</b>（<see cref="RenderLayer.PostPresent"/>，当前 = UI）：
+        /// 世界已经 blit 到呈现表面（视口 RT / 后备缓冲）之后，把这些层<b>直接</b>画在同一表面上。
+        /// <para>
+        /// ★ 坐标空间 = 呈现表面像素（编辑器视口 RT 像素 / 窗口像素），<b>不经信箱缩放</b>：
+        /// 这正是"UI 恒等于窗口像素、永不缩放"的落点。旧实现把 UI 画进世界 RT 再缩放一次，
+        /// 于是"按表面像素排版、按设计空间绘制"⇒ 控件整体错位。
+        /// </para>
+        /// <para>调用点固定在 <see cref="Rendered"/> 之前 ⇒ 次序恒为「世界 → UI → 叠加层」。</para>
+        /// </summary>
+        private void DrawPostPresentLayers(GameTime gameTime,
+            IReadOnlyList<IGrouping<RenderLayer, IRenderable<IRenderer>>> groups)
+        {
+            if (groups == null || groups.Count == 0) return;
+
+            // 呈现表面：视口 RT（编辑器）或后备缓冲（Player）。Viewport 必须铺满整块表面，
+            // 否则 UI 的 Scissor / 坐标会被世界信箱矩形裁剪（旧实现遗留的视口偏移）。
+            SetTarget(PresentTarget);
+            int vpW = PresentTarget?.Width ?? GraphicsDevice.PresentationParameters.BackBufferWidth;
+            int vpH = PresentTarget?.Height ?? GraphicsDevice.PresentationParameters.BackBufferHeight;
+            if (vpW < 1 || vpH < 1) return;
+            GraphicsDevice.Viewport = new Viewport(0, 0, vpW, vpH);
+
+            ICamera2D camera = _engineGame.Scenes.ActiveCamera;
+            Matrix view = camera?.GetViewMatrix() ?? Matrix.Identity;
+            Matrix projection = camera?.GetProjectionMatrix() ?? Matrix.Identity;
+
+            int frameIndex = 0;
+            foreach (var group in groups)
+            {
+                if (!group.Key.Visible) continue;
+                // OutputTarget = null ⇒ 直接画在呈现表面上（渲染器不会另开 ping-pong）。
+                // InputTexture = 刚 blit 的世界纹理：UIRenderer 的 Player 路径要靠它把前层画面
+                // 合成进自己的离屏 RT（圆角控件的 RT 隔离前提，否则"UI 之外全黑"）。
+                var renderInfo = new RenderInfo(GraphicsDevice, _lastPresentedTexture, null,
+                    camera, view, projection, frameIndex++);
+                if (GeometryDebugFrames > 0)
+                {
+                    DebugLog.Info($"[RMDraw] {group.Key.Name}(post-present) " +
+                                  $"count={System.Linq.Enumerable.Count(group)} surface={vpW}x{vpH} " +
+                                  $"input={(_lastPresentedTexture == null ? "-" : _lastPresentedTexture.Width + "x" + _lastPresentedTexture.Height)}");
+                }
+                RenderGroup(group, gameTime, renderInfo);
+            }
+        }
+
         private RenderTarget2D GetNextOutputTarget()
         {
             _useTargetA = !_useTargetA;
@@ -528,9 +952,14 @@ namespace StoneEngine.Rendering
             // Legacy 用 Color，与历史逐项一致。
             // ★ 色彩空间是启动期决策：运行期切换需要整条链重建（EnsureRenderTarget 只按尺寸判重建），
             //   当前不支持热切换。
+            // ★ 阶段 4：模板位是 opt-in。默认 StencilEnabled=false 时档位与阶段 1 逐项一致（Depth24），
+            //   开启后才请求 Depth24Stencil8；设备不支持由工厂降级链回退，不把异常抛进渲染循环。
+            bool stencil = StoneEngine.Core.RenderingSettings.Current.StencilEnabled;
             RenderTargetDesc desc = StoneEngine.Core.RenderingSettings.Current.IsHdrScene
-                ? RenderTargetDesc.HdrScene(width, height, MultiSampleCount)
-                : RenderTargetDesc.LdrChain(width, height, MultiSampleCount);
+                ? (stencil ? RenderTargetDesc.HdrSceneStencil(width, height, MultiSampleCount)
+                           : RenderTargetDesc.HdrScene(width, height, MultiSampleCount))
+                : (stencil ? RenderTargetDesc.LdrChainStencil(width, height, MultiSampleCount)
+                           : RenderTargetDesc.LdrChain(width, height, MultiSampleCount));
             return RenderTargetFactory.Create(gd, desc);
         }
 
@@ -547,6 +976,18 @@ namespace StoneEngine.Rendering
 
         private void EnsureRenderTarget(ref RenderTarget2D target, int width, int height)
         {
+            bool stencil = StoneEngine.Core.RenderingSettings.Current.StencilEnabled;
+            if (stencil != _rtStencilEnabled)
+            {
+                _renderTargetA?.Dispose();
+                _renderTargetA = null;
+                _renderTargetB?.Dispose();
+                _renderTargetB = null;
+                _cameraComposite?.Dispose();
+                _cameraComposite = null;
+                _rtStencilEnabled = stencil;
+            }
+
             if (target == null || target.Width != width || target.Height != height)
             {
                 target?.Dispose();
@@ -559,6 +1000,16 @@ namespace StoneEngine.Rendering
                 // 但 RT 内切换路径依赖内容保留。
                 target = CreateMultiSampleTarget(GraphicsDevice, width, height);
             }
+        }
+
+        /// <summary>
+        /// 阶段 3 层遮罩判定（纯函数）：相机 CullingMask 与该层 MaskBit 按位与为 0 则本相机不画该层。
+        /// <para>MaskBit=0（全屏层）或 camera=null（无相机上下文）时恒放行，保持单相机路径行为。</para>
+        /// </summary>
+        public static bool CameraAcceptsLayer(ICamera2D camera, RenderLayer layer)
+        {
+            if (layer == null || layer.MaskBit == 0 || camera == null) return true;
+            return (camera.CullingMask & (ulong)layer.MaskBit) != 0;
         }
 
         /// <summary>
@@ -590,28 +1041,54 @@ namespace StoneEngine.Rendering
                 DebugLog.Warn($"[RenderManager] {rendererName} 的输出没有携带相机，已自动补回" +
                               "（否则同图层后续批次会退化为屏幕坐标绘制）");
             }
-            return new RenderInfo(result.GraphicsDevice, result.InputTexture, result.OutputTarget, input.Camera);
+            // ★ 必须保留输入段的 View/Projection/FrameIndex：阶段 3 多遍渲染靠 FrameIndex
+            //   区分“每台相机/全屏段”的采样，4 参重载会把帧号重置为 0（自检反向断言抓过）。
+            return new RenderInfo(result.GraphicsDevice, result.InputTexture, result.OutputTarget,
+                input.Camera, input.ViewMatrix, input.ProjectionMatrix, input.FrameIndex);
         }
 
         private IRenderInfo RenderGroup(IGrouping<RenderLayer, IRenderable<IRenderer>> group, GameTime gameTime, IRenderInfo renderInfo)
         {
             var layer = group.Key;
 
+            // ★ 阶段 4：模板分段。默认项（不实现 IStencilRenderable / Stencil=Disabled）不进新桶，
+            //   仍按原 renderer 批次走；只有显式声明才切开批次并套 StencilScope。
+            static StoneEngine.Rendering.Compositing.StencilMode ModeOf(IRenderable<IRenderer> r)
+                => r is StoneEngine.Rendering.Compositing.IStencilRenderable s
+                    ? s.Stencil
+                    : StoneEngine.Rendering.Compositing.StencilMode.Disabled;
+
             if (layer.ProcessMode == RendererProcessMode.Single)
             {
                 bool hasRendered = false;
+                StoneEngine.Rendering.Compositing.StencilScope? scope = null;
+                StoneEngine.Rendering.Compositing.StencilMode scopeMode =
+                    StoneEngine.Rendering.Compositing.StencilMode.Disabled;
                 foreach (var renderable in group)
                 {
                     var renderer = Renderers.Get(renderable);
                     if (renderer == null) continue;
+
+                    var mode = ModeOf(renderable);
+                    if (mode != scopeMode)
+                    {
+                        scope?.Dispose();
+                        scope = mode == StoneEngine.Rendering.Compositing.StencilMode.Disabled
+                            ? null
+                            : new StoneEngine.Rendering.Compositing.StencilScope(GraphicsDevice, mode);
+                        scopeMode = mode;
+                    }
 
                     // 从第二个可渲染对象开始，ping-pong 到另一个离屏目标，
                     // 把上一个对象绘制的结果作为背景输入。
                     if (hasRendered && renderInfo.OutputTarget != null)
                     {
                         var nextTarget = GetNextOutputTarget();
-                        renderInfo = new RenderInfo(renderInfo.GraphicsDevice, renderInfo.OutputTarget, nextTarget, renderInfo.Camera);
-                        GraphicsDevice.SetRenderTarget(renderInfo.OutputTarget);
+                        // ★ 保留 View/Projection/FrameIndex：ping-pong 只换输入/输出 RT，
+                        //   不能把阶段 3 的每相机帧序号重置成 0。
+                        renderInfo = new RenderInfo(renderInfo.GraphicsDevice, renderInfo.OutputTarget, nextTarget,
+                            renderInfo.Camera, renderInfo.ViewMatrix, renderInfo.ProjectionMatrix, renderInfo.FrameIndex);
+                        SetTarget(renderInfo.OutputTarget);
                     }
 
                     IRenderInfo? afterSingle = renderer.Render(renderable, gameTime, renderInfo);
@@ -622,12 +1099,14 @@ namespace StoneEngine.Rendering
                     if (afterSingle?.OutputTarget != null) renderInfo = afterSingle;
                     hasRendered = true;
                 }
+                scope?.Dispose();
             }
             else if (layer.ProcessMode == RendererProcessMode.Batch)
             {
                 var enumerator = group.GetEnumerator();
 
-                List<IRenderable<IRenderer>> currentBatch = new List<IRenderable<IRenderer>>();
+                List<IRenderable<IRenderer>> currentBatch = _batchScratch;
+                currentBatch.Clear();
                 IRenderer currentRenderer = null;
                 bool hasBatches = false;
 
@@ -639,8 +1118,11 @@ namespace StoneEngine.Rendering
                     if (hasBatches && renderInfo.OutputTarget != null)
                     {
                         var nextTarget = GetNextOutputTarget();
-                        renderInfo = new RenderInfo(renderInfo.GraphicsDevice, renderInfo.OutputTarget, nextTarget, renderInfo.Camera);
-                        GraphicsDevice.SetRenderTarget(renderInfo.OutputTarget);
+                        // ★ 保留 View/Projection/FrameIndex：ping-pong 只换输入/输出 RT，
+                        //   不能把阶段 3 的每相机帧序号重置成 0。
+                        renderInfo = new RenderInfo(renderInfo.GraphicsDevice, renderInfo.OutputTarget, nextTarget,
+                            renderInfo.Camera, renderInfo.ViewMatrix, renderInfo.ProjectionMatrix, renderInfo.FrameIndex);
+                        SetTarget(renderInfo.OutputTarget);
                     }
 
                     IRenderInfo? afterBatch = currentRenderer.BatchRender(currentBatch, gameTime, renderInfo);
@@ -651,12 +1133,30 @@ namespace StoneEngine.Rendering
                     hasBatches = true;
                 }
 
+                StoneEngine.Rendering.Compositing.StencilScope? scope = null;
+                StoneEngine.Rendering.Compositing.StencilMode scopeMode =
+                    StoneEngine.Rendering.Compositing.StencilMode.Disabled;
+
                 while (enumerator.MoveNext())
                 {
                     var renderable = enumerator.Current;
                     if (renderable == null) continue;
                     var renderer = Renderers.Get(renderable);
                     if (renderer == null) continue;
+
+                    // 模板模式变化必须切批并换 scope；即使 renderer 相同也不能合批。
+                    var mode = ModeOf(renderable);
+                    if (mode != scopeMode)
+                    {
+                        SubmitBatch();
+                        scope?.Dispose();
+                        scope = mode == StoneEngine.Rendering.Compositing.StencilMode.Disabled
+                            ? null
+                            : new StoneEngine.Rendering.Compositing.StencilScope(GraphicsDevice, mode);
+                        scopeMode = mode;
+                        currentRenderer = null;
+                    }
+
                     if (currentRenderer == null)
                     {
                         currentRenderer = renderer;
@@ -674,6 +1174,7 @@ namespace StoneEngine.Rendering
                     }
                 }
                 SubmitBatch();
+                scope?.Dispose();
             }
 
             return renderInfo;
@@ -686,8 +1187,28 @@ namespace StoneEngine.Rendering
             // 新场景的节点早已存在、不会触发 Invalidate），也必须重新收集。
             // 否则 _groups 会停留在上一个场景（如 ParticleDemoScene）的渲染项上，
             // 造成「逻辑已切回 TestScene，画面却定格在旧场景最后一帧」。
-            if (!_isRenderDataDirty && ReferenceEquals(_lastCollectedScene, currentScene)) return;
+            if (!_isRenderDataDirty && ReferenceEquals(_lastCollectedScene, currentScene))
+            {
+                // ★ 阶段 5：Y 排序层必须逐帧跟随物体的世界位置——Transform 变更不会走
+                //   RenderManager.Invalidate（否则移动一个精灵就要重收集整棵场景树）。
+                //   因此这里只刷 Y 值 + 重排一次。没有 Y 排序层时仍走零开销快速路径（历史行为）。
+                if (!_hasYSortLayer) return;
+                RefreshWorldYValues();
+                SortAndBucketRenderables();
+                return;
+            }
             CollectRenderablesFromScene(currentScene);
+            _isRenderDataDirty = false;
+            _lastCollectedScene = currentScene;
+            SortAndBucketRenderables();
+        }
+
+        /// <summary>
+        /// 阶段 5 抽出：把 <see cref="_renderables"/> 排序并按图层分桶
+        /// （原 <see cref="RefreshRenderDataIfDirty"/> 的后半段，供「脏时收集」与「Y 排序逐帧重排」共用）。
+        /// </summary>
+        private void SortAndBucketRenderables()
+        {
 
             // —— CPU 优化：用单趟 List<T>.Sort(Comparer) + Dictionary 分桶复用，
             //    代替原先 _renderables.Where.OrderBy.ThenBy.GroupBy.ToList 的 4 次遍历
@@ -736,8 +1257,30 @@ namespace StoneEngine.Rendering
                 _groups.Insert(insertAt, b);
             }
 
-            _isRenderDataDirty = false;
-            _lastCollectedScene = currentScene;
+            // 4) 阶段 5：本帧是否存在真正参与绘制的 Y 排序层（决定下一帧是否要逐帧重排）
+            _hasYSortLayer = false;
+            foreach (var kv in _buckets)
+            {
+                if (kv.Value.Count > 0 && kv.Key.YSortEnabled) { _hasYSortLayer = true; break; }
+            }
+        }
+
+        /// <summary>
+        /// 阶段 5：刷新各可渲染项的世界 Y（启用 Y 排序时每帧调用）。
+        /// <para>
+        /// ★ 为什么不把 <c>WorldPosition</c> 直接丢进比较器：一次排序要比较 O(n log n) 次，
+        ///   而 <c>WorldPosition</c> 通常要合成父级变换；逐项读一次（O(n)）再比缓存值才划算。
+        /// </para>
+        /// </summary>
+        private void RefreshWorldYValues()
+        {
+            int n = _renderables.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var r = _renderables[i];
+                if (r is ITransform2DRenderable t) _worldY[r] = t.WorldPosition.Y;
+                else _worldY.Remove(r);   // 不再提供位置（组件被移除/换类型）时清掉旧值，避免用过期 Y 排序
+            }
         }
 
         private void CollectRenderablesFromScene(Scene scene)
@@ -745,7 +1288,9 @@ namespace StoneEngine.Rendering
             CollectPassCount++;
             _renderables.Clear();
             _collectOrder.Clear();
+            _worldY.Clear();
             SharedComparer.CollectOrder = _collectOrder;
+            SharedComparer.WorldY = _worldY;
             if (scene == null) return;
 
             // 递归主场景 + 全部后代子场景，合并收集所有节点的可渲染组件。
@@ -792,16 +1337,20 @@ namespace StoneEngine.Rendering
                 {
                     _collectOrder[nodeRenderable] = _renderables.Count;
                     _renderables.Add(nodeRenderable);
+                    // 阶段 5：登记世界 Y（供 Y 排序层使用；非 ITransform2DRenderable 不登记 ⇒ 该键对它不生效）
+                    if (nodeRenderable is ITransform2DRenderable nodeTransform)
+                        _worldY[nodeRenderable] = nodeTransform.WorldPosition.Y;
                 }
 
                 foreach (var comp in node.Components)
                 {
                     if (comp == null) continue;
                     if (comp is Component c && !c.Enabled) continue;
-                    if (comp is IRenderable<IRenderer> renderable && renderable.Visible)
-                        _collectOrder[renderable] = _renderables.Count;   // 收集序号 = 前序叠放次序
-                    if (comp is IRenderable<IRenderer> r2 && r2.Visible)
-                        _renderables.Add(r2);
+                    if (comp is not IRenderable<IRenderer> renderable || !renderable.Visible) continue;
+                    _collectOrder[renderable] = _renderables.Count;   // 收集序号 = 前序叠放次序
+                    _renderables.Add(renderable);
+                    if (renderable is ITransform2DRenderable compTransform)
+                        _worldY[renderable] = compTransform.WorldPosition.Y;
                 }
             }
 
@@ -898,6 +1447,9 @@ namespace StoneEngine.Rendering
                 }
                 _renderTargetA?.Dispose();
                 _renderTargetB?.Dispose();
+                _cameraComposite?.Dispose();   // 阶段 3 相机栈合成 RT
+                _compositeBatch?.Dispose();    // 相机栈合成批（跨帧复用）
+                _compositeBatch = null;
             }
             base.Dispose(disposing);
         }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
@@ -153,12 +153,23 @@ namespace StoneEngine.Editor.UI
                     else if (IsSepa(asset)) _openAtlasSplitter?.Invoke(asset.Uri);
                     else if (IsAnim(asset)) _openAnimEditor?.Invoke(asset.Uri);
                     else if (IsStateMachine(asset)) _openStateMachineEditor?.Invoke(asset.Uri);
+                    else if (IsNavGrid(asset)) _app.OpenAIWorkbench(asset.Uri, 0);
+                    else if (IsAIStateMachine(asset)) _app.OpenAIWorkbench(asset.Uri, 2);
                     else if (IsGui(asset)) _openGuiEditor?.Invoke(asset.Uri);
                     else if (IsCompositeControl(asset)) _openCompositeEditor?.Invoke(asset.Uri);
                     else if (IsNodeTemplate(asset)) _app.OpenTemplateTab(asset.Uri, focus: true);
                 }
+                // 纹理可拖到视口创建绑定该纹理的 Sprite 节点
+                if (asset.IsTexture)
+                {
+                    if (ImGuiNET.ImGui.BeginDragDropSource())
+                    {
+                        StoneEngine.Editor.Scenes.AssetDragDrop.SetSource(asset.Name);
+                        ImGuiNET.ImGui.EndDragDropSource();
+                    }
+                }
                 // 模板资产可拖到层级面板/视口实例化
-                if (asset.Kind == AssetCatalog.AssetKind.NodeTemplate
+                else if (asset.Kind == AssetCatalog.AssetKind.NodeTemplate
                     && ImGuiNET.ImGui.BeginDragDropSource())
                 {
                     StoneEngine.Editor.Scenes.NodeTemplateDragDrop.SetSource(asset.Name);
@@ -166,10 +177,12 @@ namespace StoneEngine.Editor.UI
                 }
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip($"{asset.Name} · {asset.Uri}" +
-                        (asset.IsTexture ? "（双击查看大图）"
+                        (asset.IsTexture ? "（双击查看大图 · 可拖到视口创建 Sprite）"
                          : IsSepa(asset) ? "（双击编辑图集分割）"
                          : IsAnim(asset) ? "（双击编辑动画）"
                          : IsStateMachine(asset) ? "（双击编辑状态机）"
+                         : IsNavGrid(asset) ? "（双击在 AI 工作台中编辑导航网格）"
+                         : IsAIStateMachine(asset) ? "（双击在 AI 工作台中编辑状态机）"
                          : IsGui(asset) ? "（双击编辑 GUI 控件树）"
                          : IsCompositeControl(asset) ? "（双击编辑组合控件）"
                          : IsNodeTemplate(asset) ? "（双击编辑模板 · 可拖到层级/视口实例化）" : ""));
@@ -204,6 +217,18 @@ namespace StoneEngine.Editor.UI
                             _openThemeEditor?.Invoke(_ctxPath);
                             ImGuiNET.ImGui.CloseCurrentPopup();
                         }
+                    }
+                    else if (FindSelectedAsset() is { } navAsset && IsNavGrid(navAsset)
+                        && ImGuiNET.ImGui.MenuItem("在 AI 工作台中编辑（导航网格）"))
+                    {
+                        _app.OpenAIWorkbench(_ctxPath, 0);
+                        ImGuiNET.ImGui.CloseCurrentPopup();
+                    }
+                    else if (FindSelectedAsset() is { } aiFsmAsset && IsAIStateMachine(aiFsmAsset)
+                        && ImGuiNET.ImGui.MenuItem("在 AI 工作台中编辑（状态机）"))
+                    {
+                        _app.OpenAIWorkbench(_ctxPath, 2);
+                        ImGuiNET.ImGui.CloseCurrentPopup();
                     }
                     else if (FindSelectedAsset() is { } selAsset && IsSepa(selAsset))
                     {
@@ -291,6 +316,16 @@ namespace StoneEngine.Editor.UI
         private static bool IsAnim(AssetCatalog.AssetEntry asset)
             => string.Equals(asset.Extension, ".anim", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>AI 导航网格资产（.ainav；双击/右键在 AI 工作台导航网格页打开）。</summary>
+        private static bool IsNavGrid(AssetCatalog.AssetEntry asset)
+            => string.Equals(asset.Extension, ".ainav", StringComparison.OrdinalIgnoreCase)
+               || asset.Kind == AssetCatalog.AssetKind.NavGrid;
+
+        /// <summary>AI 状态机资产（.aifsm；与动画状态机 .asm / AssetKind.StateMachine 独立）。</summary>
+        private static bool IsAIStateMachine(AssetCatalog.AssetEntry asset)
+            => string.Equals(asset.Extension, ".aifsm", StringComparison.OrdinalIgnoreCase)
+               || asset.Kind == AssetCatalog.AssetKind.AIStateMachine;
+
         /// <summary>GUI 控件树资产（.gui；旧版 .gui.json 兼容）。</summary>
         private static bool IsGui(AssetCatalog.AssetEntry asset)
             => asset.RelativePath.EndsWith(".gui", StringComparison.OrdinalIgnoreCase)
@@ -361,6 +396,14 @@ namespace StoneEngine.Editor.UI
                 float scale = Math.Min(1f, 192f / max);
                 float w = Math.Max(1f, _previewW * scale), h = Math.Max(1f, _previewH * scale);
                 ImGuiNET.ImGui.Image(_previewTexId, new System.Numerics.Vector2(w, h));
+                // 预览大图也可直接拖到视口创建 Sprite（列表行之外的第二拖拽源）。
+                if (ImGuiNET.ImGui.BeginDragDropSource())
+                {
+                    StoneEngine.Editor.Scenes.AssetDragDrop.SetSource(asset.Name);
+                    ImGuiNET.ImGui.EndDragDropSource();
+                }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("拖到视口创建绑定此纹理的 Sprite 节点");
                 ImGuiNET.ImGui.TextDisabled($"{_previewW} × {_previewH}");
             }
             else
@@ -425,6 +468,8 @@ namespace StoneEngine.Editor.UI
             ".json" => "JSON",
             ".gui" => "GUI 控件树",
             ".comc" => "组合控件",
+            ".ainav" => "AI 导航网格",
+            ".aifsm" => "AI 状态机",
             ".wav" => "音频",
             ".ttf" or ".otf" => "字体",
             ".cvsh" => "矢量画布",

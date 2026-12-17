@@ -9,7 +9,11 @@ namespace StoneEngine.Script
     /// <summary>
     /// 脚本程序集加载上下文（可回收）。每个脚本周期（含热重载后的新周期）新建一个实例：
     /// 旧上下文 <see cref="AssemblyLoadContext.Unload"/> 后，旧脚本程序集可被 GC 完整回收。
-    /// 实现运行期第三道防线：非白名单程序集（引擎程序集 / 任意第三方）禁止加载，防反射逃逸。
+    /// <para>
+    /// 职责边界（2026-12-15 澄清）：只做<b>程序集解析白名单</b>与<b>原生库加载拦截</b>；
+    /// <b>不构成</b>对脚本代码能力的沙箱——脚本是受信 C# 代码，BCL 已整体放行，
+    /// IO / 进程 / 网络 / 反射 / 线程 / unsafe 均可用（见 <see cref="ScriptCompiler"/>）。
+    /// </para>
     /// </summary>
     public sealed class ScriptAssemblyLoadContext : AssemblyLoadContext
     {

@@ -102,6 +102,8 @@ namespace StoneEngine.Editor.UI.Graph
             float zoom = canvas.Zoom;
             bool edgeHoverActive = hoverEdge != null;
             bool nodeHoverActive = !string.IsNullOrEmpty(hoverNodeId);
+            // 本帧已占用的标签/徽标矩形（屏幕坐标）：后画的标签与之重叠时向下错开（多过渡/反向过渡的标签不再叠字）。
+            var occupiedLabels = new List<(float X0, float Y0, float X1, float Y1)>();
 
             foreach (var route in layout.Routes)
             {
@@ -154,34 +156,51 @@ namespace StoneEngine.Editor.UI.Graph
 
                 var anchor = canvas.CanvasToScreen(route.LabelAnchor, origin);
 
-                // ★ 摘要标签（连线中点）：幽灵化的连线不画（标签是主要视觉噪声源）；低缩放下整体隐藏。
+                // —— 聚合徽标（"N 条"）：不受 0.55 标签门限影响（结构与数量信息优先）；先占位，标签避让 ——
+                if (route.Group.Count > 1)
+                {
+                    string badge = route.Group.Count + " 条";
+                    var badgeSize = ImGuiNET.ImGui.CalcTextSize(badge);
+                    // 以连线中点为水平中心，徽标放在中线下方；多标签时由下方的避让逻辑错开。
+                    var bMin = new Vector2(anchor.X - badgeSize.X * 0.5f - 4f, anchor.Y + 4f);
+                    var bMax = new Vector2(bMin.X + badgeSize.X + 8f, bMin.Y + badgeSize.Y + 4f);
+                    dl.AddRectFilled(bMin, bMax, 0xCC202020u, 3f);
+                    dl.AddRect(bMin, bMax, anySelected ? ColEdgeSelected : ColTextDim, 3f);
+                    dl.AddText(new Vector2(bMin.X + 4f, bMin.Y + 2f),
+                        anySelected ? ColEdgeSelected : ColText, badge);
+                    occupiedLabels.Add((bMin.X - 2f, bMin.Y - 2f, bMax.X + 2f, bMax.Y + 2f));
+                }
+
+                // ★ 摘要标签：以连线中点为**水平中心**绘制（不再向右溢出压住目标节点）；
+                //   与已画标签/徽标重叠时向下错开（多过渡/反向过渡的标签不叠字）；幽灵化的连线不画；低缩放隐藏。
                 if (GraphFocus.ShowsLabel(focus) && zoom >= 0.55f)
                 {
                     string? summary = host.GetEdgeSummary(edge);
                     if (!string.IsNullOrEmpty(summary))
                     {
                         var textSize = ImGuiNET.ImGui.CalcTextSize(summary);
-                        var bgMin = new Vector2(anchor.X + 4f, anchor.Y - textSize.Y - 2f);
-                        var bgMax = new Vector2(anchor.X + 8f + textSize.X, anchor.Y + 2f);
+                        float lx = anchor.X - textSize.X * 0.5f;
+                        float ly = anchor.Y - textSize.Y - 2f;
+                        for (int attempt = 0; attempt < 6; attempt++)
+                        {
+                            float x0 = lx - 4f, y0 = ly - 2f, x1 = lx + textSize.X + 4f, y1 = ly + textSize.Y + 2f;
+                            bool overlaps = false;
+                            foreach (var occ in occupiedLabels)
+                            {
+                                if (x0 < occ.X1 && x1 > occ.X0 && y0 < occ.Y1 && y1 > occ.Y0) { overlaps = true; break; }
+                            }
+                            if (!overlaps) break;
+                            ly += textSize.Y + 6f;
+                        }
+                        var bgMin = new Vector2(lx - 4f, ly - 2f);
+                        var bgMax = new Vector2(lx + textSize.X + 4f, ly + textSize.Y + 2f);
                         dl.AddRectFilled(bgMin, bgMax, 0x99000000u, 3f);
-                        dl.AddText(new Vector2(anchor.X + 6f, anchor.Y - textSize.Y),
+                        dl.AddText(new Vector2(lx, ly),
                             anySelected ? ColEdgeSelected
                                         : focus == GraphEdgeFocus.Emphasized ? ColEdgeEmphasis : ColTextDim,
                             summary);
+                        occupiedLabels.Add((bgMin.X, bgMin.Y, bgMax.X, bgMax.Y));
                     }
-                }
-
-                // —— 聚合徽标（"N 条"）：不受 0.55 标签门限影响（结构与数量信息优先）——
-                if (route.Group.Count > 1)
-                {
-                    string badge = route.Group.Count + " 条";
-                    var badgeSize = ImGuiNET.ImGui.CalcTextSize(badge);
-                    var bMin = new Vector2(anchor.X + 4f, anchor.Y + 4f);
-                    var bMax = new Vector2(bMin.X + badgeSize.X + 8f, bMin.Y + badgeSize.Y + 4f);
-                    dl.AddRectFilled(bMin, bMax, 0xCC202020u, 3f);
-                    dl.AddRect(bMin, bMax, anySelected ? ColEdgeSelected : ColTextDim, 3f);
-                    dl.AddText(new Vector2(bMin.X + 4f, bMin.Y + 2f),
-                        anySelected ? ColEdgeSelected : ColText, badge);
                 }
 
                 // 箭头（指向目标输入口的末段方向）
@@ -273,6 +292,20 @@ namespace StoneEngine.Editor.UI.Graph
                 string title = string.IsNullOrEmpty(node.Title) ? "(未命名)" : node.Title;
                 float titleYScreen = min.Y + MathF.Max(2f, (headerHScreen - ImGuiNET.ImGui.GetTextLineHeight() * textScale) * 0.5f);
                 dl.AddText(font, fontScreen, new Vector2(min.X + padXScreen, titleYScreen), ColText, title);
+
+                // 可选徽标（宿主能力；如 AI 状态机初始状态「● 初始」）：标题栏右侧对齐，标题过长时让位（不压标题）。
+                if (drawText)
+                {
+                    string? badge = host.GetNodeBadge(doc, node);
+                    if (!string.IsNullOrEmpty(badge))
+                    {
+                        Vector2 badgeSize = ImGuiNET.ImGui.CalcTextSize(badge) * textScale;
+                        float titleW = ImGuiNET.ImGui.CalcTextSize(title).X * textScale;
+                        float badgeX = max.X - padXScreen - badgeSize.X;
+                        if (badgeX > min.X + padXScreen + titleW + 4f * zoom)
+                            dl.AddText(font, fontScreen, new Vector2(badgeX, titleYScreen), 0xFF7FE08Au, badge);
+                    }
+                }
 
                 // 端口（P2：沿各方位按槽位分布绘制；无槽位方位画"隐式端口"提示点——
                 // 用户反馈"只能靠光标猜位置"的修复：可起拖 / 可落线的位置必须可见）

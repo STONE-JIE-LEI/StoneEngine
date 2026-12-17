@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.422'
+
+      - name: Restore
+        shell: pwsh
+        run: |
+          $projects = @(
+            'src\Engine\StoneEngine.sln',
+            'src\Editor\StoneEngine.Editor.sln',
+            'tools\StoneEngine.ConsoleVerify\StoneEngine.ConsoleVerify.csproj',
+            'tools\StoneEngine.Scaffold\StoneEngine.Scaffold.csproj',
+            'tools\StoneEngine.SelfCheck\StoneEngine.SelfCheck.csproj',
+            'tools\StoneEngine.ScriptPackager\StoneEngine.ScriptPackager.csproj',
+            'tools\ScriptApiDocGen\ScriptApiDocGen.csproj',
+            'tools\StoneEngine.TilemapEditor\StoneEngine.TilemapEditor.sln',
+            'templates\EmptyProject\EmptyProject.csproj',
+            'templates\EngineFunctionTestProject\EngineFunctionTestProject.csproj'
+          )
+          foreach ($project in $projects) {
+            Write-Host "restore $project"
+            dotnet restore $project
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $projects = @(
+            'src\Engine\StoneEngine.sln',
+            'src\Editor\StoneEngine.Editor.sln',
+            'tools\StoneEngine.ConsoleVerify\StoneEngine.ConsoleVerify.csproj',
+            'tools\StoneEngine.Scaffold\StoneEngine.Scaffold.csproj',
+            'tools\StoneEngine.SelfCheck\StoneEngine.SelfCheck.csproj',
+            'tools\StoneEngine.ScriptPackager\StoneEngine.ScriptPackager.csproj',
+            'tools\ScriptApiDocGen\ScriptApiDocGen.csproj',
+            'tools\StoneEngine.TilemapEditor\StoneEngine.TilemapEditor.sln',
+            'templates\EmptyProject\EmptyProject.csproj',
+            'templates\EngineFunctionTestProject\EngineFunctionTestProject.csproj'
+          )
+          foreach ($project in $projects) {
+            Write-Host "build $project"
+            dotnet build $project -c Debug --no-restore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: ConsoleVerify (headless engine regression)
+        shell: pwsh
+        run: |
+          & '.\tools\StoneEngine.ConsoleVerify\bin\Debug\net8.0-windows\StoneEngine.ConsoleVerify.exe'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Editor selfcheck (Windows desktop runner)
+        shell: pwsh
+        run: |
+          & '.\src\Editor\StoneEngine.Editor.SelfCheck\bin\Debug\net8.0-windows\StoneEngine.Editor.exe' --selfcheck --smoke=90
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload selfcheck logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stoneengine-ci-logs
+          path: |
+            tools/verify-last.log
+            ${{ runner.temp }}/StoneEngineSelfCheck
+          if-no-files-found: ignore
