@@ -103,7 +103,8 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Spacing();
                 ImGuiNET.ImGui.Separator();
                 ImGuiNET.ImGui.Spacing();
-                MutedWrapped("新建项目：选择一个空文件夹作为工程根目录");
+                MutedWrapped("新建项目：三步设置（项目信息、引擎功能模块、确认创建）");
+                MutedWrapped("根目录：选择空文件夹，或输入一个尚不存在的新目录");
                 MutedWrapped("打开项目：选择 .smgproj 工程文件");
                 ImGuiNET.ImGui.Spacing();
                 MutedWrapped("快捷键");

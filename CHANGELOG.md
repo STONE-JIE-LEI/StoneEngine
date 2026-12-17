@@ -3,6 +3,33 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 风格，版本号采用
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **引擎功能模块接入系统**：必要模块固定为渲染、脚本、资源管理；Audio/Physics/Animation/
+  Particles/Triggers/Tilemap/GUI/AI/Save 为按需可选模块，带自动依赖闭包与额外第三方引用（Physics→Aether）。
+- **新建项目三步向导**：项目名称/路径 → 引擎功能模块配置 → 确认创建；每一步校验通过才能下一步；
+  支持已有工程「项目 → 引擎功能模块…」设置窗口。
+- 脚本工程 `.Scripts.csproj` 按启用模块生成 ProjectReference，并禁传递引用以防可选模块命名空间泄漏；
+  运行期 Roslyn scope 与脚本工程/构建预检/Player 使用同一模块解析结果。
+- 构建输出按模块配置裁剪未启用模块 DLL/PDB/XML、模块独占第三方与 deps；EngineGamePackages 引擎包
+  同样按工程模块集生成；GameProjectValidator 双向校验模块 DLL。
+- Player 改为动态模块宿主：可选模块以 `[ModuleInitializer]` 自注册 `IEngineModule`，
+  按 `game.json.EnabledModules` 加载并驱动服务注册、场景绑定、Tick；SceneAssets/Script 已去可选模块硬依赖。
+
+### 变更
+
+- `.smgproj` 格式版本升为 2，新增 `EnabledModules`；旧 v1 工程兼容为全量模块。
+- `ScriptBehaviour.StateMachine` 属性移除；启用 Animation 模块时用 `Get<AnimationStateMachineComponent>()`。
+- `build-info.json` 新增 `enabledModules`/`excludedModules`/`moduleCatalogVersion`；构建缓存版本升为 2。
+
+### 已知限制
+
+- 单文件发布（SingleFile）不支持显式模块子集裁剪（会明确报错）；旧工程/未配置清单保持全量兼容。
+- 编辑器自身仍为全功能宿主；模块配置约束脚本可见性、Player 加载与游戏构建输出，不卸载编辑器面板。
+- Tilemap→Physics/Triggers、AI→Tilemap、Save→六个可选模块是本轮保留的真实依赖闭包。
+
 ## [1.0.0] - 2026-12-17
 
 首个正式发布版本。

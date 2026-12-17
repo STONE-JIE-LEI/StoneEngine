@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using StoneEngine.Animation;
 using StoneEngine.Components;
 using StoneEngine;
 using StoneEngine.Core;
@@ -110,7 +109,7 @@ namespace StoneEngine.Script.API
             return false;
         }
 
-        // ===== 真实引擎类型便捷访问（组件 / 路径 / 状态机）=====
+        // ===== 真实引擎类型便捷访问（组件 / 路径）=====
         // ★ 命名与 Bound* 前缀一致：不用 Node/Transform（属性名与类型名同名会让类型静态调用被解析成实例访问）。
 
         /// <summary>取本节点上的组件（真实引擎类型；未挂载或未找到返回 null）。</summary>
@@ -129,10 +128,6 @@ namespace StoneEngine.Script.API
         /// <summary>按相对路径查找后代节点（<c>/</c> 分隔；未挂载返回 null）。</summary>
         /// <param name="path">相对本节点的路径，如 <c>Weapon/Blade</c>。</param>
         public Node? Find(string path) => BoundNode?.FindChild(path);
-
-        /// <summary>本节点的动画状态机组件（未挂载或未挂该组件返回 null）。</summary>
-        public AnimationStateMachineComponent? StateMachine
-            => BoundNode?.GetComponent<AnimationStateMachineComponent>();
 
         // ===== 生命周期与调度 =====
 

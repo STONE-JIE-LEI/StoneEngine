@@ -16,7 +16,7 @@ namespace StoneEngine.SceneAssets
     /// 节点上带 <c>[TimerEventCallback]</c> 且签名为 <c>void(object? sender, TickEventArgs e)</c>
     /// 的方法调用（sender = 触发事件的计时器实例）。
     /// <para>
-    /// 与 <see cref="AnimationEventDispatcher"/> 同构，三条约束一致：
+    /// 与 <c>AnimationEventDispatcher</c>（task-7 已迁入 Animation 模块）同构，三条约束一致：
     /// ① <b>幂等订阅</b>（场景重建会重复 Attach，先 <c>-=</c> 再 <c>+=</c>）；
     /// ② 实例<b>每次触发时重新解析</b>（脚本热重载会重建实例，禁缓存）；
     /// ③ 未命中/失败告警<b>按方法名去重仅首次</b>（高频计时器避免刷屏）。
@@ -89,7 +89,7 @@ namespace StoneEngine.SceneAssets
 
     /// <summary>
     /// <b>场景级计时器事件绑定</b>：遍历场景节点树，为所有 <see cref="Timer"/> 挂上派发器
-    /// （与 <see cref="SceneAnimationBinder"/> 并列；装配完成后调用）。
+    /// （与 <c>SceneAnimationBinder</c>（task-7 已迁入 Animation 模块）并列；装配完成后调用）。
     /// <para>
     /// ★ <b>无条件 Attach</b>（不看 TickCallback 是否为空）：绑定发生在装配期，而
     /// <c>TickCallback</c> 可能在运行期由脚本/逻辑改写；判空放在派发器内部（每帧一次 string 判空，

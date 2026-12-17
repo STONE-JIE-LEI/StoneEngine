@@ -19,6 +19,10 @@ namespace StoneEngine.SceneAssets
     /// 未注册资源管理器 / 资源缺失时只记告警，不抛异常。
     /// <see cref="SceneAssetScene"/> 与编辑器 <c>EditorScene</c> 构建后均调用
     /// （与 SceneTextureBinder / SceneFontBinder 并列）。
+    /// <para>
+    /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.Animation</c>
+    /// （保留原 namespace）；由 Animation 模块的 <c>IEngineModule.OnSceneInitialized</c> 调用。
+    /// </para>
     /// </summary>
     public static class SceneAnimationBinder
     {

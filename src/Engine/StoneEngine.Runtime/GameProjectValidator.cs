@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using StoneEngine.Core;
 using StoneEngine.Resources;
 using StoneEngine.SceneAssets;
 
@@ -30,7 +31,15 @@ namespace StoneEngine.Runtime
     public static class GameProjectValidator
     {
         /// <summary>校验输出目录中的 <c>game.json</c> 及其引用的全部资源。</summary>
-        public static GameProjectValidationResult Validate(string rootDirectory, string manifestPath)
+        /// <param name="rootDirectory">游戏数据根（game.json / Content / Scenes 所在；EngineGamePackages 下为游戏包解压目录）。</param>
+        /// <param name="manifestPath">game.json 路径。</param>
+        /// <param name="hostDirectory">
+        /// 宿主文件（Player exe/dll、引擎模块 DLL、deps/runtimeconfig）所在目录。
+        /// 缺省 = <paramref name="rootDirectory"/>（编辑器构建输出/旧自检调用）；
+        /// Player 经 Launcher 启动或分离包校验时传 <c>AppContext.BaseDirectory</c>（引擎解压目录）。
+        /// </param>
+        public static GameProjectValidationResult Validate(string rootDirectory, string manifestPath,
+            string? hostDirectory = null)
         {
             var result = new GameProjectValidationResult();
             if (string.IsNullOrWhiteSpace(rootDirectory))
@@ -40,6 +49,7 @@ namespace StoneEngine.Runtime
             }
 
             string root = Path.GetFullPath(rootDirectory);
+            string hostRoot = string.IsNullOrWhiteSpace(hostDirectory) ? root : Path.GetFullPath(hostDirectory);
             if (!Directory.Exists(root))
             {
                 result.Errors.Add($"输出目录不存在：{root}");
@@ -63,7 +73,7 @@ namespace StoneEngine.Runtime
                 };
             foreach (string required in requiredHost)
             {
-                if (!File.Exists(Path.Combine(root, required)))
+                if (!File.Exists(Path.Combine(hostRoot, required)))
                     result.Errors.Add($"缺少运行宿主文件：{required}");
             }
 
@@ -86,6 +96,36 @@ namespace StoneEngine.Runtime
             }
 
             result.Errors.AddRange(manifest.ValidateBasic());
+
+            // —— 模块 DLL 双向检查 ——
+            // 仅显式 EnabledModules 且非单文件：启用模块必须存在、未启用模块必须不存在；legacy(null) 保持旧基线逻辑。
+            // 单文件没有可检查的模块 DLL（模块代码已合并进 exe），只做清单校验。
+            // 注意 module DLL 位于 hostRoot（分离包时是引擎目录），不能拿游戏数据根去查。
+            if (manifest.EnabledModules != null && !singleFile)
+            {
+                var enabledModules = new HashSet<string>(
+                    EngineModuleCatalog.ResolveEnabled(manifest.EnabledModules),
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var module in EngineModuleCatalog.All)
+                {
+                    bool exists = File.Exists(Path.Combine(hostRoot, module.AssemblyName + ".dll"));
+                    if (enabledModules.Contains(module.Id))
+                    {
+                        if (!exists)
+                        {
+                            result.Errors.Add(
+                                $"缺少已启用模块的程序集：{module.AssemblyName}.dll" +
+                                $"（模块「{module.DisplayName}」/{module.Id}）。请重新构建输出或调整模块配置。");
+                        }
+                    }
+                    else if (exists)
+                    {
+                        result.Errors.Add(
+                            $"输出包含未启用模块的程序集：{module.AssemblyName}.dll" +
+                            $"（模块「{module.DisplayName}」/{module.Id} 未启用）。请重新构建输出或启用该模块。");
+                    }
+                }
+            }
 
             // —— 入口场景 + 组合场景图 ——
             string entryPath;

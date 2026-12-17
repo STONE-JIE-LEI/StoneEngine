@@ -9,19 +9,19 @@
     <Description>StoneEngine 场景资产：.scene.json 文本格式读写 + 组件工厂注册表 + SceneBuilder（文档→Node 树），编辑器与运行时共用。</Description>
   </PropertyGroup>
 
+  <!--
+    ★ 模块解耦（task-7）：SceneAssets 是 Editor+Runtime 共用的基础设施，**不得引用任何可选功能模块**
+    （Audio / Physics / Animation / Particles / Triggers / Tilemap / GUI / AI / Save）。
+    可选绑定器已迁至各自模块，由模块的 IEngineModule.OnSceneInitialized 经
+    EngineModuleRegistry 回调（SceneAssetScene 只调用注册表，不直接认知任何模块类型）。
+    可选模块需要引用 SceneAssets（例如事件回调反射）时方向为「模块 → SceneAssets」，不会成环。
+  -->
   <ItemGroup>
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
+    <!-- 脚本绑定（SceneScriptBinder / SceneBuilder 的 ScriptComponent / 事件回调反射）是必要模块，保留 -->
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
-    <!-- SceneTileMapBinder 需要 TileMap / TileMapRenderer / SetmxMapLoader（瓦片地图资产绑定） -->
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
-    <!-- GuiEventBridge：把 .gui 控件事件接到 [EventCallback]（GUI 不反向依赖 SceneAssets，无环） -->
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />
-    <!-- SceneAIBinder：把 .ainav/.aifsm 绑到 ChaseAgentComponent/AIPerceptionComponent/AIStateMachineComponent（AI 不反向依赖 SceneAssets，无环） -->
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
   </ItemGroup>
 
 </Project>

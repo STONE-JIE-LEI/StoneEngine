@@ -64,28 +64,93 @@ namespace StoneEngine.Editor;
 
 public sealed partial class EditorApp : EngineGame
 {
+	/// <summary>请求打开多步「新建项目」向导（Home 按钮 / 文件菜单 / Ctrl+Shift+N 的唯一入口）。</summary>
 	public void NewProject()
 	{
-		if (!ConfirmDiscardUnsavedChanges("新建工程"))
+		if (IsPlaying || IsPlayBuilding)
 		{
+			ShowToast("请先结束运行/视口预览，再新建工程。", 4f);
 			return;
 		}
-		// 旧工程的标签不能带进新工程（先关再换 Project，避免旧路径被写进新工程的会话记录）
-		CloseAllTabs(discard: true);
-		using FolderBrowserDialog dlg = new FolderBrowserDialog
+		if (_ui == null)
 		{
-			Description = "选择工程根目录（将创建 Data/Scenes、Data/Content、CSharpProject-NET8.0）"
-		};
-		if (dlg.ShowDialog() == DialogResult.OK)
+			DebugLog.Warn("[工程] 新建项目向导不可用：编辑器 UI 尚未初始化。");
+			return;
+		}
+		_ui.RequestNewProjectWizard();
+	}
+
+	/// <summary>
+	/// 新建项目向导 Step3 确认后的创建管线（复用旧 <see cref="NewProject"/> 的全套步骤），只有这里才写盘。
+	/// <para>顺序要点：</para>
+	/// <list type="number">
+	/// <item>先重校验请求（名称/根目录是否仍为空/模块是否合法）；</item>
+	/// <item><see cref="ConfirmDiscardUnsavedChanges"/> 通过后才建骨架；在询问中取消返回
+	/// <see cref="ProjectCreateOutcome.Cancelled"/>，旧工程/标签/磁盘全部保持不变；</item>
+	/// <item><see cref="EditorProject.Create"/> 写骨架成功后再 <see cref="CloseAllTabs"/>（此时 Project 还是旧对象，
+	/// 保留「先关再换 Project」的意图），随后才切换 <see cref="Project"/>；</item>
+	/// <item>模块列表在首次 <c>Project.Save()</c> 之前写入 <c>EnabledModules</c>，保证第一次保存的 .smgproj
+	/// 与 <see cref="EnsureScriptProjectFile"/> 生成的脚本工程都读到新配置；</item>
+	/// <item>后续步骤与原 NewProject 完全一致，最后由 <see cref="NotifyProjectOpened"/> 退出 Home / 记最近列表。</item>
+	/// </list>
+	/// </summary>
+	public ProjectCreateOutcome CreateProjectFromWizard(NewProjectWizardRequest request, out string error)
+	{
+		error = string.Empty;
+		if (request == null)
 		{
-			string root = dlg.SelectedPath;
-			string name = Path.GetFileName(root.TrimEnd('\\', '/')) ?? "NewProject";
-			Project = EditorProject.Create(root, name);
+			error = "创建请求为空。";
+			return ProjectCreateOutcome.Failed;
+		}
+		if (IsPlaying || IsPlayBuilding)
+		{
+			error = "请先结束运行/视口预览，再创建新工程。";
+			return ProjectCreateOutcome.Failed;
+		}
+		if (!NewProjectWizardRules.TryValidateInfo(request.Name, request.RootPath,
+				out string name, out string root, out error))
+		{
+			return ProjectCreateOutcome.Failed;
+		}
+		// 新工程必须带显式模块列表（EnabledModules=null 是旧工程「全部模块」的兼容语义，不属于新建）。
+		if (request.EnabledModules == null)
+		{
+			error = "新工程缺少模块配置（EnabledModules）。";
+			return ProjectCreateOutcome.Failed;
+		}
+		List<string> moduleErrors = EngineModuleCatalog.Validate(request.EnabledModules);
+		if (moduleErrors.Count > 0)
+		{
+			error = "引擎功能模块配置无效：" + string.Join("；", moduleErrors);
+			return ProjectCreateOutcome.Failed;
+		}
+
+		if (!ConfirmDiscardUnsavedChanges("新建工程"))
+		{
+			return ProjectCreateOutcome.Cancelled;
+		}
+
+		try
+		{
+			// 先建盘上新工程骨架：失败时旧 Project / 旧标签仍完整（尚未 CloseAllTabs / 切 Project）。
+			EditorProject created = EditorProject.Create(root, name);
+			// 必须早于首次 Project.Save() 与 EnsureScriptProjectFile：.smgproj 与脚本 csproj 都要读到模块列表。
+			created.EnabledModules = EngineModuleCatalog.ResolveEnabled(request.EnabledModules).ToList();
+			created.NormalizeEnabledModules();
+
+			// 旧工程的标签不能带进新工程（CloseAllTabs 的 PersistTabsToProject 此时仍写旧工程内存态）。
+			CloseAllTabs(discard: true);
+			Project = created;
+
 			NormalizeProjectEngineSettings();
 			Project.Save();
 			SyncSaveRootToProject();
 			Flags.ShowWelcome = Project.ShowWelcomeOnOpen;
 			ApplyLoadedProjectRuntimeConfig();
+			// 在切换脚本目录前把新工程的模块引用范围写入 ScriptOptions（此时 ScriptDirectory 仍指向旧位置，
+			// ApplyScriptModuleScope 不会触发重载）；紧随其后的 ConfigureProjectScriptDirectory 会
+			// 切到新工程脚本目录并重载一次，从而直接使用新 scope。
+			ApplyScriptModuleScope();
 			ConfigureProjectScriptDirectory();
 			EnsureScriptProjectFile();
 			ApplyProjectEditorState();
@@ -95,6 +160,13 @@ public sealed partial class EditorApp : EngineGame
 			}
 			SyncLayoutFileToProject();
 			NotifyProjectOpened(Project, Path.Combine(Project.RootPath, Project.Name + EditorProject.FileExtension));
+			return ProjectCreateOutcome.Created;
+		}
+		catch (Exception ex)
+		{
+			error = "创建工程失败：" + ex.Message;
+			DebugLog.Error("[工程] 创建新工程失败", ex);
+			return ProjectCreateOutcome.Failed;
 		}
 	}
 
@@ -898,11 +970,20 @@ public sealed partial class EditorApp : EngineGame
 		{
 			string dir = project.ScriptsDir;
 			Directory.CreateDirectory(dir);
-			if (ScriptOptions.Instance.ScriptDirectory != dir)
+			bool dirChanged = !string.Equals(ScriptOptions.Instance.ScriptDirectory, dir, StringComparison.Ordinal);
+			// 脚本模块可见范围必须在新目录首次 Reload 之前写入：否则 ScriptManager 的编译锁会让
+			// ApplyScriptModuleScope 内部的重载被忽略，第一次编译仍用旧 scope。
+			// Apply 在目录未切换时若 scope 变了会自动 Reload；目录切换由下方统一 Reload 一次。
+			ApplyScriptModuleScope();
+			if (dirChanged)
 			{
 				ScriptOptions.Instance.ScriptDirectory = dir;
 				Scripts.Reload();
 			}
+		}
+		else
+		{
+			ApplyScriptModuleScope();
 		}
 	}
 

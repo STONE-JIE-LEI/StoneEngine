@@ -12,7 +12,12 @@ namespace StoneEngine.SceneAssets
     /// AI 资产场景绑定：遍历场景节点，为 <see cref="ChaseAgentComponent"/> / <see cref="AIPerceptionComponent"/>
     /// 绑定 <c>.ainav</c> 导航网格，为 <see cref="AIStateMachineComponent"/> 绑定并装载 <c>.aifsm</c> 状态机。
     /// <para>
-    /// 约定与 <see cref="SceneStateMachineBinder"/> / <see cref="SceneTextureBinder"/> 一致：资产经
+    /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.AI</c>（保留原 namespace
+    /// 以减小 Editor/调用点改动）；由 AI 模块的 <c>IEngineModule.OnSceneInitialized</c> 调用
+    /// （SceneAssetScene/EditorScene 不再在编译期引用本类型）。
+    /// </para>
+    /// <para>
+    /// 约定与 <c>SceneStateMachineBinder</c> / <c>SceneTextureBinder</c> 一致：资产经
     /// <see cref="IResourceManager"/> 以 <c>byte[]</c> 原始字节读取（与 .asm/.setmx 同款），
     /// 装载走 <see cref="NavGridAssetIO"/> / <see cref="AIStateMachineAssetIO"/> 的宽容入口；
     /// 单节点/单资产失败只记告警、不抛出，避免坏档中断整场装配。

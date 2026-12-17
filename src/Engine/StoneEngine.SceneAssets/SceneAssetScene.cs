@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using StoneEngine;
 using StoneEngine.Core;
+using StoneEngine.Modules;
 
 namespace StoneEngine.SceneAssets
 {
@@ -131,21 +132,16 @@ namespace StoneEngine.SceneAssets
             foreach (var warning in fontWarnings)
                 Debug.WriteLine("[SceneAssetScene] " + warning);
 
-            // 按 ClipName 绑定 Animator 动画剪辑（.anim JSON → AnimationClipJson 装载）
+            // ★ 可选模块的资产绑定（动画剪辑/状态机/AI 导航网格与状态机/瓦片地图/Trigger 回调等）
+            //   统一由各模块的 IEngineModule.OnSceneInitialized 经 EngineModuleRegistry 回调；
+            //   SceneAssets 不再编译期引用任何可选模块：模块未启用/未加载 → 对应 hook 不执行。
+            //   回调顺序由各模块 IEngineModule.Order 决定（Animation/AI/Tilemap/Triggers 之间无强顺序依赖）。
             var animWarnings = new List<string>();
-            SceneAnimationBinder.Bind(Game, this, animWarnings);
-            // 状态机资产（.asm）同样按名装载（Binder 内部宽容，单节点失败不中断装配）
-            SceneStateMachineBinder.Bind(Game, this, animWarnings);
-            // AI 资产（.ainav/.aifsm）：导航网格 → ChaseAgentComponent/AIPerceptionComponent.Grid，
-            // 状态机 → AIStateMachineComponent.LoadAsset（与编辑器 EditorScene 共用 SceneAIBinder）
-            SceneAIBinder.Bind(Game, this, animWarnings);
+            EngineModuleRegistry.OnSceneInitialized(Game, this, _isRootScene, animWarnings);
             // 计时器事件（[TimerEventCallback]）：给场景内所有 Timer 挂上派发器。
             // 派发时机在 Tick 触发时，脚本实例每次重新解析 ⇒ 此处不必等脚本绑定完成。
             // （编辑态 EditorScene 不绑：编辑模式不执行游戏逻辑，与「不做物理求解」同一约定。）
             SceneTimerBinder.Bind(this, animWarnings);
-            // 瓦片地图资产（.setmx）：TileMapRenderer.MapAssetName → TileMap.SetData
-            // （渲染器随后经 DataChanged 自行装载瓦片集纹理）
-            SceneTileMapBinder.Bind(Game, this, animWarnings);
             // 画布矢量内容（.cvsh）：CanvasNode.ShapeAssetName → CanvasShapeAsset → SetShapeAsset
             SceneCanvasBinder.Bind(Game, this, animWarnings);
             foreach (var warning in animWarnings)
@@ -155,9 +151,9 @@ namespace StoneEngine.SceneAssets
             // 仅根场景负责写这个引擎级单例开关（子场景写了会互相覆盖，结果取决于初始化顺序）。
             if (_isRootScene)
             {
-                var physics = StoneEngine.Physics.PhysicsController.Instance;
-                if (physics != null)
-                    physics.Enabled = _document.UsePhysics;
+                // ★ task-7：通过 Core 的初始化器接口切换物理开关（Physics 模块实现）；未启用物理时
+                //   GetService 为 null → 自然 no-op。SceneAssets 不再引用 StoneEngine.Physics。
+                Game.GetService<IPhysicsControllerInitializer>()?.SetScenePhysicsEnabled(_document.UsePhysics);
             }
 
             // 场景级时间流速：<b>每个场景各自应用</b>（引擎 Scene.Update 按场景应用，不重复计算层级；

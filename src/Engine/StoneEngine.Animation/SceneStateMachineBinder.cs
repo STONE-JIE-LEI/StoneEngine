@@ -15,6 +15,10 @@ namespace StoneEngine.SceneAssets
     /// 约定与 <see cref="SceneAnimationBinder"/> 一致：.asm 经 <c>AssetCatalog</c> 以 <c>byte[]</c> 原始字节建档，
     /// 装载统一走 <see cref="StateMachineAssetIO"/>（宽容解析，失败仅告警不抛出，避免坏档中断整场装配）。
     /// </para>
+    /// <para>
+    /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.Animation</c>
+    /// （保留原 namespace）；由 Animation 模块的 <c>IEngineModule.OnSceneInitialized</c> 调用。
+    /// </para>
     /// </summary>
     public static class SceneStateMachineBinder
     {

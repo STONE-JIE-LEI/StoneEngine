@@ -10,6 +10,7 @@ using StoneEngine.Resources;
 using StoneEngine.Runtime;
 using StoneEngine.SceneAssets;
 using StoneEngine.Script;
+using StoneEngine.Script.Sandbox;
 
 namespace StoneEngine.Editor.Play
 {
@@ -46,7 +47,10 @@ namespace StoneEngine.Editor.Play
         public static BuildPreflightResult Run(PlayBuildRequest request)
         {
             if (request == null) return new BuildPreflightResult();
-            string cacheKey = $"{request.ScenesDirectory}|{request.ScriptsDirectory}|{request.ContentDirectory}";
+            // 模块配置影响脚本引用集与“禁用模块使用”判定：缓存键必须带模块签名。
+            string moduleSignature = EngineModuleCatalog.GetSignature(request.Manifest?.EnabledModules);
+            string cacheKey = $"{request.ScenesDirectory}|{request.ScriptsDirectory}|{request.ContentDirectory}" +
+                              $"|modules:{moduleSignature}";
             string stamp = ComputeStamp(request);
             if (Cache.TryGetValue(cacheKey, out var cached) &&
                 string.Equals(cached.Stamp, stamp, StringComparison.Ordinal))
@@ -92,6 +96,15 @@ namespace StoneEngine.Editor.Play
         {
             var result = new BuildPreflightResult();
             if (request == null) { result.Errors.Add("构建请求为空。"); return result; }
+
+            // 显式模块配置：用于检测场景里来自未启用模块的组件/节点；legacy(null) = 不检查。
+            HashSet<string>? enabledModuleIds = request.Manifest?.EnabledModules == null
+                ? null
+                : new HashSet<string>(
+                    EngineModuleCatalog.ResolveEnabled(request.Manifest.EnabledModules),
+                    StringComparer.OrdinalIgnoreCase);
+            ScriptReferenceScope scriptScope =
+                ScriptReferenceScope.FromEnabledModules(request.Manifest?.EnabledModules);
 
             string projectRoot = Path.GetDirectoryName(
                 request.ScenesDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
@@ -141,7 +154,8 @@ namespace StoneEngine.Editor.Play
                 if (graphNode.IsMissing || graphNode.Document == null) continue;
                 if (!seenDocuments.Add(graphNode.Document)) continue;
                 result.SceneCount++;
-                ScanDocument(graphNode.Document, request.Registry, assets, referenced, result, request.ContentDirectory);
+                ScanDocument(graphNode.Document, request.Registry, assets, referenced, result,
+                    request.ContentDirectory, enabledModuleIds);
             }
 
             result.AssetCount = assets.Count;
@@ -153,7 +167,7 @@ namespace StoneEngine.Editor.Play
             //   它的上一级是 Data；拿 Data 当根去校验 <Root>/CSharpProject-NET8.0/Scripts 会误判"越界"
             //   （2026-12-10 实测：空脚本目录也会命中，F5 构建直接失败）。
             string scriptsProjectRoot = ResolveProjectRoot(request);
-            ScanScripts(request.ScriptsDirectory, result, scriptsProjectRoot);
+            ScanScripts(request.ScriptsDirectory, result, scriptsProjectRoot, scriptScope);
             return result;
         }
 
@@ -218,7 +232,8 @@ namespace StoneEngine.Editor.Play
             IReadOnlyDictionary<string, AssetManifestEntry> assets,
             HashSet<string> referenced,
             BuildPreflightResult result,
-            string contentDirectory)
+            string contentDirectory,
+            HashSet<string>? enabledModuleIds)
         {
                 // ★ 关卡槽：目录资产 + 目录里每个关卡场景都必须存在；
                 //   漏登记目录 ⇒ 打包按引用裁剪会把它剪掉；漏校验关卡 ⇒ 上线才发现"关卡文件不存在"。
@@ -273,10 +288,29 @@ namespace StoneEngine.Editor.Play
                     }
                 }
 
+            // 显式模块配置：根节点及根上组件也参与“未启用模块使用”检查（资产扫描保持既有口径，只扫子节点）。
+            if (enabledModuleIds != null && document.Root != null)
+            {
+                SceneNodeData root = document.Root;
+                CheckTypeModuleUsage(
+                    SceneBuilder.ResolveNodeType(root.NodeType), root.NodeType,
+                    document.Name, root.Name, "节点", enabledModuleIds, result);
+                foreach (var rootComponent in root.Components)
+                {
+                    Type? rootComponentType = TryResolveComponentType(rootComponent.Type, registry);
+                    CheckTypeModuleUsage(
+                        rootComponentType, rootComponent.Type,
+                        document.Name, root.Name, "组件", enabledModuleIds, result);
+                }
+            }
 
             foreach (var node in EnumerateNodes(document.Root))
             {
-                ScanHost(node.NodeType, node.Properties, node.Name, document.Name, assets, referenced, result);
+                Type? nodeType = SceneBuilder.ResolveNodeType(node.NodeType);
+                CheckTypeModuleUsage(nodeType, node.NodeType, document.Name, node.Name, "节点",
+                    enabledModuleIds, result);
+                ScanHost(node.NodeType, node.Properties, node.Name, document.Name, assets, referenced, result,
+                    nodeType);
 
                 // ★ 模板引用：TemplateAsset 不是 [SceneProperty]，属性扫描看不到它。
                 //   漏了这一段 ⇒ 打包按引用闭包裁剪时会把它剪掉 ⇒ F5 后实例全变"模板缺失"占位。
@@ -305,18 +339,68 @@ namespace StoneEngine.Editor.Play
                     if (registry == null)
                     {
                         result.Warnings.Add($"[Preflight] 未提供组件注册表，跳过 {document.Name}/{node.Name} 的组件资产引用扫描。");
+                        CheckTypeModuleUsage(TryResolveComponentType(component.Type, registry), component.Type,
+                            document.Name, node.Name, "组件", enabledModuleIds, result);
                         continue;
                     }
                     var type = registry.Resolve(component.Type);
                     if (type == null)
                     {
                         result.Warnings.Add($"[Preflight] 未知组件类型：{document.Name}/{node.Name} → {component.Type}");
+                        // 注册表未收录也仍按已加载程序集判断是否来自未启用模块（禁用模块必须阻断，而不只是“未知”警告）。
+                        CheckTypeModuleUsage(TryResolveComponentType(component.Type, registry), component.Type,
+                            document.Name, node.Name, "组件", enabledModuleIds, result);
                         continue;
                     }
+                    CheckTypeModuleUsage(type, component.Type, document.Name, node.Name, "组件",
+                        enabledModuleIds, result);
                     ScanHost(component.Type, component.Properties, node.Name, document.Name,
                         assets, referenced, result, type);
                 }
             }
+        }
+
+        /// <summary>
+        /// 解析组件类型用于“未启用模块使用”检查：优先用注册表；注册表没有时回退已加载程序集
+        /// （Editor 进程引用了全部模块，模块程序集通常已加载；这样即使注册表只含部分模块也能识别禁用模块）。
+        /// </summary>
+        private static Type? TryResolveComponentType(string? typeName, SceneComponentRegistry? registry)
+        {
+            if (string.IsNullOrWhiteSpace(typeName)) return null;
+            Type? resolved = registry?.Resolve(typeName);
+            if (resolved != null) return resolved;
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                try
+                {
+                    Type? found = assembly.GetType(typeName, throwOnError: false);
+                    if (found != null) return found;
+                }
+                catch { /* 动态程序集 / 反射异常：跳过 */ }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 显式模块配置下，检查场景里的节点/组件类型是否属于未启用模块；legacy(null) 时直接放行。
+        /// 类型按程序集简单名映射到 <see cref="EngineModuleCatalog"/>（基础设施/无关程序集返回 null → 放行）。
+        /// </summary>
+        private static void CheckTypeModuleUsage(
+            Type? type,
+            string? typeName,
+            string sceneName,
+            string nodeName,
+            string role,
+            HashSet<string>? enabledModuleIds,
+            BuildPreflightResult result)
+        {
+            if (enabledModuleIds == null || type == null) return;
+            var module = EngineModuleCatalog.FindByAssemblyName(type.Assembly.GetName().Name);
+            if (module == null || enabledModuleIds.Contains(module.Id)) return;
+            result.Errors.Add(
+                $"[Preflight] {role}使用了未启用的引擎模块：{sceneName}/{nodeName} → {typeName ?? type.FullName}" +
+                $"（模块「{module.DisplayName}」/{module.Id}）。" +
+                "请在该工程的模块配置中启用此模块，或移除对应节点/组件后再构建。");
         }
 
         private static IEnumerable<SceneNodeData> EnumerateNodes(SceneNodeData root)
@@ -541,7 +625,8 @@ namespace StoneEngine.Editor.Play
             }
         }
 
-        private static void ScanScripts(string scriptsDirectory, BuildPreflightResult result, string projectRoot)
+        private static void ScanScripts(string scriptsDirectory, BuildPreflightResult result, string projectRoot,
+            ScriptReferenceScope scriptScope)
         {
             if (string.IsNullOrWhiteSpace(scriptsDirectory) || !Directory.Exists(scriptsDirectory)) return;
             // ★ 脚本源码白名单：整个脚本目录必须在工程根内（防 junction/配置指向外部目录）。
@@ -563,7 +648,9 @@ namespace StoneEngine.Editor.Play
 
             try
             {
-                var compilation = new ScriptCompiler().Compile(files);
+                // 显式传入模块 scope：预检只允许引用启用模块的程序集，避免 Editor 进程内全量 DLL 造成
+                // “预检通过、Player 运行期缺模块 DLL 编译失败”的分叉。legacy(null) = catalog 全模块（基础+全部模块）。
+                var compilation = new ScriptCompiler().Compile(files, scriptScope);
                 if (compilation.Success) return;
                 foreach (var error in compilation.Errors)
                     result.Errors.Add($"[Preflight] 脚本编译失败：{error.File}({error.Line},{error.Column}) " +

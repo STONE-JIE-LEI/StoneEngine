@@ -43,6 +43,7 @@ if ($Project -and (Test-Path $Project)) {
     } else { $projectFile = (Get-Item $Project).FullName }
 }
 if ($Project -and -not $projectFile) { Write-Host "工程不存在：$Project" -ForegroundColor Red; exit 1 }
+$projectDir = if ($projectFile) { Split-Path -Parent $projectFile } else { '' }
 $results = New-Object System.Collections.Generic.List[object]
 $log = New-Object System.Text.StringBuilder
 
@@ -159,7 +160,7 @@ if ($projectFile) {
         [pscustomobject]@{ Ok = ($code -eq 0 -and $buildOk); Detail = (("$out" -split "`n" | Select-String 'BUILD_PASS|BUILD_FAIL') -join '') }
     }
 
-    $playerExeItem = Get-ChildItem (Join-Path $Project "Builds\$Configuration") -Recurse -Filter 'StoneEngine.Player.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $playerExeItem = Get-ChildItem (Join-Path $projectDir "Builds\$Configuration") -Recurse -Filter 'StoneEngine.Player.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
     $playerExe = if ($playerExeItem) { $playerExeItem.FullName } else { '' }
     $playerDir = if ($playerExeItem) { $playerExeItem.DirectoryName } else { '' }
     $playerLog = if ($playerDir) { Join-Path $playerDir 'player.log' } else { '' }
@@ -217,7 +218,7 @@ if ($projectFile) {
             [pscustomobject]@{ Ok = ($text.Length -gt 0); Detail = "logChars=$($text.Length)" }
         }
     } else {
-        $results.Add([pscustomobject]@{ Step = 'Player 运行验证'; Pass = $false; Detail = "找不到 StoneEngine.Player.exe（工程：$Project）"; Seconds = 0 })
+        $results.Add([pscustomobject]@{ Step = 'Player 运行验证'; Pass = $false; Detail = "找不到 StoneEngine.Player.exe（工程：$projectDir）"; Seconds = 0 })
     }
 }
 

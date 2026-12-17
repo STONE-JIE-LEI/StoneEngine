@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using StoneEngine.Core;
@@ -17,6 +18,7 @@ using StoneEngine.Runtime;
 using StoneEngine.SceneAssets;
 using StoneEngine.Script;
 using StoneEngine.Script.Packaging;
+using StoneEngine.Script.Sandbox;
 
 namespace StoneEngine.Editor.Play
 {
@@ -29,8 +31,11 @@ namespace StoneEngine.Editor.Play
     /// </summary>
     public static class PlayBuildService
     {
-        /// <summary>构建缓存格式版本；修改缓冲/打包格式时递增，自动让旧缓存失效。</summary>
-        private const string BuildCacheSchema = "1";
+        /// <summary>
+        /// 构建缓存格式版本；修改输出组成/缓存键含义时递增，自动让旧缓存失效。
+        /// v2（2026-12-17）：按模块配置裁剪宿主 + 模块签名进入缓存键 + deps 清理。
+        /// </summary>
+        private const string BuildCacheSchema = "2";
         /// <summary>执行构建。</summary>
         public static PlayBuildResult Build(PlayBuildRequest request, CancellationToken cancellationToken = default)
         {
@@ -47,10 +52,58 @@ namespace StoneEngine.Editor.Play
             try
             {
                 if (request == null) return Fail("构建请求为空。", log);
+
+                // —— 模块配置（显式 EnabledModules）——
+                // 未知/空/重复/缺必要模块 → 构建前直接报错；依赖缺失由 ResolveEnabled 补齐为有效闭包后写回 manifest。
+                // null 保持 legacy：全量宿主、不裁剪、不做模块强制校验（兼容旧工程与旧测试夹具）。
+                if (request.Manifest?.EnabledModules != null)
+                {
+                    var moduleErrors = EngineModuleCatalog.Validate(request.Manifest.EnabledModules)
+                        .Where(e => !e.Contains("依赖未启用的", StringComparison.Ordinal))
+                        .Select(e => "模块配置错误：" + e)
+                        .ToList();
+                    if (moduleErrors.Count > 0) return Fail(moduleErrors, log, warnings);
+
+                    var requestedModules = request.Manifest.EnabledModules.ToList();
+                    var effectiveModules = EngineModuleCatalog.ResolveEnabled(requestedModules);
+                    request.Manifest.EnabledModules = effectiveModules.ToList();
+                    var autoAddedModules = effectiveModules
+                        .Where(id => !requestedModules.Contains(id, StringComparer.OrdinalIgnoreCase))
+                        .ToList();
+                    if (autoAddedModules.Count > 0)
+                        log.Add("模块配置已自动补齐依赖：" + FormatModuleNames(autoAddedModules));
+
+                    // 单文件会把全部已编译模块代码合并进 exe，无法做到“未选模块不进入输出”。
+                    var excludedForSingleFile = EngineModuleCatalog.AllIds
+                        .Where(id => !effectiveModules.Contains(id, StringComparer.OrdinalIgnoreCase))
+                        .ToList();
+                    if (request.Profile?.SingleFile == true && excludedForSingleFile.Count > 0)
+                    {
+                        return Fail(
+                            "单文件发布无法按模块配置裁剪：单文件会把全部模块代码编入 exe，未启用模块无法被排除" +
+                            $"（当前未启用：{FormatModuleNames(excludedForSingleFile)}）。" +
+                            "请关闭单文件发布（SelfContained 非单文件会按模块裁剪输出 DLL），或启用全部模块后重试。",
+                            log, warnings);
+                    }
+                }
+
                 var requestErrors = ValidateRequest(request);
                 if (requestErrors.Count > 0) return Fail(requestErrors, log, warnings);
 
                 request.Profile.Normalize();
+                // 有效模块集（显式时顶部已校验并写回闭包；legacy = 全量、不裁剪）。
+                bool moduleLegacy = request.Manifest?.EnabledModules == null;
+                IReadOnlyList<string> enabledModuleIds = moduleLegacy
+                    ? EngineModuleCatalog.AllIds
+                    : EngineModuleCatalog.ResolveEnabled(request.Manifest!.EnabledModules);
+                IReadOnlyList<string> excludedModuleIds = moduleLegacy
+                    ? Array.Empty<string>()
+                    : EngineModuleCatalog.AllIds
+                        .Where(id => !enabledModuleIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+                        .ToArray();
+                string moduleSignature = EngineModuleCatalog.GetSignature(moduleLegacy ? null : enabledModuleIds);
+                var moduleScriptScope = ScriptReferenceScope.FromEnabledModules(moduleLegacy ? null : enabledModuleIds);
+
                 // ★ 模板装载源：预检与依赖扫描都会"装载场景文档"，必须指向本次构建工程的 Content。
                 //   漏这一步 ⇒ 实例被装成 [模板缺失] 占位 ⇒ 预检误报"模板缺失"并阻断 F5（实测）。
                 SceneAssetSerializer.TemplateSource = new FileNodeTemplateSource(request.ContentDirectory);
@@ -88,7 +141,8 @@ namespace StoneEngine.Editor.Play
 
                 if (request.Profile.ScriptMode == ScriptPackagingMode.EncryptedPackage)
                 {
-                    BuildScriptPackage(request.ScriptsDirectory, out scriptPackageTemp, out scriptKeyTemp);
+                    BuildScriptPackage(request.ScriptsDirectory, moduleSignature, moduleScriptScope,
+                        out scriptPackageTemp, out scriptKeyTemp);
                     log.Add("脚本已加密打包（.spak）。");
                 }
 
@@ -106,6 +160,17 @@ namespace StoneEngine.Editor.Play
                     var hostStats = CopyDirectoryIncremental(request.PlayerHostDirectory, staging, finalDir,
                         cancellationToken);
                     log.Add($"已复制 PlayerHost（增量：复制 {hostStats.Copied} / 硬链接 {hostStats.Linked}）。");
+                }
+
+                // 1b) 模块裁剪：只在 staging 内删除未启用模块的宿主文件并清理 deps.json；
+                //     PlayerHost / 自包含发布缓存 / 旧输出目录一律不改。
+                if (!moduleLegacy && excludedModuleIds.Count > 0)
+                {
+                    var trim = ApplyModuleSelectionToStaging(staging, excludedModuleIds, cancellationToken);
+                    log.Add($"已按模块配置裁剪宿主：排除 {FormatModuleNames(excludedModuleIds)}；" +
+                            $"删除 {trim.RemovedFiles} 个文件" +
+                            (trim.DepsRewritten ? "，已重写 StoneEngine.Player.deps.json。" : "。"));
+                    if (!string.IsNullOrEmpty(trim.Warning)) warnings.Add(trim.Warning);
                 }
 
                 // 2) 内容
@@ -267,6 +332,8 @@ namespace StoneEngine.Editor.Play
                     DistributionDirectory = distributionDir,
                     EnginePackagePath = enginePackagePath,
                     GamePackagePath = gamePackagePath,
+                    EnabledModules = request.Manifest.EnabledModules?.ToList(),
+                    ExcludedModules = excludedModuleIds.ToList(),
                     Warnings = warnings,
                     Log = log,
                     Report = report,
@@ -344,6 +411,24 @@ namespace StoneEngine.Editor.Play
                 {
                     if (!File.Exists(Path.Combine(request.PlayerHostDirectory, required)))
                         errors.Add($"PlayerHost 缺少 {required}。请重新构建编辑器。");
+                }
+            }
+            // 显式模块配置：PlayerHost 是全量宿主，启动构建前先确认本次启用的模块程序集都在模板里；
+            // 自包含路径由 publish 生成全量宿主，稍后由 Output 校验器检查最终产物。legacy(null) 不做此检查。
+            if (request.Manifest?.EnabledModules != null && !request.Profile.SelfContained
+                && Directory.Exists(request.PlayerHostDirectory))
+            {
+                foreach (string id in request.Manifest.EnabledModules)
+                {
+                    var definition = EngineModuleCatalog.Find(id);
+                    if (definition == null) continue;
+                    // 渲染程序集已由上面的宿主基线检查覆盖，避免重复报错。
+                    if (string.Equals(definition.AssemblyName, "StoneEngine.Rendering", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!File.Exists(Path.Combine(request.PlayerHostDirectory, definition.AssemblyName + ".dll")))
+                        errors.Add($"PlayerHost 缺少已启用模块的程序集：{definition.AssemblyName}.dll" +
+                                   $"（模块「{definition.DisplayName}」/{definition.Id}）。" +
+                                   "请重新构建编辑器以获得全量 PlayerHost，或调整工程的模块配置。");
                 }
             }
             if (!Directory.Exists(request.ContentDirectory))
@@ -476,8 +561,162 @@ namespace StoneEngine.Editor.Play
             return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
         }
 
+        /// <summary>
+        /// 模块独占的第三方运行时程序集（仅当该模块被排除时从输出根删除；MonoGame 共享的 SharpDX 等不在此列）。
+        /// 模块自身程序集由其 <see cref="EngineModuleCatalog"/> 定义的 AssemblyName 移除。
+        /// </summary>
+        private static readonly IReadOnlyDictionary<string, string[]> ModuleExclusiveRuntimeAssemblies =
+            new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                [EngineModuleIds.Audio] = new[] { "NVorbis" },
+                [EngineModuleIds.Physics] = new[] { "Aether.Physics2D" },
+            };
+
+        /// <summary>把模块 ID 列表格式化成日志/错误文本：显示名(ID)。</summary>
+        private static string FormatModuleNames(IEnumerable<string> moduleIds)
+            => string.Join("、", moduleIds.Select(id =>
+            {
+                var definition = EngineModuleCatalog.Find(id);
+                return definition == null ? id : $"{definition.DisplayName}({id})";
+            }));
+
+        /// <summary>
+        /// 在 staging 内应用显式模块配置：删除未启用模块的 DLL/PDB/XML（及模块独占第三方程序集），
+        /// 并重写 <c>StoneEngine.Player.deps.json</c>。只改 staging，绝不碰 PlayerHost / 发布缓存 / 旧输出。
+        /// </summary>
+        private static (int RemovedFiles, bool DepsRewritten, string? Warning) ApplyModuleSelectionToStaging(
+            string staging, IReadOnlyList<string> excludedModuleIds, CancellationToken cancellationToken)
+        {
+            var excludedAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in excludedModuleIds)
+            {
+                var definition = EngineModuleCatalog.Find(id);
+                if (definition != null) excludedAssemblies.Add(definition.AssemblyName);
+                if (ModuleExclusiveRuntimeAssemblies.TryGetValue(id, out string[]? exclusive))
+                    foreach (string name in exclusive) excludedAssemblies.Add(name);
+            }
+
+            int removed = 0;
+            foreach (string assemblyName in excludedAssemblies)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                foreach (string extension in new[] { ".dll", ".pdb", ".xml" })
+                {
+                    string path = Path.Combine(staging, assemblyName + extension);
+                    if (!File.Exists(path)) continue;
+                    File.Delete(path);
+                    removed++;
+                }
+            }
+
+            bool depsRewritten = false;
+            string? warning = null;
+            string depsPath = Path.Combine(staging, "StoneEngine.Player.deps.json");
+            if (File.Exists(depsPath))
+            {
+                try
+                {
+                    depsRewritten = RewriteDepsJsonWithoutExcludedModules(depsPath, excludedAssemblies);
+                }
+                catch (Exception ex)
+                {
+                    warning = $"[模块裁剪] 清理 {Path.GetFileName(depsPath)} 失败（输出仍会保留旧依赖条目）：{ex.Message}";
+                }
+            }
+            return (removed, depsRewritten, warning);
+        }
+
+        private static bool IsExcludedLibraryKey(string? libraryKey, HashSet<string> excludedAssemblies)
+        {
+            if (string.IsNullOrWhiteSpace(libraryKey)) return false;
+            int slash = libraryKey.IndexOf('/');
+            string name = (slash >= 0 ? libraryKey[..slash] : libraryKey).Trim();
+            return excludedAssemblies.Contains(name);
+        }
+
+        private static bool RemoveExcludedDependencies(JsonObject libraryEntry,
+            HashSet<string> excludedAssemblies)
+        {
+            if (libraryEntry["dependencies"] is not JsonObject dependencies) return false;
+            bool changed = false;
+            foreach (var dependency in dependencies.ToList())
+            {
+                if (!IsExcludedLibraryKey(dependency.Key, excludedAssemblies)) continue;
+                dependencies.Remove(dependency.Key);
+                changed = true;
+            }
+            return changed;
+        }
+
+        /// <summary>
+        /// 从 deps.json 的 targets/libraries 以及各库 dependencies 中移除被排除程序集。
+        /// 写入采用“临时文件 → 删除 staging 旧文件 → Move”：staging 旧文件可能是指向旧输出的硬链接。
+        /// </summary>
+        private static bool RewriteDepsJsonWithoutExcludedModules(string depsPath,
+            HashSet<string> excludedAssemblies)
+        {
+            JsonNode? parsed = JsonNode.Parse(File.ReadAllText(depsPath));
+            if (parsed is not JsonObject root) return false;
+            bool changed = false;
+            if (root["targets"] is JsonObject targets)
+            {
+                foreach (var target in targets)
+                {
+                    if (target.Value is not JsonObject libraries) continue;
+                    foreach (var library in libraries.ToList())
+                    {
+                        if (IsExcludedLibraryKey(library.Key, excludedAssemblies))
+                        {
+                            libraries.Remove(library.Key);
+                            changed = true;
+                            continue;
+                        }
+                        if (library.Value is JsonObject entry &&
+                            RemoveExcludedDependencies(entry, excludedAssemblies))
+                        {
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (root["libraries"] is JsonObject libraryList)
+            {
+                foreach (var library in libraryList.ToList())
+                {
+                    if (!IsExcludedLibraryKey(library.Key, excludedAssemblies)) continue;
+                    libraryList.Remove(library.Key);
+                    changed = true;
+                }
+            }
+            if (!changed) return false;
+
+            string json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            string temp = depsPath + ".module-tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temp, json, new UTF8Encoding(false));
+                File.Delete(depsPath);
+                File.Move(temp, depsPath);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+            return true;
+        }
+
         private static void WriteBuildInfo(string staging, PlayBuildRequest request)
         {
+            // 模块清单：legacy(null) 时实际随宿主输出的是全部模块；显式时写有效闭包与排除集。
+            bool legacyModules = request.Manifest.EnabledModules == null;
+            IReadOnlyList<string> includedModules = legacyModules
+                ? EngineModuleCatalog.AllIds
+                : request.Manifest.EnabledModules!;
+            IReadOnlyList<string> excludedModules = legacyModules
+                ? Array.Empty<string>()
+                : EngineModuleCatalog.AllIds
+                    .Where(id => !includedModules.Contains(id, StringComparer.OrdinalIgnoreCase))
+                    .ToArray();
             var info = new
             {
                 projectName = request.ProjectName,
@@ -494,12 +733,16 @@ namespace StoneEngine.Editor.Play
                 entryScene = request.Manifest.EntryScene,
                 builtAtUtc = request.Manifest.BuiltAtUtc,
                 player = "StoneEngine.Player",
+                enabledModules = includedModules,
+                excludedModules,
+                moduleCatalogVersion = EngineModuleCatalog.CatalogVersion,
             };
             File.WriteAllText(Path.Combine(staging, GameProjectManifest.BuildInfoFileName),
                 JsonSerializer.Serialize(info, new JsonSerializerOptions { WriteIndented = true }));
         }
 
-        private static void BuildScriptPackage(string scriptsDirectory,
+        private static void BuildScriptPackage(string scriptsDirectory, string moduleSignature,
+            ScriptReferenceScope scriptScope,
             out string packagePath, out string keySourcePath)
         {
             if (!Directory.Exists(scriptsDirectory))
@@ -508,7 +751,9 @@ namespace StoneEngine.Editor.Play
             // 脚本内容不变时复用上一次的 .spak + 密钥源码：避免每次 F5 重新 Roslyn 编译/加密，
             // 也让后面的自包含发布缓存有稳定 key 可命中。
             string cacheRoot = BuildCacheRoot("ScriptPackages");
-            string cacheKey = BuildCacheSchema + "-" + ComputeDirectoryContentHash(scriptsDirectory);
+            // 脚本编译引用集随模块配置变化：缓存键加入模块签名（哈希后做文件名，避免 ':' 等非法字符）。
+            string cacheKey = BuildCacheSchema + "-" + ShortHash(moduleSignature) + "-" +
+                              ComputeDirectoryContentHash(scriptsDirectory);
             string cachedPackage = Path.Combine(cacheRoot, cacheKey + ".spak");
             string cachedKey = Path.Combine(cacheRoot, cacheKey + ".key.g.cs");
             string suffix = Guid.NewGuid().ToString("N");
@@ -522,7 +767,7 @@ namespace StoneEngine.Editor.Play
             }
 
             byte[] key = ScriptPackageCrypto.GenKey();
-            if (!ScriptPackageBuilder.TryBuild(scriptsDirectory, key, out byte[]? package, out var errors))
+            if (!ScriptPackageBuilder.TryBuild(scriptsDirectory, key, scriptScope, out byte[]? package, out var errors))
             {
                 string detail = string.Join("\n", errors
                     .Take(12)
@@ -697,28 +942,25 @@ namespace StoneEngine.Editor.Play
 
             string enginePackage = Path.Combine(dir, "engine.sepkg");
             string? engineTemp = null;
+            string moduleSignature = EngineModuleCatalog.GetSignature(request.Manifest.EnabledModules);
             try
             {
-                // 引擎包通常 200MB+，内容只随宿主变化；按宿主指纹缓存，F5 只做一次 ZIP。
-                string engineFingerprint = request.Profile.SelfContained
-                    ? ComputeDistributionEngineFingerprint(finalDir)
-                    : ComputeHostFingerprint(request.PlayerHostDirectory);
+                // 引擎包通常 200MB+，内容只随宿主变化；按最终输出的引擎文件指纹 + 模块签名缓存，F5 只做一次 ZIP。
+                // ★ 框架依赖模式也必须用 finalDir（staging 已按模块配置裁剪），不能再打包未过滤的 PlayerHost。
+                string engineFingerprint = ComputeDistributionEngineFingerprint(finalDir);
                 string engineCacheKey = ComputeTextHash(
-                    BuildCacheSchema + "|" + engineFingerprint + "|" + version +
+                    BuildCacheSchema + "|" + engineFingerprint + "|" + moduleSignature + "|" + version +
                     "|" + request.Profile.SingleFile);
                 string engineCacheRoot = BuildCacheRoot("EnginePackages");
                 string engineCacheFile = Path.Combine(engineCacheRoot, engineCacheKey + ".sepkg");
                 if (!File.Exists(engineCacheFile))
                 {
-                    string engineSource = request.PlayerHostDirectory;
-                    if (request.Profile.SelfContained)
-                    {
-                        // 自包含发布把 Player 放在 staging/finalDir，不能再用模板 PlayerHost。
-                        engineTemp = Path.Combine(Path.GetTempPath(),
-                            "stone-engine-package-" + Guid.NewGuid().ToString("N"));
-                        CopyEngineFilesOnly(finalDir, engineTemp, cancellationToken);
-                        engineSource = engineTemp;
-                    }
+                    // finalDir 含 Player + 引擎依赖 + BuildTools，但混有 game.json/Content 等游戏数据；
+                    // CopyEngineFilesOnly 按 IsGameDataRelativePath 只取引擎文件。
+                    engineTemp = Path.Combine(Path.GetTempPath(),
+                        "stone-engine-package-" + Guid.NewGuid().ToString("N"));
+                    CopyEngineFilesOnly(finalDir, engineTemp, cancellationToken);
+                    string engineSource = engineTemp;
                     string tempPackage = engineCacheFile + ".tmp-" + Guid.NewGuid().ToString("N");
                     try
                     {

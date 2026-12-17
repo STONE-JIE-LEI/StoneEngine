@@ -54,6 +54,13 @@ namespace StoneEngine.Runtime
         /// </summary>
         public RenderingSettingsSnapshot Rendering { get; set; } = new();
 
+        /// <summary>
+        /// 本构建启用的引擎功能模块 ID（见 <see cref="EngineModuleCatalog"/>）。
+        /// <c>null</c> = 旧产物未声明模块配置，Player 按旧行为兼容（输出目录里的模块全部可用）。
+        /// 显式列表时，Player 只按此清单加载模块并校验 DLL 集合。
+        /// </summary>
+        public List<string>? EnabledModules { get; set; }
+
         /// <summary>脚本模式：<c>PlainFiles</c> / <c>EncryptedPackage</c>。</summary>
         public string ScriptMode { get; set; } = "PlainFiles";
 
@@ -100,6 +107,11 @@ namespace StoneEngine.Runtime
             Window.Normalize();
             EngineSettings ??= new EngineSettings();
             PostProcessing ??= new PostProcessingSettings();
+            if (EnabledModules != null)
+            {
+                foreach (string error in EngineModuleCatalog.Validate(EnabledModules))
+                    errors.Add("game.json EnabledModules：" + error);
+            }
             ScriptMode = string.IsNullOrWhiteSpace(ScriptMode) ? "PlainFiles" : ScriptMode;
             ScriptPackageFile ??= string.Empty;
             IconFile ??= string.Empty;

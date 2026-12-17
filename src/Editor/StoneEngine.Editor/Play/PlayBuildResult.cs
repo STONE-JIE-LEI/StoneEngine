@@ -66,6 +66,16 @@ namespace StoneEngine.Editor.Play
 
         /// <summary>游戏包 .segpkg 路径。</summary>
         public string GamePackagePath { get; init; } = string.Empty;
+
+        /// <summary>
+        /// 本次构建有效启用的引擎模块 ID（有效闭包，稳定顺序）。
+        /// <c>null</c> = 旧工程未配置模块（legacy：全量宿主、不裁剪、不强制模块校验）。
+        /// </summary>
+        public IReadOnlyList<string>? EnabledModules { get; init; }
+
+        /// <summary>本次构建从宿主输出中排除的模块 ID（legacy 时为空）。</summary>
+        public IReadOnlyList<string> ExcludedModules { get; init; } = Array.Empty<string>();
+
         public List<string> Errors { get; init; } = new();
         public List<string> Warnings { get; init; } = new();
         public List<string> Log { get; init; } = new();

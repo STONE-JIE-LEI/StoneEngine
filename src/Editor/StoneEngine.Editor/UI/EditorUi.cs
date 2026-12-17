@@ -174,6 +174,10 @@ namespace StoneEngine.Editor.UI
         private GraphNode? _smokeGraphNode;
         /// <summary>资产选择对话框（「创建图集 / 创建动画」的源资产选择；名义 modal）。</summary>
         private readonly AssetPickerDialog _picker = new();
+        /// <summary>多步「新建项目」向导（排他独立窗口；Home 按钮 / 文件菜单 / Ctrl+Shift+N 入口）。</summary>
+        private readonly NewProjectWizardDialog _newProjectWizard = new();
+        /// <summary>已有工程「引擎功能模块」设置窗口（排他独立窗口；菜单 项目 → 引擎功能模块… 入口）。</summary>
+        private readonly ProjectModulesDialog _projectModules = new();
         /// <summary>自检冒烟：待打开的动画编辑面板 uri（在真实帧内打开并绘制若干帧后自动关闭）。</summary>
         private string? _smokeAnimUri;
         private int _smokeCloseFramesLeft;
@@ -263,6 +267,93 @@ namespace StoneEngine.Editor.UI
         public int NewScriptDialogDrawnFrames { get; private set; }
         /// <summary>「脚本模板」弹窗累计真实开始绘制帧数（自检/取证用）。</summary>
         public int ScriptTemplateDialogDrawnFrames { get; private set; }
+
+        // ---------- 新建项目向导 / 已有工程模块设置（自检访问器与入口） ----------
+        /// <summary>新建项目向导窗口是否打开。</summary>
+        public bool NewProjectWizardOpen => _newProjectWizard.IsOpen;
+        /// <summary>新建项目向导当前步骤（0=Info，1=Modules，2=Confirm）。</summary>
+        public int NewProjectWizardStep => (int)_newProjectWizard.Draft.Step;
+        /// <summary>新建项目向导累计真实绘制帧数（Begin 返回 true 的帧数）。</summary>
+        public int NewProjectWizardDrawnFrames => _newProjectWizard.DrawnFrames;
+        /// <summary>新建项目向导本帧实际绘制的步骤索引（帧内点 Next 后 Step 已变，但本帧画的仍是旧步）。</summary>
+        public int NewProjectWizardLastDrawnStep => _newProjectWizard.LastDrawnStepIndex;
+        /// <summary>新建项目向导各步骤的真实绘制帧数（Info/Modules/Confirm）。</summary>
+        public IReadOnlyList<int> NewProjectWizardDrawnFramesByStep => _newProjectWizard.DrawnFramesByStep;
+        /// <summary>新建项目向导「下一步」当前是否可用（纯校验）。</summary>
+        public bool NewProjectWizardNextEnabled => _newProjectWizard.CanGoNext;
+        /// <summary>新建项目向导「创建项目」当前是否可用（纯校验；不含运行态）。</summary>
+        public bool NewProjectWizardCreateEnabled => _newProjectWizard.CanCreate;
+        /// <summary>新建项目向导当前名称输入。</summary>
+        public string NewProjectWizardName => _newProjectWizard.Draft.Name;
+        /// <summary>新建项目向导当前根目录输入。</summary>
+        public string NewProjectWizardRootPath => _newProjectWizard.Draft.RootPath;
+        /// <summary>新建项目向导当前启用的模块 ID（catalog 顺序）。</summary>
+        public IReadOnlyList<string> NewProjectWizardEnabledModules => _newProjectWizard.Draft.Modules.EnabledModules;
+        /// <summary>新建项目向导实例（自检可读写草稿/调用 OpenForSelfCheck、SelfCheckNext/Back/Close）。</summary>
+        public NewProjectWizardDialog WizardDialog => _newProjectWizard;
+
+        /// <summary>已有工程「引擎功能模块」设置窗口是否打开。</summary>
+        public bool ProjectModulesDialogOpen => _projectModules.IsOpen;
+        /// <summary>已有工程模块设置窗口累计真实绘制帧数。</summary>
+        public int ProjectModulesDialogDrawnFrames => _projectModules.DrawnFrames;
+        /// <summary>已有工程模块设置窗口草稿相对打开时是否有修改。</summary>
+        public bool ProjectModulesDialogDirty => _projectModules.IsDirty;
+        /// <summary>已有工程模块设置窗口实例（自检可调用 OpenForSelfCheck/SelfCheckSave/Selection）。</summary>
+        public ProjectModulesDialog ModulesDialog => _projectModules;
+
+        /// <summary>请求打开新建项目向导（重置草稿；不写盘、不关闭旧标签、不做未保存确认）。</summary>
+        public void RequestNewProjectWizard()
+        {
+            if (_app.IsPlaying || _app.IsPlayBuilding)
+            {
+                _app.ShowToast("请先结束运行/视口预览，再新建工程。", 4f);
+                return;
+            }
+            _projectModules.Close();
+            _newProjectWizard.Open();
+        }
+
+        /// <summary>请求打开已有工程的「引擎功能模块」设置窗口（仅已打开工程且非运行期）。</summary>
+        public void RequestProjectModulesDialog()
+        {
+            if (_app.Project == null)
+            {
+                _app.ShowToast("请先打开工程。", 3f);
+                return;
+            }
+            if (_app.IsPlaying || _app.IsPlayBuilding)
+            {
+                _app.ShowToast("请先结束运行/视口预览，再修改引擎功能模块配置。", 4f);
+                return;
+            }
+            _newProjectWizard.Close();
+            _projectModules.Open(_app);
+        }
+
+        /// <summary>自检用：打开新建项目向导并可选预填草稿（等价于请求向导；不写盘）。</summary>
+        public void OpenNewProjectWizardForSelfCheck(string? name = null, string? rootPath = null,
+            IEnumerable<string>? enabledModules = null)
+        {
+            _projectModules.Close();
+            _newProjectWizard.OpenForSelfCheck(name, rootPath, enabledModules);
+        }
+
+        /// <summary>自检用：直接关闭新建项目向导（下一帧起不再绘制；属性立即反映）。</summary>
+        public void CloseNewProjectWizardForSelfCheck() => _newProjectWizard.SelfCheckClose();
+
+        /// <summary>自检用：按向导当前草稿走真实创建管线（成功关闭并返回 Created；取消/失败保留向导）。</summary>
+        public ProjectCreateOutcome SelfCheckCreateNewProjectWizard(out string error)
+            => _newProjectWizard.SelfCheckCreate(_app, out error);
+
+        /// <summary>自检用：打开已有工程模块设置窗口并可选覆盖模块草稿（不写盘；保存请走 ModulesDialog.SelfCheckSave）。</summary>
+        public void OpenProjectModulesDialogForSelfCheck(IEnumerable<string>? enabledModules = null)
+        {
+            _newProjectWizard.Close();
+            _projectModules.OpenForSelfCheck(_app, enabledModules);
+        }
+
+        /// <summary>自检用：关闭已有工程模块设置窗口（不保存）。</summary>
+        public void CloseProjectModulesDialogForSelfCheck() => _projectModules.Close();
 
         /// <summary>底部状态栏高度（像素）。dockspace 会让出此高度避免面板被状态栏遮挡。</summary>
         private const float StatusBarHeight = 24f;
@@ -1318,6 +1409,19 @@ namespace StoneEngine.Editor.UI
         /// <summary>每帧在 ImGui 帧内调用（IImGuiSystem.OnFrame）。</summary>
         public void Draw()
         {
+            // ★ 排他对话框：新建项目向导 / 已有工程模块设置。打开时只绘制自己的暗底 + 窗口后 return，
+            //   不绘制 Home/编辑器（自然屏蔽底层菜单、面板点击与快捷键，也不占用 ImGui popup 栈）。
+            if (_newProjectWizard.IsOpen)
+            {
+                _newProjectWizard.Draw(_app);
+                return;
+            }
+            if (_projectModules.IsOpen)
+            {
+                _projectModules.Draw(_app);
+                return;
+            }
+
             // ★ 无工程启动：显示整窗入口主页（最近项目 + 新建/打开）。
             //   打开或新建工程后 Project 非空，下一帧自动进入常规编辑器界面。
             if (_app.ShowHomePage)
@@ -1905,7 +2009,16 @@ namespace StoneEngine.Editor.UI
             //    （否则在游戏里按 Delete/F 会顺手改掉编辑器场景 —— 输入穿透的另一半）
             if (!previewing)
             {
-                if (io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.N)) _app.NewScene();
+                // Ctrl+Shift+N = 新建项目向导（与菜单标签一致）；Ctrl+N（不带 Shift）= 新建场景。
+                // 旧实现 Ctrl+N 未排除 Shift ⇒ 编辑器里按 Ctrl+Shift+N 会误触「新建场景」。
+                if (io.KeyCtrl && io.KeyShift && !io.KeyAlt && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.N))
+                {
+                    if (!typing) _app.NewProject();
+                }
+                else if (io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.N))
+                {
+                    _app.NewScene();
+                }
 
                 // ★ GUI 控件编辑模式：撤销/重做/删除/复制粘贴整块改走控件会话
                 //   （否则 Delete 会把 GUIDesktop 节点删了，Ctrl+Z 撤销的是场景文档）。
@@ -2010,7 +2123,7 @@ namespace StoneEngine.Editor.UI
                 //   顶层只留"打开 / 保存 / 场景 / 标签 / 退出"五组，避免一屏十几个"新建…"。
                 if (ImGuiNET.ImGui.BeginMenu("新建"))
                 {
-                    if (ImGuiNET.ImGui.MenuItem("工程…", "Ctrl+Shift+N")) _app.NewProject();
+                    if (ImGuiNET.ImGui.MenuItem("工程…", "Ctrl+Shift+N", false, !_app.IsPlaying && !_app.IsPlayBuilding)) _app.NewProject();
                     if (ImGuiNET.ImGui.MenuItem("场景…", "Ctrl+N")) _app.NewScene();
                     if (ImGuiNET.ImGui.MenuItem("子场景…", "", false, _app.Workspace != null)) _app.CreateAndAddSubScene();
                     ImGuiNET.ImGui.EndMenu();
@@ -2380,6 +2493,13 @@ namespace StoneEngine.Editor.UI
                 bool hasProject = _app.Project != null;
                 if (ImGuiNET.ImGui.MenuItem("运行设置…", "", false, hasProject)) _flags.ShowProjectSettings = true;
                 if (ImGuiNET.ImGui.MenuItem("引擎设置…", "", false, hasProject)) _flags.ShowEngineSettings = true;
+                if (ImGuiNET.ImGui.MenuItem("引擎功能模块…", "", false,
+                        hasProject && !_app.IsPlaying && !_app.IsPlayBuilding))
+                {
+                    RequestProjectModulesDialog();
+                }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("选择当前工程接入的引擎功能模块（影响脚本引用与游戏构建输出）。");
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("打开游戏输出目录", "", false, hasProject)) _app.OpenGameOutputDirectory();
                 ImGuiNET.ImGui.Separator();

@@ -18,11 +18,6 @@
   <ItemGroup>
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
-    <!-- 动画状态机门面（ScriptAnimator）需要按类型取 AnimationStateMachineComponent；
-         注意：门面的**公共签名不得暴露 Animation 类型**，否则脚本因程序集白名单报 CS0012。 -->
-    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
   </ItemGroup>
 
 </Project>

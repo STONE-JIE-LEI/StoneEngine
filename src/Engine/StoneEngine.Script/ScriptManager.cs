@@ -409,12 +409,14 @@ namespace StoneEngine.Script
                     ElapsedMs = compileElapsedMs
                 };
                 ScriptDiagnosticsCollector.Error($"脚本编译失败，保留旧脚本继续运行：\n{ScriptDiagnosticsCollector.FormatErrors(compilation.Errors)}\n" +
-                    "提示：脚本与普通 C# 代码等价（受信代码），可直接 using 引擎全部程序集（StoneEngine / .Rendering / .Physics / " +
-                    ".Tilemap / .Animation / .Audio / .Triggers / .GUI / .Save 等）并使用真实类型（Node / Scene / Component / " +
-                    "Transform / RigidBody2D …）；IO / 进程 / 网络 / 反射 / 线程 / unsafe 语法均开放，" +
+                    "提示：脚本与普通 C# 代码等价（受信代码），但只能引用当前工程已接入模块的命名空间（基础游戏对象与 " +
+                    "Rendering / Script / Resources 必要模块；其余模块在工程模块配置/向导中启用）。" +
+                    "若报 CS0234/CS0246（找不到命名空间/类型），先确认对应模块已启用并重新加载脚本；" +
+                    "若报 CS0012，通常是模块公开 API 依赖的程序集未随构建部署（例如启用 Physics 需要 Aether.Physics2D）。" +
+                    "IO / 进程 / 网络 / 反射 / 线程 / unsafe 语法均开放，" +
                     "运行期仅拦截非白名单程序集解析与原生库加载。" +
                     "[EngineBottom] 标注的底层入口只做观测上报、不阻断，请优先使用公开 API（组件 / 渲染管线 / 静态集合 API）。" +
-                    "若报「引用缺失」，先确认引擎程序集已随游戏部署（F5 重新加载可重取引用集）。");
+                    "也可在模块配置保存后重开工程/重新进入预览，使生成的 .Scripts.csproj 与运行时引用集同步更新。");
             }
             else
             {

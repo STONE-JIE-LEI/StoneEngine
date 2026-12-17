@@ -180,7 +180,7 @@ namespace StoneEngine.SceneAssets
         /// ★ 用途：编辑器把节点写进 <c>.scene.json</c> 时，必须把这些组件<b>一并写进文档</b>。
         /// 它们本来只在运行时由节点的 <c>Initialize()</c> 挂上，而检查器遍历的是<b>文档的组件列表</b>
         /// —— 不写进文档就表现为"组件明明在跑，检查器里却看不到、也改不了"
-        /// （TileMap 节点的 <see cref="StoneEngine.Tilemap.TileMapRenderer"/> 正是这种情况）。
+        /// （TileMap 节点的 <c>StoneEngine.Tilemap.TileMapRenderer</c> 正是这种情况）。
         /// </para>
         /// <para>
         /// 不带 <c>TargetNodeType</c> 的 <c>[RequiredComponent]</c>（如 <c>Transform</c>）语义是

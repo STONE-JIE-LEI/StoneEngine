@@ -58,6 +58,15 @@ namespace StoneEngine.Script
         /// <param name="filePaths">脚本源文件绝对路径。</param>
         /// <returns>编译结果（成功或失败，绝不抛异常）。</returns>
         public ScriptCompilation Compile(IReadOnlyList<string> filePaths)
+            => Compile(filePaths, null);
+
+        /// <summary>编译指定源文件集合，并显式指定脚本引用范围。</summary>
+        /// <param name="filePaths">脚本源文件绝对路径。</param>
+        /// <param name="scope">
+        /// 引用范围（引擎模块程序集 + 模块额外第三方程序集）；<c>null</c> = 取
+        /// <see cref="ScriptOptions.ReferenceScope"/>（也为 null 时保持旧行为：全部动态发现）。
+        /// </param>
+        public ScriptCompilation Compile(IReadOnlyList<string> filePaths, ScriptReferenceScope? scope)
         {
             try
             {
@@ -93,7 +102,7 @@ namespace StoneEngine.Script
                     sources.Add((tree, path));
                 }
 
-                return CompileCore(sources);
+                return CompileCore(sources, scope);
             }
             catch (Exception ex)
             {
@@ -113,6 +122,16 @@ namespace StoneEngine.Script
         /// <param name="sources">内存脚本源集合（<see cref="ScriptSourceUnit.VirtualPath"/> 作为语法树 path）。</param>
         /// <returns>编译结果（成功或失败，绝不抛异常）。</returns>
         public ScriptCompilation CompileFromMemory(IReadOnlyList<ScriptSourceUnit> sources)
+            => CompileFromMemory(sources, null);
+
+        /// <summary>编译内存脚本源，并显式指定脚本引用范围。</summary>
+        /// <param name="sources">内存脚本源集合（<see cref="ScriptSourceUnit.VirtualPath"/> 作为语法树 path）。</param>
+        /// <param name="scope">
+        /// 引用范围（引擎模块程序集 + 模块额外第三方程序集）；<c>null</c> = 取
+        /// <see cref="ScriptOptions.ReferenceScope"/>（也为 null 时保持旧行为：全部动态发现）。
+        /// 显式传入可避免后台构建校验与编辑器热重载并发时互相改写全局 scope。
+        /// </param>
+        public ScriptCompilation CompileFromMemory(IReadOnlyList<ScriptSourceUnit> sources, ScriptReferenceScope? scope)
         {
             try
             {
@@ -132,7 +151,7 @@ namespace StoneEngine.Script
                     trees.Add((tree, s.VirtualPath));
                 }
 
-                return CompileCore(trees);
+                return CompileCore(trees, scope);
             }
             catch (Exception ex)
             {
@@ -151,7 +170,7 @@ namespace StoneEngine.Script
         /// 与「代码用了什么命名空间 / 什么成员」无关。
         /// </para>
         /// </summary>
-        private ScriptCompilation CompileCore(List<(SyntaxTree Tree, string File)> sources)
+        private ScriptCompilation CompileCore(List<(SyntaxTree Tree, string File)> sources, ScriptReferenceScope? scope)
         {
             try
             {
@@ -170,12 +189,13 @@ namespace StoneEngine.Script
                     engineGlobalUsings, parseOptions, "EngineGlobalUsings.cs", System.Text.Encoding.UTF8));
                 foreach (var (tree, _) in sources) trees.Add(tree);
 
-                // 引用集仍是「引擎全量程序集 + BCL + MonoGame」——这是编译能否解析类型的前提，
-                // 不是安全边界（要放开第三方程序集请用 ScriptOptions.AllowedAssemblyNames）。
+                // 引用集 = 当前引用范围（已启用模块的引擎程序集 + 模块额外程序集，见 ScriptReferenceScope）
+                // + BCL + MonoGame。这是“脚本能看到哪些类型”的编译期依据，与生成的 .Scripts.csproj 同源；
+                // 不是代码内容检查/安全边界（要放开第三方程序集请用 ScriptOptions.AllowedAssemblyNames）。
                 var compilation = CSharpCompilation.Create(
                     DefaultAssemblyName,
                     trees,
-                    GetReferences(),
+                    GetReferences(scope),
                     new CSharpCompilationOptions(
                         OutputKind.DynamicallyLinkedLibrary,
                         optimizationLevel: OptimizationLevel.Release,
@@ -231,8 +251,8 @@ namespace StoneEngine.Script
         /// <para>★ 修掉的缺陷：旧实现是<b>进程级静态缓存且永不失效</b>，导致
         /// ① 改 ScriptOptions 不生效 ② 引擎新增模块程序集脚本永远引用不到。</para>
         /// </summary>
-        private static ImmutableArray<MetadataReference> GetReferences()
-            => ScriptReferencePolicy.GetReferences();
+        private static ImmutableArray<MetadataReference> GetReferences(ScriptReferenceScope? scope)
+            => ScriptReferencePolicy.GetReferences(scope);
 
         // ===== 错误映射 =====
 

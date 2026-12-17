@@ -16,6 +16,8 @@
   <ItemGroup>
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <!-- Player 适配迁入：按名解析 Content/assets.json 的音频条目（AssetManifest）。纯基础设施依赖，无环。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
   </ItemGroup>
 
 </Project>

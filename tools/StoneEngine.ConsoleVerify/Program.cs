@@ -917,9 +917,9 @@ Check(tfProp != null && tfProp.PropertyType == typeof(StoneEngine.Components.Tra
     "M2.1★ ScriptBehaviour.BoundTransform 返回引擎真实 Transform",
     tfProp?.PropertyType.FullName ?? "null");
 var smProp = sbType.GetProperty("StateMachine");
-Check(smProp != null && smProp.PropertyType == typeof(StoneEngine.Animation.AnimationStateMachineComponent),
-    "M2.1★ ScriptBehaviour.StateMachine 返回真实状态机组件（替代 ScriptAnimator）",
-    smProp?.PropertyType.Name ?? "null");
+Check(smProp == null,
+    "M2.1★ ScriptBehaviour 不暴露 StateMachine 属性（Animation 可选，改用 Get<AnimationStateMachineComponent>()）",
+    smProp?.PropertyType.Name ?? "removed");
 
 // ★ 新增 API 覆盖度（要求 4：生命周期调度 / 便捷访问 / 事件 / 引擎交互）
 string[] requiredApi =
@@ -931,7 +931,7 @@ string[] requiredApi =
     // 事件注册与注销
     "Subscribe", "Fire",
     // 引擎交互（★ 属性名统一 Bound*/Host 前缀，避免与类型名冲突）
-    "BoundNode", "BoundTransform", "CurrentScene", "StateMachine",
+    "BoundNode", "BoundTransform", "CurrentScene",
 };
 var missingApi = requiredApi.Where(n => sbType.GetMember(n).Length == 0).ToList();
 Check(missingApi.Count == 0,
@@ -2952,13 +2952,14 @@ public class ProbeNewApi : StoneEngine.Script.API.ScriptBehaviour
         Defer(() => { });
         After(0.5f, () => { });
 
-        // 真实状态机组件
-        StateMachine?.SetFloat(""speed"", 1f);
-        StateMachine?.SetTrigger(""jump"");
+        // 可选 Animation 模块提供真实状态机组件；通过通用 Get<T>() 访问（不再有硬编码 StateMachine 属性）
+        var sm = Get<StoneEngine.Animation.AnimationStateMachineComponent>();
+        sm?.SetFloat(""speed"", 1f);
+        sm?.SetTrigger(""jump"");
     }
 }");
 Check(rNewApi.success == "true",
-    "SG23 端到端：脚本可用新 API（真实类型 + Get/Add/Has/Subscribe/Defer/After/StateMachine）",
+    "SG23 端到端：脚本可用新 API（真实类型 + Get/Add/Has/Subscribe/Defer/After + Get<AnimationStateMachineComponent>）",
     $"codes={rNewApi.codes}");
 
 // ★ SG24 反向：包装类必须**真的没了**（脚本引用即编译失败）
@@ -3768,25 +3769,23 @@ string[] expectedEngineRefs =
     "StoneEngine.Core", "StoneEngine.Utils", "StoneEngine", "StoneEngine.Rendering",
     "StoneEngine.Resources", "StoneEngine.Animation", "StoneEngine.Physics", "StoneEngine.Tilemap",
     "StoneEngine.Triggers", "StoneEngine.Audio", "StoneEngine.GUI", "StoneEngine.Particles",
-    "StoneEngine.Save", "StoneEngine.Script",
+    "StoneEngine.Save", "StoneEngine.Script", "StoneEngine.AI",
 };
 var emptyProj = ReadTextOr("templates/EmptyProject/EmptyProject.Scripts/EmptyProject.Scripts.csproj");
 var demoProj = ReadTextOr("templates/EngineFunctionTestProject/GameDemo.Scripts/GameDemo.Scripts.csproj");
-// 2026-12-15：BuildScriptProjectTemplate 随 EditorApp 拆分迁入 EditorApp.ScriptAssets.cs（原 EditorApp.cs）
-string editorSrc = ReadTextOr("src/Editor/StoneEngine.Editor/EditorApp.ScriptAssets.cs");
-
 var missingEmpty = expectedEngineRefs.Where(r => !emptyProj.Contains($"src\\Engine\\{r}\\{r}.csproj")).ToList();
 Check(emptyProj.Length > 0 && missingEmpty.Count == 0,
-    "SD01 EmptyProject.Scripts.csproj 引用全部 14 个引擎程序集", $"缺: {string.Join(",", missingEmpty)}");
+    "SD01 EmptyProject.Scripts.csproj 引用全部 15 个引擎程序集", $"缺: {string.Join(",", missingEmpty)}");
 var missingDemo = expectedEngineRefs.Where(r => !demoProj.Contains($"src\\Engine\\{r}\\{r}.csproj")).ToList();
 Check(demoProj.Length > 0 && missingDemo.Count == 0,
-    "SD02 GameDemo.Scripts.csproj 引用全部 14 个引擎程序集（EFTP 此前完全没有 .Scripts.csproj）",
+    "SD02 GameDemo.Scripts.csproj 引用全部 15 个引擎程序集（含 AI）",
     $"缺: {string.Join(",", missingDemo)}");
-var missingEditor = expectedEngineRefs
-    .Where(r => !editorSrc.Replace("\\\\", "\\").Contains($"src\\Engine\\{r}\\{r}.csproj")).ToList();
-Check(editorSrc.Length > 0 && missingEditor.Count == 0,
-    "SD03 EditorApp.BuildScriptProjectTemplate 硬编码模板与另两处一致（最易漏同步点）",
-    $"缺: {string.Join(",", missingEditor)}");
+var legacyProj = StoneEngine.Editor.Data.ScriptProjectTemplateBuilder.Build((IEnumerable<string>?)null, "Probe");
+var missingLegacy = expectedEngineRefs
+    .Where(r => !legacyProj.Contains($"src\\Engine\\{r}\\{r}.csproj")).ToList();
+Check(missingLegacy.Count == 0 && legacyProj.Contains("DisableTransitiveProjectReferences"),
+    "SD03 ScriptProjectTemplateBuilder legacy(null)=全量模块投影与模板一致，并禁传递 refs",
+    $"缺: {string.Join(",", missingLegacy)}");
 
 // SD04 三处都必须**不引用**被排除的程序集（否则 IDE 与运行期分叉）
 var excluded = new[] { "SceneAssets", "Editor", "ImGui", "Runtime" };
@@ -15808,6 +15807,571 @@ catch (Exception ex)
     Check(false, "NODEENABLED 测试块异常", ex.ToString());
 }
 Console.WriteLine(fail == nodeEnabledBase ? "NODEENABLED_ALL_PASS" : $"NODEENABLED_FAILED={fail - nodeEnabledBase}");
+
+// ===== 引擎功能模块接入系统（清单 / 脚本引用 / 向导模型 / 工程格式）=====
+int moduleBase = fail;
+Console.WriteLine("--- engine modules ---");
+try
+{
+    Check(EngineModuleCatalog.RequiredIds.SequenceEqual(new[] { "rendering", "script", "resources" }),
+        "EM01 必要模块恰为 rendering/script/resources", string.Join(",", EngineModuleCatalog.RequiredIds));
+    Check(EngineModuleCatalog.OptionalIds.Count == 9
+          && !EngineModuleCatalog.OptionalIds.Contains("rendering")
+          && EngineModuleCatalog.OptionalIds.Contains("physics")
+          && EngineModuleCatalog.OptionalIds.Contains("gui"),
+        "EM02 可选模块 9 个且不含必要模块", string.Join(",", EngineModuleCatalog.OptionalIds));
+
+    var emPhysics = EngineModuleCatalog.ResolveEnabled(new[] { "physics" });
+    Check(emPhysics.Contains("physics") && emPhysics.Contains("rendering") && emPhysics.Contains("script")
+          && emPhysics.Contains("resources") && !emPhysics.Contains("animation") && !emPhysics.Contains("audio"),
+        "EM03 只选 physics 时自动补必要模块且不拉入无关可选模块", string.Join(",", emPhysics));
+    var emTilemap = EngineModuleCatalog.ResolveEnabled(new[] { "tilemap" });
+    Check(emTilemap.Contains("tilemap") && emTilemap.Contains("physics") && emTilemap.Contains("triggers"),
+        "EM04 tilemap 依赖闭包自动启用 physics/triggers", string.Join(",", emTilemap));
+    var emAi = EngineModuleCatalog.ResolveEnabled(new[] { "ai" });
+    Check(emAi.Contains("ai") && emAi.Contains("tilemap") && emAi.Contains("physics") && emAi.Contains("triggers"),
+        "EM05 ai 依赖闭包自动启用 tilemap/physics/triggers", string.Join(",", emAi));
+    var emSave = EngineModuleCatalog.ResolveEnabled(new[] { "save" });
+    Check(emSave.Contains("save") && emSave.Contains("audio") && emSave.Contains("animation")
+          && emSave.Contains("particles") && emSave.Contains("physics") && emSave.Contains("tilemap")
+          && emSave.Contains("triggers") && !emSave.Contains("gui") && !emSave.Contains("ai"),
+        "EM06 save 本轮依赖闭包正确且不误带 gui/ai", string.Join(",", emSave));
+
+    Check(EngineModuleCatalog.Validate(new[] { "rendering", "script", "resources" }).Count == 0,
+        "EM07 仅必要模块为合法配置", "-");
+    Check(EngineModuleCatalog.Validate(new[] { "rendering", "script" }).Any(e => e.Contains("resources")),
+        "EM08 缺少必要模块 resources 被校验拒绝", "-");
+    Check(EngineModuleCatalog.Validate(new[] { "rendering", "script", "resources", "bogus" }).Any(e => e.Contains("bogus")),
+        "EM09 未知模块被校验拒绝", "-");
+    Check(EngineModuleCatalog.Validate(new[] { "rendering", "script", "resources", "ai" })
+              .Any(e => e.Contains("tilemap")),
+        "EM10 显式列表缺 ai 的依赖 tilemap 被校验拒绝", "-");
+
+    var emScriptReq = EngineModuleCatalog.GetScriptAssemblies(EngineModuleCatalog.RequiredOnly());
+    Check(emScriptReq.Contains("StoneEngine") && emScriptReq.Contains("StoneEngine.Core")
+          && emScriptReq.Contains("StoneEngine.Utils") && emScriptReq.Contains("StoneEngine.Rendering")
+          && emScriptReq.Contains("StoneEngine.Script") && emScriptReq.Contains("StoneEngine.Resources")
+          && !emScriptReq.Contains("StoneEngine.Physics") && !emScriptReq.Contains("StoneEngine.Animation")
+          && !emScriptReq.Contains("StoneEngine.SceneAssets") && !emScriptReq.Contains("StoneEngine.Runtime")
+          && !emScriptReq.Contains("StoneEngine.ImGui"),
+        "EM11 仅必要模块的脚本引用集 = 基础 6 程序集，不含可选/SceneAssets/Runtime/ImGui/Editor",
+        string.Join(",", emScriptReq));
+    var emPhysicsExtra = EngineModuleCatalog.GetScriptExtraAssemblies(new[] { "rendering", "script", "resources", "physics" });
+    Check(emPhysicsExtra.Contains("Aether.Physics2D") && EngineModuleCatalog.GetScriptExtraAssemblies(EngineModuleCatalog.RequiredOnly()).Count == 0,
+        "EM12 启用 physics 额外放行 Aether.Physics2D；必要模块无额外第三方", string.Join(",", emPhysicsExtra));
+
+    var emRequiredProj = StoneEngine.Editor.Data.ScriptProjectTemplateBuilder.Build(
+        (IEnumerable<string>?)EngineModuleCatalog.RequiredOnly(), "Probe");
+    int emReqRefCount = System.Text.RegularExpressions.Regex.Matches(emRequiredProj, "<ProjectReference ").Count;
+    Check(emReqRefCount == 6
+          && emRequiredProj.Contains("StoneEngine.Rendering\\StoneEngine.Rendering.csproj")
+          && emRequiredProj.Contains("StoneEngine.Script\\StoneEngine.Script.csproj")
+          && emRequiredProj.Contains("StoneEngine.Resources\\StoneEngine.Resources.csproj")
+          && !emRequiredProj.Contains("StoneEngine.Physics\\StoneEngine.Physics.csproj")
+          && !emRequiredProj.Contains("StoneEngine.Animation\\StoneEngine.Animation.csproj")
+          && !emRequiredProj.Contains("StoneEngine.AI\\StoneEngine.AI.csproj")
+          && !emRequiredProj.Contains("StoneEngine.SceneAssets\\StoneEngine.SceneAssets.csproj")
+          && emRequiredProj.Contains("<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>")
+          && emRequiredProj.Contains("<StoneEngineEnabledModules>rendering;script;resources</StoneEngineEnabledModules>"),
+        "EM13 必要模块脚本 csproj 仅引用基础 6 程序集并禁传递引用",
+        $"refs={emReqRefCount}");
+    var emPhysicsProj = StoneEngine.Editor.Data.ScriptProjectTemplateBuilder.Build(
+        new[] { "rendering", "script", "resources", "physics" }, "Probe");
+    Check(emPhysicsProj.Contains("StoneEngine.Physics\\StoneEngine.Physics.csproj")
+          && !emPhysicsProj.Contains("StoneEngine.Animation\\StoneEngine.Animation.csproj")
+          && !emPhysicsProj.Contains("StoneEngine.Audio\\StoneEngine.Audio.csproj")
+          && !emPhysicsProj.Contains("StoneEngine.AI\\StoneEngine.AI.csproj"),
+        "EM14 启用 physics 后 csproj 仅新增 physics，未泄漏其它可选模块", "-");
+    var emLegacyProj = StoneEngine.Editor.Data.ScriptProjectTemplateBuilder.Build((IEnumerable<string>?)null, "Probe");
+    Check(emLegacyProj.Contains("StoneEngine.AI\\StoneEngine.AI.csproj")
+          && emLegacyProj.Contains("StoneEngine.Save\\StoneEngine.Save.csproj")
+          && emLegacyProj.Contains("StoneEngine.Animation\\StoneEngine.Animation.csproj")
+          && emLegacyProj.Contains("StoneEngine.Audio\\StoneEngine.Audio.csproj"),
+        "EM15 旧工程 EnabledModules=null 的脚本 csproj 保持全部模块兼容", "-");
+
+    var emBaseScope = StoneEngine.Script.Sandbox.ScriptReferenceScope.FromEnabledModules(EngineModuleCatalog.RequiredOnly());
+    var emPhysScope = StoneEngine.Script.Sandbox.ScriptReferenceScope.FromEnabledModules(
+        new[] { "rendering", "script", "resources", "physics" });
+    Check(!emBaseScope.AllowsEngineAssembly("StoneEngine.Physics")
+          && emPhysScope.AllowsEngineAssembly("StoneEngine.Physics")
+          && emPhysScope.AllowsExtraAssembly("Aether.Physics2D")
+          && !emBaseScope.AllowsExtraAssembly("Aether.Physics2D")
+          && !emPhysScope.AllowsEngineAssembly("StoneEngine.Editor"),
+        "EM16 脚本运行时 scope 按启用模块生效且含 Aether extra", emPhysScope.Key);
+
+    const string emPhysicsScript = @"
+using StoneEngine.Physics;
+public class EmPhysicsProbe : StoneEngine.Script.API.Script
+{
+    protected override void OnUpdate(float dt)
+    {
+        RigidBody2D? rb = null;
+        if (rb != null) { var bt = rb.BodyType; }
+    }
+}";
+    var emUnits = new List<StoneEngine.Script.ScriptSourceUnit>
+    {
+        new("em-physics.cs", emPhysicsScript),
+    };
+    var emBaseCompile = new StoneEngine.Script.ScriptCompiler().CompileFromMemory(emUnits, emBaseScope);
+    var emPhysCompile = new StoneEngine.Script.ScriptCompiler().CompileFromMemory(emUnits, emPhysScope);
+    var emPhysNoExtra = StoneEngine.Script.Sandbox.ScriptReferenceScope.FromAssemblyNames(
+        emPhysScope.EngineAssemblyNames, Array.Empty<string>());
+    var emNoExtraCompile = new StoneEngine.Script.ScriptCompiler().CompileFromMemory(emUnits, emPhysNoExtra);
+    Check(!emBaseCompile.Success && emPhysCompile.Success && !emNoExtraCompile.Success,
+        "EM17 真实 Roslyn：未启用 Physics 编译失败、启用后成功、缺 Aether.Physics2D 仍失败(CS0012)",
+        $"base={emBaseCompile.Success} phys={emPhysCompile.Success} noExtra={emNoExtraCompile.Success}");
+
+    string emTmp = Path.Combine(Path.GetTempPath(), "stone-modules-verify-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(emTmp);
+        var emProject = EditorProject.Create(emTmp, "ModuleProbe");
+        emProject.EnabledModules = EngineModuleCatalog.ResolveEnabled(new[] { "physics" }).ToList();
+        emProject.Save();
+        var emLoaded = EditorProject.Load(Path.Combine(emTmp, "ModuleProbe.smgproj"));
+        Check(emLoaded.FormatVersion == EditorProject.CurrentFormatVersion
+              && EditorProject.CurrentFormatVersion == 2,
+            "EM18 .smgproj 保存/读取为格式 v2", $"v={emLoaded.FormatVersion}");
+        Check(emLoaded.EnabledModules != null
+              && emLoaded.EnabledModules.Contains("physics")
+              && !emLoaded.EnabledModules.Contains("ai")
+              && emLoaded.GetEnabledModules().Contains("rendering"),
+            "EM19 .smgproj 模块配置往返保留显式选择与必要模块闭包",
+            string.Join(";", emLoaded.EnabledModules ?? new List<string>()));
+
+        string emEmptyRoot = Path.Combine(emTmp, "empty-root");
+        Directory.CreateDirectory(emEmptyRoot);
+        Check(StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectName("ModuleProbe", out var emName, out _)
+              && emName == "ModuleProbe"
+              && !StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectName("class", out _, out _)
+              && !StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectName("1Game", out _, out _)
+              && !StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectName("CON", out _, out _),
+            "EM20 向导项目名：合法名通过，C# 关键字/数字开头/Windows 设备名被拒", "-");
+        Check(StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectRoot(emEmptyRoot, out _, out _),
+            "EM21 向导路径：空目录通过", "-");
+        string emMissingRoot = Path.Combine(emEmptyRoot, "newchild");
+        Check(StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectRoot(emMissingRoot, out _, out _)
+              && !Directory.Exists(emMissingRoot),
+            "EM22 向导路径：不存在的子目录被接受但校验不落盘", "-");
+        File.WriteAllText(Path.Combine(emEmptyRoot, "occupied.txt"), "x");
+        Check(!StoneEngine.Editor.Data.NewProjectWizardRules.TryValidateProjectRoot(emEmptyRoot, out _, out _),
+            "EM23 向导路径：非空目录被拒", "-");
+
+        var emDraft = new StoneEngine.Editor.Data.NewProjectWizardDraft();
+        Check(emDraft.Step == StoneEngine.Editor.Data.NewProjectWizardStep.Info && !emDraft.CanGoNext,
+            "EM24 向导初始为空且 Next 禁用", "-");
+        emDraft.Name = "ModuleProbe2";
+        string emCleanRoot = Path.Combine(emTmp, "wizard-root");
+        Directory.CreateDirectory(emCleanRoot);
+        emDraft.RootPath = emCleanRoot;
+        bool emNext1 = emDraft.CanGoNext && emDraft.TryNext(out _);
+        Check(emNext1 && emDraft.Step == StoneEngine.Editor.Data.NewProjectWizardStep.Modules
+              && emDraft.Modules.IsEnabled("rendering") && emDraft.Modules.IsRequired("rendering")
+              && !emDraft.Modules.TrySetEnabled("rendering", false, out _),
+            "EM25 向导合法信息后才能进模块页；必要模块锁定不可关闭", "-");
+        Check(emDraft.Modules.TrySetEnabled("tilemap", true, out _)
+              && emDraft.Modules.IsEnabled("physics") && emDraft.Modules.IsEnabled("triggers"),
+            "EM26 向导勾选 tilemap 自动补 physics/triggers", "-");
+        Check(emDraft.TryNext(out _) && emDraft.Step == StoneEngine.Editor.Data.NewProjectWizardStep.Confirm,
+            "EM27 模块页有效后才能进确认页", "-");
+        File.WriteAllText(Path.Combine(emCleanRoot, "appeared.txt"), "x");
+        Check(!emDraft.CanCreate, "EM28 确认页每帧重验：目录被外部写入后 Create 禁用", "-");
+        File.Delete(Path.Combine(emCleanRoot, "appeared.txt"));
+        Check(emDraft.CanCreate && emDraft.TryCreateRequest(out var emRequest, out _)
+              && emRequest!.EnabledModules.Contains("tilemap")
+              && emRequest.EnabledModules.Contains("physics")
+              && emRequest.EnabledModules.Contains("triggers"),
+            "EM29 确认页产出创建请求并含依赖闭包", "-");
+    }
+    finally
+    {
+        try { if (Directory.Exists(emTmp)) Directory.Delete(emTmp, true); } catch { }
+    }
+}
+catch (Exception ex)
+{
+    Check(false, "ENGINEMODULES 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == moduleBase ? "ENGINEMODULES_ALL_PASS" : $"ENGINEMODULES_FAILED={fail - moduleBase}");
+
+// ===== 模块配置构建裁剪 / 校验 / 缓存签名回归（task-11）=====
+int moduleBuildBase = fail;
+Console.WriteLine("--- module build trim & validation ---");
+string? moduleBuildTmp = null;
+try
+{
+    moduleBuildTmp = Path.Combine(Path.GetTempPath(), "stone-modulebuild-verify-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(moduleBuildTmp);
+
+    string MbSceneJson(string? componentType = null)
+    {
+        string children = componentType == null
+            ? "[]"
+            : "[{\"Name\":\"Hero\",\"Guid\":\"55555555-5555-5555-5555-555555555555\",\"Enabled\":true,\"Components\":[{\"Type\":\"" + componentType + "\",\"Properties\":{}}],\"Children\":[]}]";
+        return "{\n  \"FormatVersion\": 2,\n  \"Name\": \"MainScene\",\n  \"Guid\": \"11111111-1111-1111-1111-111111111111\",\n  \"UsePhysics\": false,\n  \"TimeScale\": 1.0,\n  \"SubScenes\": [],\n  \"Root\": {\n    \"Name\": \"Root\",\n    \"Guid\": \"22222222-2222-2222-2222-222222222222\",\n    \"Enabled\": true,\n    \"Components\": [],\n    \"Children\": " + children + "\n  }\n}";
+    }
+
+    EditorProject MbNewProject(string projectRoot, string name, List<string>? enabled,
+        string? componentType = null, string? script = null)
+    {
+        string data = Path.Combine(projectRoot, "Data");
+        Directory.CreateDirectory(Path.Combine(data, "Content"));
+        Directory.CreateDirectory(Path.Combine(data, "Scenes"));
+        Directory.CreateDirectory(Path.Combine(projectRoot, "CSharpProject-NET8.0", "Scripts"));
+        File.WriteAllText(Path.Combine(data, "Content", "assets.json"), "{\"basePath\":\"\",\"assets\":[]}");
+        File.WriteAllText(Path.Combine(data, "Scenes", "Main.scene.json"), MbSceneJson(componentType));
+        if (script != null)
+            File.WriteAllText(Path.Combine(projectRoot, "CSharpProject-NET8.0", "Scripts", "Probe.cs"), script);
+        return new EditorProject
+        {
+            Name = name,
+            RootPath = projectRoot,
+            Scenes = new List<string> { "Main.scene.json" },
+            EntryScene = "Main.scene.json",
+            EnabledModules = enabled,
+        };
+    }
+
+    string MbCreateHost(string baseDir)
+    {
+        // 假宿主：真实构建的缩略替身（Player 宿主 + 全部模块 DLL，用于验证 staging 裁剪与校验）。
+        string host = Path.Combine(baseDir, "Host");
+        Directory.CreateDirectory(host);
+        string[] libs =
+        {
+            "StoneEngine.AI", "StoneEngine.Audio", "StoneEngine.Animation", "StoneEngine.Particles",
+            "StoneEngine.Physics", "StoneEngine.Triggers", "StoneEngine.Tilemap", "StoneEngine.GUI",
+            "StoneEngine.Save", "StoneEngine.Rendering", "StoneEngine.Script", "StoneEngine.Resources",
+            "NVorbis", "Aether.Physics2D",
+        };
+        string[] baseFiles =
+        {
+            "StoneEngine.Player.exe", "StoneEngine.Player.dll", "StoneEngine.Player.runtimeconfig.json",
+            "MonoGame.Framework.dll", "StoneEngine.dll", "StoneEngine.Core.dll", "StoneEngine.Utils.dll",
+            "StoneEngine.SceneAssets.dll", "StoneEngine.Runtime.dll",
+        };
+        foreach (string file in baseFiles.Concat(libs.Select(l => l + ".dll")))
+            File.WriteAllText(Path.Combine(host, file), "stub-" + file);
+        foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio" })
+        {
+            File.WriteAllText(Path.Combine(host, stem + ".pdb"), stem + "-pdb");
+            File.WriteAllText(Path.Combine(host, stem + ".xml"), stem + "-xml");
+        }
+        File.WriteAllText(Path.Combine(host, "NVorbis.pdb"), "NVorbis-pdb");
+        Directory.CreateDirectory(Path.Combine(host, "StoneEngineBuildTools", "mgfxc"));
+        File.WriteAllText(Path.Combine(host, "StoneEngineBuildTools", "mgfxc", "readme.txt"), "build-tools");
+
+        var target = new System.Text.Json.Nodes.JsonObject();
+        var playerDeps = new System.Text.Json.Nodes.JsonObject();
+        var libraries = new System.Text.Json.Nodes.JsonObject();
+        foreach (string lib in libs) playerDeps[lib] = "1.0.0";
+        target["StoneEngine.Player/1.0.0"] = new System.Text.Json.Nodes.JsonObject { ["dependencies"] = playerDeps };
+        foreach (string lib in libs)
+        {
+            target[lib + "/1.0.0"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["runtime"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    [lib + ".dll"] = new System.Text.Json.Nodes.JsonObject(),
+                },
+            };
+            libraries[lib + "/1.0.0"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["type"] = (lib == "NVorbis" || lib == "Aether.Physics2D") ? "package" : "project",
+            };
+        }
+        libraries["StoneEngine.Player/1.0.0"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "project" };
+        var doc = new System.Text.Json.Nodes.JsonObject
+        {
+            ["runtimeTarget"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = ".NETCoreApp,Version=v8.0",
+                ["signature"] = "",
+            },
+            ["compilationOptions"] = new System.Text.Json.Nodes.JsonObject(),
+            ["targets"] = new System.Text.Json.Nodes.JsonObject { [".NETCoreApp,Version=v8.0"] = target },
+            ["libraries"] = libraries,
+        };
+        File.WriteAllText(Path.Combine(host, "StoneEngine.Player.deps.json"),
+            doc.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        return host;
+    }
+
+    PlayBuildRequest MbRequest(EditorProject project, string playRoot, string host, BuildProfile? profile = null,
+        SceneComponentRegistry? registry = null, string? launcherHost = null)
+    {
+        return new PlayBuildRequest
+        {
+            ProjectName = project.Name,
+            SourceProjectPath = Path.Combine(project.RootPath, project.Name + ".smgproj"),
+            ContentDirectory = project.ContentDir,
+            ScenesDirectory = project.ScenesDir,
+            ScriptsDirectory = project.ScriptsDir,
+            Manifest = PlayBuildPlanner.CreateManifest(project, "Main.scene.json"),
+            PlayRoot = playRoot,
+            PlayerHostDirectory = host,
+            ConfigurationName = "Debug",
+            Profile = profile ?? new BuildProfile(),
+            Registry = registry,
+            LauncherHostDirectory = launcherHost ?? string.Empty,
+        };
+    }
+
+    // ---------- 1) 显式模块构建：裁剪 / deps / 清单 / 校验 / 二次构建 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "trim");
+        string host = MbCreateHost(t);
+        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildTrim",
+            new List<string> { "rendering", "script", "resources", "physics" });
+        var previewManifest = PlayBuildPlanner.CreateManifest(project, "Main.scene.json");
+        Check(previewManifest.EnabledModules != null
+              && previewManifest.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "physics" }),
+            "MB01 CreateManifest 保留工程显式 EnabledModules",
+            string.Join(",", previewManifest.EnabledModules ?? new List<string>()));
+
+        var request = MbRequest(project, Path.Combine(t, "Play"), host);
+        var built = PlayBuildService.Build(request);
+        Check(built.Success, "MB02 显式模块 F5 构建成功", string.Join(" | ", built.Errors));
+        if (built.Success)
+        {
+            string outDir = built.OutputDirectory;
+            Check(File.Exists(Path.Combine(outDir, "StoneEngine.Physics.dll"))
+                  && File.Exists(Path.Combine(outDir, "Aether.Physics2D.dll")),
+                "MB03 启用模块 Physics 与其独占第三方 Aether.Physics2D 保留", "-");
+
+            bool excludedRemoved = true;
+            foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio" })
+            {
+                foreach (string ext in new[] { ".dll", ".pdb", ".xml" })
+                    if (File.Exists(Path.Combine(outDir, stem + ext))) excludedRemoved = false;
+            }
+            Check(excludedRemoved, "MB04 未启用模块 AI/Save/Audio 的 DLL/PDB/XML 均已移除", "-");
+            Check(!File.Exists(Path.Combine(outDir, "NVorbis.dll")) && !File.Exists(Path.Combine(outDir, "NVorbis.pdb")),
+                "MB05 Audio 独占第三方 NVorbis 已移除", "-");
+            Check(File.Exists(Path.Combine(outDir, "StoneEngine.dll"))
+                  && File.Exists(Path.Combine(outDir, "StoneEngine.SceneAssets.dll"))
+                  && File.Exists(Path.Combine(outDir, "StoneEngineBuildTools", "mgfxc", "readme.txt")),
+                "MB06 基础设施与 BuildTools 未被误删", "-");
+
+            string deps = File.ReadAllText(Path.Combine(outDir, "StoneEngine.Player.deps.json"));
+            Check(!deps.Contains("StoneEngine.AI") && !deps.Contains("StoneEngine.Save")
+                  && !deps.Contains("StoneEngine.Audio") && !deps.Contains("NVorbis"),
+                "MB07 deps.json 移除未启用模块与独占第三方条目", "-");
+            Check(deps.Contains("StoneEngine.Physics") && deps.Contains("Aether.Physics2D"),
+                "MB08 deps.json 保留启用模块 Physics/Aether 条目", "-");
+            Check(built.EnabledModules != null
+                  && built.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "physics" })
+                  && built.ExcludedModules.Contains("ai") && built.ExcludedModules.Contains("save"),
+                "MB09 PlayBuildResult 暴露有效 EnabledModules/ExcludedModules",
+                string.Join(",", built.EnabledModules ?? new List<string>()));
+
+            var savedManifest = GameProjectManifest.Load(Path.Combine(outDir, "game.json"));
+            Check(savedManifest.EnabledModules != null
+                  && savedManifest.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "physics" }),
+                "MB10 game.json EnabledModules = 有效闭包",
+                string.Join(",", savedManifest.EnabledModules ?? new List<string>()));
+
+            string buildInfo = File.ReadAllText(Path.Combine(outDir, "build-info.json"));
+            using (var biDoc = System.Text.Json.JsonDocument.Parse(buildInfo))
+            {
+                var biEnabled = biDoc.RootElement.GetProperty("enabledModules").EnumerateArray()
+                    .Select(x => x.GetString()).ToList();
+                var biExcluded = biDoc.RootElement.GetProperty("excludedModules").EnumerateArray()
+                    .Select(x => x.GetString()).ToList();
+                Check(biEnabled.SequenceEqual(new[] { "rendering", "script", "resources", "physics" })
+                      && biExcluded.Contains("ai") && biExcluded.Contains("save") && biExcluded.Count == 8
+                      && biDoc.RootElement.GetProperty("moduleCatalogVersion").GetInt32() == EngineModuleCatalog.CatalogVersion,
+                    "MB11 build-info 的 enabledModules/excludedModules/moduleCatalogVersion 正确",
+                    $"enabled={string.Join(",", biEnabled)} excluded={string.Join(",", biExcluded)}");
+            }
+
+            var validation = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
+            Check(validation.Ok, "MB12 显式模块输出校验通过", string.Join(" | ", validation.Errors));
+
+            File.Copy(Path.Combine(host, "StoneEngine.AI.dll"), Path.Combine(outDir, "StoneEngine.AI.dll"));
+            var badPresent = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
+            Check(badPresent.Errors.Any(e => e.Contains("未启用模块")),
+                "MB13 校验器拦截未启用模块 DLL 残留", string.Join(" | ", badPresent.Errors.Take(2)));
+            File.Delete(Path.Combine(outDir, "StoneEngine.AI.dll"));
+            File.Delete(Path.Combine(outDir, "StoneEngine.Physics.dll"));
+            var badMissing = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
+            Check(badMissing.Errors.Any(e => e.Contains("缺少已启用模块")),
+                "MB14 校验器拦截已启用模块 DLL 缺失", string.Join(" | ", badMissing.Errors.Take(2)));
+            File.Copy(Path.Combine(host, "StoneEngine.Physics.dll"), Path.Combine(outDir, "StoneEngine.Physics.dll"));
+
+            Directory.CreateDirectory(Path.Combine(outDir, "Content", "Saves"));
+            File.WriteAllText(Path.Combine(outDir, "Content", "Saves", "slot.dat"), "save");
+            var rebuilt = PlayBuildService.Build(request);
+            Check(rebuilt.Success && File.Exists(Path.Combine(outDir, "Content", "Saves", "slot.dat")),
+                "MB15 二次构建保留 Content/Saves/", string.Join(" | ", rebuilt.Errors));
+            Check(rebuilt.Log.Any(l => l.Contains("硬链接") && !l.Contains("硬链接 0")),
+                "MB16 二次构建未变文件仍走硬链接增量",
+                string.Join(" | ", rebuilt.Log.Where(l => l.Contains("增量"))));
+            var rebuiltValidation = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
+            Check(rebuiltValidation.Ok, "MB17 二次构建输出校验通过", string.Join(" | ", rebuiltValidation.Errors));
+        }
+    }
+
+    // ---------- 2) 依赖闭包自动补齐 + 闭包外模块仍排除 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "closure");
+        string host = MbCreateHost(t);
+        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildClosure",
+            new List<string> { "rendering", "script", "resources", "physics", "ai" });
+        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
+        string[] expectedClosure = { "rendering", "script", "resources", "physics", "triggers", "tilemap", "ai" };
+        Check(built.Success && built.EnabledModules != null && built.EnabledModules.SequenceEqual(expectedClosure)
+              && built.Log.Any(l => l.Contains("自动补齐依赖")),
+            "MB18 依赖闭包自动补齐 triggers/tilemap 并写回有效列表",
+            string.Join(" | ", built.Errors) + " / " + string.Join(",", built.EnabledModules ?? new List<string>()));
+        if (built.Success)
+        {
+            string outDir = built.OutputDirectory;
+            Check(File.Exists(Path.Combine(outDir, "StoneEngine.AI.dll"))
+                  && File.Exists(Path.Combine(outDir, "StoneEngine.Tilemap.dll"))
+                  && File.Exists(Path.Combine(outDir, "StoneEngine.Triggers.dll")),
+                "MB19 闭包模块 AI/Tilemap/Triggers DLL 保留", "-");
+            Check(!File.Exists(Path.Combine(outDir, "StoneEngine.Audio.dll"))
+                  && !File.Exists(Path.Combine(outDir, "StoneEngine.GUI.dll"))
+                  && !File.Exists(Path.Combine(outDir, "StoneEngine.Save.dll")),
+                "MB20 闭包外模块 Audio/GUI/Save 仍被排除", "-");
+            Check(GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json")).Ok,
+                "MB21 闭包输出校验通过", "-");
+        }
+    }
+
+    // ---------- 3) 非法模块配置 / 单文件 + 子集 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "errors");
+        string host = MbCreateHost(t);
+        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildErrors",
+            new List<string> { "rendering", "script", "resources" });
+
+        var unknownReq = MbRequest(project, Path.Combine(t, "PlayUnknown"), host);
+        unknownReq.Manifest.EnabledModules = new List<string> { "rendering", "script", "resources", "bogus" };
+        var unknown = PlayBuildService.Build(unknownReq);
+        Check(!unknown.Success && unknown.Errors.Any(e => e.Contains("未知引擎模块") && e.Contains("bogus")),
+            "MB22 显式列表含未知模块 → 构建报错", string.Join(" | ", unknown.Errors.Take(2)));
+
+        var missingReq = MbRequest(project, Path.Combine(t, "PlayMissing"), host);
+        missingReq.Manifest.EnabledModules = new List<string> { "physics" };
+        var missing = PlayBuildService.Build(missingReq);
+        Check(!missing.Success && missing.Errors.Any(e => e.Contains("缺少必要模块")),
+            "MB23 显式列表缺必要模块 → 构建报错", string.Join(" | ", missing.Errors.Take(2)));
+
+        var sfReq = MbRequest(project, Path.Combine(t, "PlaySingleFile"), host,
+            profile: new BuildProfile { SelfContained = true, SingleFile = true });
+        var sf = PlayBuildService.Build(sfReq);
+        Check(!sf.Success && sf.Errors.Any(e => e.Contains("单文件发布无法按模块配置裁剪")),
+            "MB24 单文件 + 显式模块子集 → 明确报错", string.Join(" | ", sf.Errors.Take(2)));
+    }
+
+    // ---------- 4) BuildPreflight：禁用模块的组件 / 脚本阻断 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "component");
+        string host = MbCreateHost(t);
+        var registry = new SceneComponentRegistry();
+        registry.Register(typeof(StoneEngine.Physics.RigidBody2D));
+        string rbType = typeof(StoneEngine.Physics.RigidBody2D).FullName!;
+
+        var offProject = MbNewProject(Path.Combine(t, "ProjectOff"), "ModBuildCompOff",
+            new List<string> { "rendering", "script", "resources" }, componentType: rbType);
+        var off = PlayBuildService.Build(MbRequest(offProject, Path.Combine(t, "PlayOff"), host, registry: registry));
+        Check(!off.Success && off.Errors.Any(e => e.Contains("未启用") && e.Contains("physics")),
+            "MB25 场景组件来自未启用模块 → 预检 Error", string.Join(" | ", off.Errors.Take(2)));
+
+        var onProject = MbNewProject(Path.Combine(t, "ProjectOn"), "ModBuildCompOn",
+            new List<string> { "rendering", "script", "resources", "physics" }, componentType: rbType);
+        var on = PlayBuildService.Build(MbRequest(onProject, Path.Combine(t, "PlayOn"), host, registry: registry));
+        Check(on.Success, "MB26 启用 Physics 后同一组件预检通过", string.Join(" | ", on.Errors.Take(2)));
+    }
+
+    const string mbPhysicsScript =
+        "using StoneEngine.Physics;\npublic sealed class MbPhysicsScriptProbe { }\n";
+    {
+        string t = Path.Combine(moduleBuildTmp, "script");
+        string host = MbCreateHost(t);
+        var offProject = MbNewProject(Path.Combine(t, "ProjectOff"), "ModBuildScriptOff",
+            new List<string> { "rendering", "script", "resources" }, script: mbPhysicsScript);
+        var off = PlayBuildService.Build(MbRequest(offProject, Path.Combine(t, "PlayOff"), host));
+        Check(!off.Success && off.Errors.Any(e => e.Contains("脚本编译失败")),
+            "MB27 脚本引用未启用模块 Physics → 预检失败", string.Join(" | ", off.Errors.Take(2)));
+
+        var onProject = MbNewProject(Path.Combine(t, "ProjectOn"), "ModBuildScriptOn",
+            new List<string> { "rendering", "script", "resources", "physics" }, script: mbPhysicsScript);
+        var on = PlayBuildService.Build(MbRequest(onProject, Path.Combine(t, "PlayOn"), host));
+        Check(on.Success, "MB28 启用 Physics 后脚本预检通过", string.Join(" | ", on.Errors.Take(2)));
+    }
+
+    // ---------- 5) EngineGamePackages：engine 包只含启用模块，game 包无 DLL ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "packages");
+        string host = MbCreateHost(t);
+        string launcherHost = Path.Combine(t, "LauncherHost");
+        Directory.CreateDirectory(launcherHost);
+        File.WriteAllText(Path.Combine(launcherHost, "StoneEngine.Launcher.exe"), "launcher");
+        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildPkg",
+            new List<string> { "rendering", "script", "resources", "physics" });
+        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host,
+            profile: new BuildProfile { Distribution = DistributionMode.EngineGamePackages },
+            launcherHost: launcherHost));
+        Check(built.Success && !string.IsNullOrEmpty(built.EnginePackagePath) && !string.IsNullOrEmpty(built.GamePackagePath),
+            "MB29 EngineGamePackages 构建成功", string.Join(" | ", built.Errors));
+        if (built.Success)
+        {
+            string engineExtract = Path.Combine(t, "engine-extract");
+            var engineManifest = PackageArchive.Verify(built.EnginePackagePath, PackageKind.Engine);
+            PackageArchive.Extract(built.EnginePackagePath, engineExtract, engineManifest);
+            Check(File.Exists(Path.Combine(engineExtract, "StoneEngine.Physics.dll"))
+                  && File.Exists(Path.Combine(engineExtract, "Aether.Physics2D.dll"))
+                  && !File.Exists(Path.Combine(engineExtract, "StoneEngine.AI.dll"))
+                  && !File.Exists(Path.Combine(engineExtract, "StoneEngine.Save.dll"))
+                  && !File.Exists(Path.Combine(engineExtract, "NVorbis.dll")),
+                "MB30 engine.sepkg 仅含启用模块（不再打包未过滤 PlayerHost）", "-");
+            string gameExtract = Path.Combine(t, "game-extract");
+            var gameManifest = PackageArchive.Verify(built.GamePackagePath, PackageKind.Game);
+            PackageArchive.Extract(built.GamePackagePath, gameExtract, gameManifest);
+            Check(File.Exists(Path.Combine(gameExtract, "game.json"))
+                  && File.Exists(Path.Combine(gameExtract, "build-info.json"))
+                  && !File.Exists(Path.Combine(gameExtract, "StoneEngine.Physics.dll")),
+                "MB31 game.segpkg 只含游戏数据（无模块 DLL）", "-");
+            var splitValidation = GameProjectValidator.Validate(gameExtract, Path.Combine(gameExtract, "game.json"), engineExtract);
+            Check(splitValidation.Ok, "MB32 分离包按 hostDirectory 校验通过",
+                string.Join(" | ", splitValidation.Errors.Take(3)));
+        }
+    }
+
+    // ---------- 6) legacy 回归：null 不裁剪、game.json 不写 EnabledModules ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "legacy");
+        string host = MbCreateHost(t);
+        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildLegacy", null);
+        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
+        Check(built.Success && built.EnabledModules == null && built.ExcludedModules.Count == 0,
+            "MB33 legacy(null) 构建成功且不裁剪", string.Join(" | ", built.Errors));
+        if (built.Success)
+        {
+            Check(File.Exists(Path.Combine(built.OutputDirectory, "StoneEngine.AI.dll"))
+                  && File.Exists(Path.Combine(built.OutputDirectory, "StoneEngine.Save.dll")),
+                "MB34 legacy 输出保留全量模块 DLL", "-");
+            string legacyGameJson = File.ReadAllText(Path.Combine(built.OutputDirectory, "game.json"));
+            Check(!legacyGameJson.Contains("EnabledModules"),
+                "MB35 legacy game.json 不写 EnabledModules", "-");
+            Check(GameProjectValidator.Validate(built.OutputDirectory, Path.Combine(built.OutputDirectory, "game.json")).Ok,
+                "MB36 legacy 旧基线校验仍通过", "-");
+        }
+    }
+}
+catch (Exception ex)
+{
+    Check(false, "MODULEBUILD 测试块异常", ex.ToString());
+}
+finally
+{
+    try { if (moduleBuildTmp != null && Directory.Exists(moduleBuildTmp)) Directory.Delete(moduleBuildTmp, true); } catch { }
+}
+Console.WriteLine(fail == moduleBuildBase ? "MODULEBUILD_ALL_PASS" : $"MODULEBUILD_FAILED={fail - moduleBuildBase}");
 
 internal sealed class GuiEventProbeDispatcher : StoneEngine.GUI.IGuiEventDispatcher
 {

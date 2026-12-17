@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.IO;
 using StoneEngine;
 using StoneEngine.Core;
+using StoneEngine.Modules;
 using StoneEngine.Runtime;
 
 namespace StoneEngine.Player
@@ -28,10 +29,6 @@ namespace StoneEngine.Player
 
         private static int Run(string[] args)
         {
-            // 模块级场景序列化转换器必须在任何 SceneAssetSerializer 使用之前注册
-            // （与编辑器/Scaffold 启动阶段同一约定；漏掉会导致含粒子等模块属性的场景校验/装载失败）。
-            StoneEngine.Particles.ParticlesSceneSerialization.RegisterSceneConverters();
-
             // 独立运行宿主在 OnInitialize 里立即构建场景：首次脚本编译必须同步完成，
             // 否则 SceneScriptBinder 绑定发生时脚本程序集尚未应用 ⇒ 所有 ScriptComponent 被静默跳过。
             StoneEngine.Script.ScriptOptions.Instance.InitialCompileSynchronous = true;
@@ -135,7 +132,9 @@ namespace StoneEngine.Player
 
             if (validate)
             {
-                var result = GameProjectValidator.Validate(outputRoot, manifestPath);
+                // hostDirectory = 运行宿主所在目录：构建 staging 裁剪后，校验器据 manifest.EnabledModules
+                // 核对已启用模块 DLL 是否齐备、未启用模块 DLL 是否已从输出剔除。
+                var result = GameProjectValidator.Validate(outputRoot, manifestPath, AppContext.BaseDirectory);
                 PlayerLog.WriteValidation(result);
                 try
                 {
@@ -154,8 +153,51 @@ namespace StoneEngine.Player
             }
 
             var manifest = GameProjectManifest.Load(manifestPath);
+
+            // ★ 动态模块宿主：在构造 EngineGame / 首次场景序列化 / 脚本编译之前，按 manifest.EnabledModules
+            //   加载可选模块 DLL（模块初始化器自注册到 EngineModuleRegistry；Particles 的 JSON 转换器也在此时注册）。
+            EngineModuleLoadResult moduleLoad = EngineModuleHost.Load(manifest);
+            PlayerLog.Info($"[Modules] 启用模块（{(moduleLoad.Legacy ? "legacy 全量" : "显式清单")}）：" +
+                           string.Join(", ", moduleLoad.EnabledIds));
+            foreach (string warning in moduleLoad.Warnings)
+                PlayerLog.Warn("[Modules] " + warning);
+            if (!moduleLoad.Ok)
+            {
+                foreach (string error in moduleLoad.Errors)
+                    PlayerLog.Error("[Modules] " + error);
+                PlayerLog.Error("[Modules] 模块加载失败，Player 退出。");
+                return 2;
+            }
+            PlayerLog.Info("[Modules] 已加载可选模块：" +
+                           (moduleLoad.LoadedOptionalModuleIds.Count == 0
+                               ? "（无）"
+                               : string.Join(", ", moduleLoad.LoadedOptionalModuleIds)));
+
+            // GUI 相关诊断参数的降级：GUI 未启用（模块未加载）时不能依赖 GUI 模块处理它们，必须给出明确提示，
+            // 其中 --gui-resize-test 由 Player 立即失败退出（否则永远等不到断言）；--probe 仍由 Player 输出
+            // 场景/渲染诊断并在第 10 帧安全退出。--no-ui 无需处理，正常退出由窗口关闭决定。
+            bool guiAvailable = EngineModuleRegistry.Has(EngineModuleIds.Gui);
+            if (guiResizeTest && !guiAvailable)
+            {
+                PlayerLog.Error("[GUI] 当前工程未启用 gui 模块，--gui-resize-test 无法执行；" +
+                                "请启用 gui 模块后重新构建并运行。");
+                return 2;
+            }
+            if (noUi && !guiAvailable)
+            {
+                PlayerLog.Info("[GUI] 当前工程未启用 gui 模块，--no-ui 无需处理（界面组件不会被加载）。");
+            }
+            if (renderProbe && !guiAvailable)
+            {
+                PlayerLog.Info("[GUI] 当前工程未启用 gui 模块：--probe 的 GUI 诊断段将跳过（场景/渲染探针仍会输出）。");
+            }
+
             var game = new SceneProjectGame(manifest, smokeFrames, inputProbe, outputRoot, inputScript,
-                shotPath, shotFrame, renderProbe, noUi, guiResizeTest);
+                shotPath, shotFrame, renderProbe);
+
+            // 引擎初始化开始前的模块钩子（GUI 在此解析 --no-ui/--gui-resize-test/--probe/--shot，Audio 在此安装
+            // 按名解析器等）；随后才 Run → Initialize（服务初始化 → 场景装配 → OnSceneInitialized 模块钩子）。
+            EngineModuleRegistry.OnEngineStarting(game, args);
             game.Run();
             PlayerLog.Info("Player 正常退出。");
             return 0;

@@ -11,6 +11,10 @@
   <ItemGroup>
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <!-- task-7：SceneAnimationBinder/SceneStateMachineBinder/AnimationEventDispatcher 从 SceneAssets
+         迁入本模块后，事件派发仍通过 SceneAssets 的 ScriptEventMethodReflection 做回调解析。
+         方向为「可选模块(Animation) → 基础设施(SceneAssets)」；SceneAssets 不再引用 Animation，无环。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
   </ItemGroup>
 
 </Project>

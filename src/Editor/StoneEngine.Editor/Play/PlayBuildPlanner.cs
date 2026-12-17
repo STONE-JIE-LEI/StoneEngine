@@ -102,6 +102,9 @@ namespace StoneEngine.Editor.Play
                 // ★ 单一真源（2026-12-13）：project.Rendering 是唯一长期来源。
                 //   构建前先把当前运行值固化进工程快照（所见即所得），再只从该快照写 game.json。
                 Rendering = (project.Rendering = RenderingSettingsSnapshot.From(RenderingSettings.Current)),
+                // 模块配置随工程走：显式列表原样带入（Build 顶部会校验并规范化为有效闭包）；
+                // null = 旧工程未配置，保持 legacy 全量；不要在这里擅自补成必要模块子集，否则旧工程行为会变。
+                EnabledModules = project.EnabledModules?.ToList(),
                 SourceProject = Path.Combine(project.RootPath, project.Name + EditorProject.FileExtension),
                 BuiltAtUtc = DateTime.UtcNow,
             };

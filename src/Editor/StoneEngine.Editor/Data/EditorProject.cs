@@ -18,8 +18,8 @@ namespace StoneEngine.Editor.Data
         /// <summary>文件扩展名。</summary>
         public const string FileExtension = ".smgproj";
 
-        /// <summary>当前工程文件格式版本（v1：当前全部字段；旧文件缺省按 v1 处理）。</summary>
-        public const int CurrentFormatVersion = 1;
+        /// <summary>当前工程文件格式版本（v2：增加引擎功能模块接入配置；旧 v1 自动迁移）。</summary>
+        public const int CurrentFormatVersion = 2;
 
         /// <summary>
         /// 工程文件格式版本。高于 <see cref="CurrentFormatVersion"/> 的文件由更新版本引擎写入，
@@ -68,6 +68,30 @@ namespace StoneEngine.Editor.Data
 
         /// <summary>当前构建配置名（BuildProfiles 内的 Name）。</summary>
         public string ActiveBuildProfileName { get; set; } = "Default";
+
+        /// <summary>
+        /// 引擎功能模块接入配置（ID 见 <see cref="StoneEngine.Core.EngineModuleCatalog"/>）。
+        /// <para>
+        /// <c>null</c> = 旧工程/未配置，兼容为启用全部模块；显式列表由新建向导或模块设置写入，
+        /// 保存前自动补齐必要模块与依赖闭包。该配置是脚本 csproj 的 ProjectReference
+        /// 与游戏构建输出的唯一事实来源。
+        /// </para>
+        /// </summary>
+        public List<string>? EnabledModules { get; set; }
+
+        /// <summary>把显式模块列表规范化为必要模块 + 依赖闭包；null（旧工程全量）保持 null。</summary>
+        public void NormalizeEnabledModules()
+        {
+            if (EnabledModules == null) return;
+            EnabledModules = EngineModuleCatalog.ResolveEnabled(EnabledModules).ToList();
+        }
+
+        /// <summary>有效启用模块 ID（旧工程 null = 全部模块）。</summary>
+        public IReadOnlyList<string> GetEnabledModules()
+            => EngineModuleCatalog.ResolveEnabled(EnabledModules);
+
+        public bool IsModuleEnabled(string moduleId)
+            => GetEnabledModules().Contains(moduleId, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>取当前构建配置；缺失时创建并返回 Default。</summary>
         public BuildProfile GetActiveBuildProfile()
@@ -476,6 +500,7 @@ namespace StoneEngine.Editor.Data
             PlayWindow.Normalize();
             EngineSettings ??= new EngineSettings();
             PostProcessing ??= new PostProcessingSettings();
+            NormalizeEnabledModules();
             NormalizeBuildProfiles();
             CustomTilePalettes ??= new();
             CustomScriptTemplateBehaviour ??= string.Empty;
@@ -497,6 +522,7 @@ namespace StoneEngine.Editor.Data
             proj.PlayWindow.Normalize();
             proj.EngineSettings ??= new EngineSettings();
             proj.PostProcessing ??= new PostProcessingSettings();
+            proj.NormalizeEnabledModules();
             proj.NormalizeBuildProfiles();
             proj.CustomTilePalettes ??= new();
             proj.LastOpenSceneTabs ??= new List<string>();

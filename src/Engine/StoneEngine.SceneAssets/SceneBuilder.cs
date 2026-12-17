@@ -36,6 +36,16 @@ namespace StoneEngine.SceneAssets
         /// <summary>文档声明的"活动相机节点名"（<see cref="SceneDocument.ActiveCamera"/>，可为空）。</summary>
         private readonly string? _activeCameraNodeName;
 
+        /// <summary>
+        /// 节点构建完成后的可选扩展挂接点（每构建完一个节点触发一次，含子节点递归构建）。
+        /// <para>
+        /// ★ task-7：SceneAssets 不再引用可选模块；需要按节点挂接运行时行为的模块（例如 Triggers 的
+        /// <c>TriggerCallbackBinding.Attach</c>）在自己的程序集初始化器里订阅本事件。无订阅者时零开销，
+        /// 且对直接调用 <see cref="BuildNode"/> 的宿主/自检保持与旧实现一致的挂接时机。
+        /// </para>
+        /// </summary>
+        public static event Action<Node>? NodeBuilt;
+
         /// <summary>构造构建器。</summary>
         /// <param name="registry">组件工厂注册表（可用 <see cref="SceneComponentRegistry.Default"/>）。</param>
         /// <param name="declaresMainCamera">
@@ -124,6 +134,30 @@ namespace StoneEngine.SceneAssets
         /// </summary>
         public static long DiagnosticScanPasses;
 
+        private static Func<string, bool>? _engineAssemblyAllowlist;
+
+        /// <summary>
+        /// 引擎程序集加载/节点类型解析白名单（传程序集简单名，如 <c>"StoneEngine.GUI"</c>）。
+        /// <c>null</c> = 不限制（旧行为，Editor/ConsoleVerify 等全量宿主）。
+        /// <para>
+        /// ★ task-7/task-8 模块隔离：独立宿主（Player）按 <c>game.json.EnabledModules</c> 设置本白名单，
+        /// 避免 <see cref="EnsureEngineAssembliesLoaded"/> 把同目录里未启用的可选模块 DLL 加载进 AppDomain，
+        /// 也避免 <see cref="ResolveNodeType"/> / <see cref="EnumerateNodeTypes"/> 在已加载程序集中
+        /// 找到并实例化未启用模块的节点类型。服务端判定由宿主提供（例如：
+        /// 非可选模块的基础设施程序集放行，禁用模块程序集返回 false）。
+        /// </para>
+        /// <para>设置/修改本属性会清空节点类型命中缓存，保证之后解析不会返回先前命中的禁用模块类型。</para>
+        /// </summary>
+        public static Func<string, bool>? EngineAssemblyAllowlist
+        {
+            get => _engineAssemblyAllowlist;
+            set
+            {
+                _engineAssemblyAllowlist = value;
+                _resolvedNodeTypes.Clear();
+            }
+        }
+
         /// <summary>
         /// 按全名解析<b>可创建的节点类型</b>：遍历已加载程序集，要求是 <see cref="Node"/> 派生、
         /// 非抽象、且有 <c>(Guid)</c> 或无参构造。解析不到返回 null。
@@ -144,6 +178,9 @@ namespace StoneEngine.SceneAssets
             {
                 try
                 {
+                    string? assemblyName = asm.GetName().Name;
+                    if (EngineAssemblyAllowlist != null && assemblyName != null && !EngineAssemblyAllowlist(assemblyName))
+                        continue;   // 未启用模块（或白名单外程序集）：不参与节点类型解析
                     var t = asm.GetType(typeName);
                     if (t != null)
                     {
@@ -177,6 +214,9 @@ namespace StoneEngine.SceneAssets
             {
                 foreach (var dll in System.IO.Directory.GetFiles(AppContext.BaseDirectory, "StoneEngine*.dll"))
                 {
+                    string simpleName = System.IO.Path.GetFileNameWithoutExtension(dll);
+                    if (EngineAssemblyAllowlist != null && !EngineAssemblyAllowlist(simpleName))
+                        continue;   // 未启用模块：不加载其程序集（避免模块初始化器/节点类型进入进程）
                     try { System.Reflection.Assembly.Load(System.Reflection.AssemblyName.GetAssemblyName(dll)); }
                     catch { /* 依赖缺失 / 非托管：跳过该模块 */ }
                 }
@@ -196,7 +236,13 @@ namespace StoneEngine.SceneAssets
             foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
             {
                 Type[] types;
-                try { types = asm.GetTypes(); }
+                try
+                {
+                    string? assemblyName = asm.GetName().Name;
+                    if (EngineAssemblyAllowlist != null && assemblyName != null && !EngineAssemblyAllowlist(assemblyName))
+                        continue;   // 未启用模块（或白名单外程序集）：不出现在候选节点类型中
+                    types = asm.GetTypes();
+                }
                 catch { continue; }   // ReflectionTypeLoadException 等：跳过该程序集
                 foreach (var t in types)
                 {
@@ -322,8 +368,11 @@ namespace StoneEngine.SceneAssets
                 node.AddChild(BuildNode(childData, warnings));
             }
 
-            var trigger = node.GetComponent<StoneEngine.Triggers.Trigger>();
-            if (trigger != null) TriggerCallbackBinding.Attach(trigger);
+            // ★ task-7：SceneAssets 不引用 Triggers 可选模块；旧实现在此直接调用 TriggerCallbackBinding.Attach。
+            //   现在改为：Triggers 模块在程序集初始化时订阅 NodeBuilt（每节点挂接，保持直接 BuildNode 的宿主/
+            //   自检行为一致）；运行期 SceneAssetScene 另经 EngineModuleRegistry.OnSceneInitialized 调用
+            //   TriggerCallbackBinding.Bind 兜底（Attach 幂等）。
+            NodeBuilt?.Invoke(node);
             return node;
         }
 

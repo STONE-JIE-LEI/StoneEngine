@@ -60,63 +60,6 @@ namespace StoneEngine.Animation
     }
 
     /// <summary>
-    /// 动画事件：在 Clip 的指定时间点触发的命名事件。
-    /// 用于在动画播放过程中触发音效、特效、逻辑回调等。
-    /// <para>
-    /// <see cref="Name"/> 语义为<b>目标方法名</b>（Unity 式：触发时在挂载节点上按名查找脚本方法）；
-    /// <see cref="ArgumentKind"/> + <see cref="Argument"/> 为可编辑参数
-    /// （Int/Float/String 携带值；Node/AnimationEvent 为运行时注入，Argument 为 null）。
-    /// </para>
-    /// </summary>
-    public readonly struct AnimationEvent
-    {
-        /// <summary>事件触发的时间点（秒，相对 Clip 起点的绝对时间，不受循环模式影响）。</summary>
-        public readonly float Time;
-
-        /// <summary>事件名称 / 目标方法名，由调用方自行约定含义。</summary>
-        public readonly string Name;
-
-        /// <summary>可选用户数据，便于在事件回调中携带上下文（旧字段，语义不变）。</summary>
-        public readonly object? Payload;
-
-        /// <summary>参数种类（<see cref="ScriptEventArgumentKind.None"/> = 无参方法）。</summary>
-        public readonly ScriptEventArgumentKind ArgumentKind;
-
-        /// <summary>
-        /// 参数值（Int → 装箱 int / Float → float / String → string；
-        /// <b>Node 与 AnimationEvent 为运行时注入</b>，此处恒为 null）。
-        /// </summary>
-        public readonly object? Argument;
-
-        public AnimationEvent(float time, string name, object? payload = null)
-        {
-            if (time < 0f)
-                throw new ArgumentException($"Invalid event time '{time}': time must be >= 0.", nameof(time));
-            Time = time;
-            Name = name ?? string.Empty;
-            Payload = payload;
-            ArgumentKind = ScriptEventArgumentKind.None;
-            Argument = null;
-        }
-
-        /// <summary>带参数种类的事件（.anim 数据层使用；向后兼容旧 ctor）。</summary>
-        public AnimationEvent(float time, string name, ScriptEventArgumentKind kind, object? argument)
-        {
-            if (time < 0f)
-                throw new ArgumentException($"Invalid event time '{time}': time must be >= 0.", nameof(time));
-            Time = time;
-            Name = name ?? string.Empty;
-            Payload = null;
-            ArgumentKind = kind;
-            Argument = argument;
-        }
-
-        public override string ToString() => ArgumentKind == ScriptEventArgumentKind.None
-            ? $"Event({Name}@{Time:F3}s)"
-            : $"Event({Name}@{Time:F3}s, {ArgumentKind}={Argument})";
-    }
-
-    /// <summary>
     /// 动画剪辑：一组有序的帧 + 播放参数 + 事件列表。
     /// 该类为不可变数据容器：创建后帧序列与参数不可修改，便于多实例共享同一 Clip。
     /// </summary>

@@ -128,6 +128,9 @@ namespace StoneEngine.Editor.Play
 
                 Console.WriteLine($"[构建] 工程：{project.Name}（{project.RootPath}）");
                 Console.WriteLine($"[构建] 入口场景：{entryRelative} · 配置：{config} · 构建配置：{profile.Name}");
+                Console.WriteLine("[构建] 模块：" + (manifest.EnabledModules == null
+                    ? "legacy（未配置，按全量模块构建）"
+                    : string.Join("、", manifest.EnabledModules)));
                 Console.WriteLine($"[构建] 输出目录：{PlayBuildPaths.ResolveOutputDirectory(project.RootPath, project.Name, config)}");
 
                 PlayBuildResult result = PlayBuildService.Build(request);

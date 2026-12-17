@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using StoneEngine.Animation;
 using StoneEngine.GUI;
 using StoneEngine.Nodes;
@@ -14,6 +13,12 @@ namespace StoneEngine.SceneAssets
     /// <para>
     /// <c>.gui</c> 里只存方法名；本类在事件发生点用 <see cref="ScriptEventMethodReflection"/> 重新解析目标
     /// （脚本热重载后仍生效），支持无参与 <c>(Node)</c> 两种签名，<c>Node</c> 参数注入 GUIDesktop 节点。
+    /// </para>
+    /// <para>
+    /// ★ 模块归属：本文件原在 <c>StoneEngine.SceneAssets</c>，现迁入可选模块 <c>StoneEngine.GUI</c>
+    /// （保留原 namespace 以兼容 Editor / ConsoleVerify 调用点）。安装入口由
+    /// <c>GuiEngineModule</c> 的 <c>[ModuleInitializer]</c> 负责：GUI 模块程序集被加载时即把本桥
+    /// 装进 <see cref="UIDesktop.DefaultEventDispatcher"/>；SceneAssets 不再引用 GUI。
     /// </para>
     /// </summary>
     public sealed class GuiEventBridge : IGuiEventDispatcher
@@ -124,16 +129,6 @@ namespace StoneEngine.SceneAssets
                 }
             }
             return false;
-        }
-    }
-
-    /// <summary>SceneAssets 加载时把 <see cref="GuiEventBridge"/> 装进 GUI 模块（无需宿主手动接线）。</summary>
-    internal static class GuiEventBridgeInstaller
-    {
-        [ModuleInitializer]
-        internal static void Install()
-        {
-            UIDesktop.DefaultEventDispatcher ??= new GuiEventBridge();
         }
     }
 }

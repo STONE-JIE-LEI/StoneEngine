@@ -3,13 +3,17 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using StoneEngine.Animation;
 using StoneEngine.Core;
-using StoneEngine.Script;
 
 namespace StoneEngine.SceneAssets
 {
     /// <summary>
     /// <b>动画事件派发器</b>：订阅 <see cref="AnimationPlayer.EventTriggered"/>，
     /// 把「播放到时间点」的事件解析为「节点上脚本方法的反射调用」（Unity 式 AnimationEvent 运行时）。
+    /// <para>
+    /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.Animation</c>
+    /// （保留原 namespace）；仍通过 <see cref="ScriptEventMethodReflection"/> 做脚本/组件回调解析，
+    /// 因此 Animation 项目引用 SceneAssets（方向为「可选模块 → 基础设施」，不再成环）。
+    /// </para>
     /// <para>
     /// 关键约束：① <b>幂等订阅</b>（场景重建会重复 Attach，先 <c>-=</c> 再 <c>+=</c>）；
     /// ② 实例<b>每次触发时重新解析</b>（脚本热重载会重建实例，禁缓存）；
@@ -55,10 +59,10 @@ namespace StoneEngine.SceneAssets
                 return;
             }
 
-            // 注入源：脚本实例与组件实例都传引擎真实 Node（★ 2026-10-10 已删除 ScriptNode 门面轨道）
-            object? nodeArg = instance is StoneEngine.Script.API.ScriptBehaviour behaviour
-                ? behaviour.BoundNode
-                : (object?)_animator.MountNode;
+            // 注入源：脚本实例与组件实例都传引擎真实 Node（★ 2026-10-10 已删除 ScriptNode 门面轨道）。
+            // ★ ScriptBehaviour.BoundNode 恒等于其挂载节点，而 TryFindMethod 只在 _animator.MountNode 上查找，
+            //   因此直接传 MountNode 即可，无需在此引用 Script.API（避免 Animation 编译期依赖 Script）。
+            object? nodeArg = _animator.MountNode;
             if (!ScriptEventMethodReflection.BuildArguments(method!, in evt, nodeArg, out var args, out var argError))
             {
                 if (_warned.Add($"{evt.Name}|args"))

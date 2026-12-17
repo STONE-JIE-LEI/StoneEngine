@@ -121,7 +121,7 @@ Debug/Release 分目录（`Builds/Debug`、`Builds/Release`），临时目录为
 
 - 构建正常输出之外再生成 `<输出>-packages/`：
   - `StoneEngine.Launcher.exe`（框架依赖启动壳）；
-  - `engine.sepkg`：`PlayerHost` + 引擎依赖，入口 `StoneEngine.Player.exe`；
+  - `engine.sepkg`：按工程模块配置裁剪后的引擎文件 + 依赖，入口 `StoneEngine.Player.exe`；
   - `<项目名>.segpkg`：`game.json` + `Content/Scenes/Scripts/build-info/game.ico`，入口 `game.json`。
 - 包根 `package.json` 记录 kind/name/version/entry/fileCount/totalBytes；`StoneEngine.Packaging`
   负责创建、校验与 zip-slip 安全解压。
@@ -129,7 +129,9 @@ Debug/Release 分目录（`Builds/Debug`、`Builds/Release`），临时目录为
   启动 Player 时传 `--manifest <game>/game.json`，其余 `--validate/--smoke/--input-probe` 透传。
 - Player 的 `EngineGame.RunningDirectory` 可指向游戏数据根，Content/Scenes/Scripts/存档
   都从游戏包目录读取（不依赖 exe 目录）；游戏包更新时 Launcher 保留旧 `Saves/`。
-- 限制：Launcher 为框架依赖（需 .NET 8）；引擎包按完整 PlayerHost 打包（含 BuildTools）。
+- 限制：Launcher 为框架依赖（需 .NET 8）；引擎包按工程 `EnabledModules` 过滤（含 BuildTools）；
+  未启用模块的 DLL 不进入 `engine.sepkg`。模块裁剪与依赖闭包见
+  [21-engine-module-config.md](21-engine-module-config.md)。
 
 ## 4. `game.json` 契约
 
@@ -175,6 +177,8 @@ Debug/Release 分目录（`Builds/Debug`、`Builds/Release`），临时目录为
   `EngineSettings`（引擎级运行配置）。老工程缺字段时走默认值，不需要迁移。
 - `EngineSettings` 由编辑器「运行 → 引擎设置...」面板维护；只存可写 `[SceneProperty]`，
   只读状态与编辑器专用状态不落盘。Player 在装载场景前应用。
+- `EnabledModules` 是工程模块接入清单（`null` = 旧输出全量兼容）；构建写入有效闭包，
+  Player 仅加载清单中启用的可选模块。
 - `graphicsProfile` 支持 `HiDef`/`Reach`，仅 F5/Player 启动时生效；编辑器预览不重建图形设备。
 
 ### 4.4 构建缓存与耗时（2026-10-21）
@@ -182,6 +186,7 @@ Debug/Release 分目录（`Builds/Debug`、`Builds/Release`），临时目录为
 - `PlayerPublish`：自包含 Player 按 PlayerHost 指纹 + 脚本密钥缓存，命中时直接从缓存硬链接；
 - `ScriptPackages`：加密脚本包按脚本内容哈希复用 `.spak`/密钥源码；
 - `EnginePackages`：引擎包按最终引擎文件指纹复用，避免每次 200MB ZIP；
+- 上述缓存键都包含模块签名（`EngineModuleCatalog.GetSignature`）；单文件发布不支持显式模块子集裁剪。
 - 构建日志输出 `[耗时]` 分段；
 - 缓存目录 `%LOCALAPPDATA%\StoneEngine\BuildCache`；删除可强制冷构建；
 - 同一工程实测：冷构建约 44s，热构建约 12s（含分发包）。

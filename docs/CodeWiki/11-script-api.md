@@ -8,8 +8,11 @@
 
 ## 概述
 
-脚本已升级为**引擎全量直连**：可直接 `using` 全部引擎程序集并使用真实类型
-（`Node` / `Scene` / `Component` / `Transform` / `RigidBody2D` …）。
+脚本支持**按已接入模块直连引擎真实类型**：可直接 `using` 当前工程
+`EnabledModules` 启用的引擎程序集（`Node` / `Scene` / `Component` / `Transform` 始终可用；
+`RigidBody2D` 等需要对应模块已启用）。未启用模块不会进入脚本工程/运行时 Roslyn 引用集，
+会得到编译期 CS0234/CS0246——这是 csproj 的 ProjectReference 配置，不是沙箱或运行时拦截。
+模块配置见 [21-engine-module-config.md](21-engine-module-config.md)。
 旧的简称 `SE` 门面已移除；全局脚本环境通过 `ScriptEnvironment` 访问。
 
 **2026-12-01 架构调整 —— 编译期不再做任何代码检查**：沙箱扫描器（`DangerousApiScanner`）、
@@ -264,7 +267,6 @@ IO、反射、线程、网络、`unsafe` 全部可用。
 | `Enabled` | `public bool Enabled { get; set; }` | 是否启用（禁用后 Single) / Single) 不再被驱动）。 |
 | `GameHost` | `public StoneEngine.IGameHost GameHost { get; }` | 本脚本激活时的宿主门面（实例上下文快照；全局脚本与行为脚本一致可用）。 与 的区别：本属性是激活期快照， 热重载 / 节点脱树后依然可读；静态门面返回的是当前运行态。★ 结束运行请调用 （可被宿主拦截）， 不要绕过门面去关进程——编辑器视口预览与编辑器共用同一个进程。 |
 | `Name` | `public string Name { get; set; }` | 脚本名称（默认取类型名）。 |
-| `StateMachine` | `public StoneEngine.Animation.AnimationStateMachineComponent StateMachine { get; }` | 本节点的动画状态机组件（未挂载或未挂该组件返回 null）。 |
 | `Add` | `public T Add<T>() where T : class, StoneEngine.Components.IComponent, new()` | 给本节点添加组件（未挂载返回 null）。 |
 | `AddBehaviour` | `public T AddBehaviour<T>() where T : ScriptBehaviour, new()` | 在本节点上挂一个行为脚本。 用法：AddBehaviour<WeaponController>(); |
 | `After` | `public void After(float seconds, Action action)` | 延迟 seconds 秒后在主线程调用一次 action。 与 同一条引擎侧调度链；脚本销毁不会取消已排队的回调（与 Defer 语义一致）。 |
@@ -314,7 +316,7 @@ IO、反射、线程、网络、`unsafe` 全部可用。
 | `Reload` | `public static void Reload()` | 触发热重载（编译失败时保留旧脚本运行）。 |
 | `TryGetBehaviour` | `public static bool TryGetBehaviour(string scriptTypeFullName, StoneEngine.Nodes.Node node, ScriptBehaviour instance)` |  |
 | `AdditionalReferencePaths` | `public List<string> AdditionalReferencePaths { get; set; }` | 额外放行的程序集完整路径（非引擎程序集但脚本需要的DLL）。 |
-| `AllowedAssemblyNames` | `public List<string> AllowedAssemblyNames { get; set; }` | 额外放行的程序集精确名集合（不含 .dll）。 ★ 精确匹配，不是前缀匹配：前缀会把 StoneEngineXxx 之类第三方程序集一并放行。引擎程序集（StoneEngine.*）由 ScriptReferencePolicy动态发现， 无需在此列出 —— 这正是「引擎新增功能零成本对脚本开放」的来源。2026-11-30 起脚本不再做代码内容检查：只要某个 DLL 进了引用集，脚本就能用它的 全部类型与命名空间。要把自研/第三方库开放给脚本，往这里加名字即可。 |
+| `AllowedAssemblyNames` | `public List<string> AllowedAssemblyNames { get; set; }` | 额外放行的程序集精确名集合（不含 .dll）。 ★ 精确匹配，不是前缀匹配：前缀会把 StoneEngineXxx 之类第三方程序集一并放行。 为 null（旧工程/模板/无工程）时，引擎程序集（StoneEngine.*） 由 ScriptReferencePolicy 动态发现，无需在此列出；设置了 时， 引擎程序集以模块 scope 为硬上限（这里写未启用模块名也不会放行），本集合只用于额外第三方程序集。2026-11-30 起脚本不再做代码内容检查：只要某个 DLL 进了引用集，脚本就能用它的 全部类型与命名空间。要把自研/第三方库开放给脚本，往这里加名字即可。 |
 | `AutoReload` | `public bool AutoReload { get; set; }` | 是否启用文件监视自动热重载（默认 true）。 |
 | `BclAssemblyPrefixes` | `public List<string> BclAssemblyPrefixes { get; set; }` | BCL 程序集名前缀（仅用于 BCL —— 它们的程序集名天然以这些开头）。 ★ 原先含 MonoGame / Microsoft.Xna.Framework，已移除：前缀会匹配 Content.Pipeline 等构建期程序集，不应放行给脚本。MonoGame.Framework 由 ScriptReferencePolicy 显式添加。 |
 | `CreateDirectoryIfMissing` | `public bool CreateDirectoryIfMissing { get; set; }` | 脚本目录不存在时是否自动创建（默认 true；加密包模式下不创建）。 |
@@ -323,6 +325,7 @@ IO、反射、线程、网络、`unsafe` 全部可用。
 | `Instance` | `public static ScriptOptions Instance { get; }` | 全局脚本配置单例（默认实例，可现场修改字段后生效）。 |
 | `Mode` | `public ScriptSourceMode Mode { get; set; }` | 脚本来源模式（默认 Auto）：有包走包、无包走明文目录。 显式设为 PlainFiles 可强制忽略已嵌入的包（调试用）。 |
 | `PackageKeyOverride` | `public byte[] PackageKeyOverride { get; set; }` | 手动注入的脚本包解密密钥（32 字节）。留空则自动反射读取构建期生成的 ScriptPackageKey 常量类。仅用于自定义打包/分发流程。 |
+| `ReferenceScope` | `public Sandbox.ScriptReferenceScope ReferenceScope { get; set; }` | 脚本引用范围（当前工程/构建启用的引擎模块程序集 + 模块额外程序集，如 Physics 的 Aether.Physics2D）。 null = 不裁剪，允许动态发现的全部 StoneEngine* 程序集（旧工程、模板脚本、无工程/自检兼容行为）。 宿主在打开工程、模块配置变更、Player 启动或构建校验前通过 设置本属性；设置后必须调用 ，使引擎程序集发现缓存与 MetadataReference 缓存失效。 引用集与 ALC 放行判定（）共用本范围。 |
 | `ReloadDebounceMs` | `public int ReloadDebounceMs { get; set; }` | 文件变更后的防抖毫秒数（默认 400；IDE 连续保存时避免重复编译）。 |
 | `ScriptDirectory` | `public string ScriptDirectory { get; set; }` | 脚本源目录（默认 <运行目录>/Scripts；相对路径基于运行目录解析）。 |
 | `ScriptPackagePath` | `public string ScriptPackagePath { get; set; }` | 显式脚本包（.spak）文件路径；留空则从入口程序集的嵌入资源中查找。 用于"单独分发脚本包"的部署方式（热更/分包）。 |

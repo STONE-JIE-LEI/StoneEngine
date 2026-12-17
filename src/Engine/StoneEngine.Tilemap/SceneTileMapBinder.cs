@@ -15,12 +15,16 @@ namespace StoneEngine.SceneAssets
     /// <c>.setmx</c> 字节 → <see cref="SetmxMapLoader"/> 构造 <see cref="TileMapData"/> →
     /// <c>TileMap.SetData(...)</c>（随后渲染器经 <c>DataChanged</c> 自动重装瓦片集纹理）。
     /// <para>
-    /// 与 <see cref="SceneTextureBinder"/> / <see cref="SceneFontBinder"/> / <see cref="SceneAnimationBinder"/>
+    /// 与 <c>SceneTextureBinder</c> / <c>SceneFontBinder</c> / <c>SceneAnimationBinder</c>
     /// 并列：<b>文档只存名字，IO 与解析集中在绑定器</b>。未启用资源管理器 / 资源缺失时只记告警，不抛异常。
     /// </para>
     /// <para>
     /// 编辑器把"必备组件"（<see cref="TileMapRenderer"/>）写进 .scene.json 后，如果没有本绑定器，
     /// TileMap 节点就只是"有个渲染器但没有任何地图数据"——检查器里能选地图却什么也不会发生。
+    /// </para>
+    /// <para>
+    /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.Tilemap</c>
+    /// （保留原 namespace）；由 Tilemap 模块的 <c>IEngineModule.OnSceneInitialized</c> 调用。
     /// </para>
     /// </summary>
     public static class SceneTileMapBinder

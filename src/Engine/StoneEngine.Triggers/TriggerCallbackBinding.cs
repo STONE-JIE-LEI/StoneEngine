@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using StoneEngine;
 using StoneEngine.Animation;
 using StoneEngine.Nodes;
-using StoneEngine.Script.API;
 using StoneEngine.Triggers;
 
 namespace StoneEngine.SceneAssets
@@ -14,10 +15,31 @@ namespace StoneEngine.SceneAssets
     /// 场景里只保存方法名（<see cref="Trigger.EnterCallback"/> 等）；C# delegate 永不序列化。
     /// 运行时在事件发生点重新解析目标方法，因此脚本热重载后仍能找到新方法。
     /// </para>
+    /// <para>
+    /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.Triggers</c>
+    /// （保留原 namespace）；<c>SceneBuilder</c> 不再在 BuildNode 里直接 Attach，
+    /// 改由 Triggers 模块的 <c>IEngineModule.OnSceneInitialized</c> 调用 <see cref="Bind"/> 统一挂接。
+    /// </para>
     /// </summary>
     public static class TriggerCallbackBinding
     {
         private static readonly ConditionalWeakTable<Trigger, object> Attached = new();
+
+        /// <summary>
+        /// 为场景内全部 <see cref="Trigger"/> 挂接 Enter/Stay/Exit 回调桥（幂等；场景装配完成后由模块 hook 调用）。
+        /// </summary>
+        /// <param name="game">宿主游戏（保留参数以与其它模块 binder 的 Bind 签名一致；本方法暂不使用）。</param>
+        /// <param name="scene">目标场景（null 时静默返回）。</param>
+        /// <param name="warnings">告警收集（保留参数以与其它 binder 一致；当前无告警产出）。</param>
+        public static void Bind(EngineGame? game, Scene? scene, List<string>? warnings = null)
+        {
+            if (scene == null) return;
+            foreach (Node node in Scene.EnumerateAllNodesRecursive(scene))
+            {
+                Trigger? trigger = node.GetComponent<Trigger>();
+                if (trigger != null) Attach(trigger);
+            }
+        }
 
         /// <summary>为场景构建出的 Trigger 挂接回调桥（每个实例只挂一次）。</summary>
         public static void Attach(Trigger trigger)

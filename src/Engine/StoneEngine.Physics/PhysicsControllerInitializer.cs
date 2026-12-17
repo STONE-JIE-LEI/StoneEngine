@@ -24,5 +24,15 @@ namespace StoneEngine.Physics
             var controller = new PhysicsController(engineGame);
             engineGame.Components.Add(controller);
         }
+
+        /// <summary>
+        /// 把场景文档的物理开关应用到当前全局物理控制器（由 SceneAssetScene 在根场景初始化时调用）。
+        /// 控制器尚未创建（未注册/未初始化）时静默忽略。
+        /// </summary>
+        public void SetScenePhysicsEnabled(bool enabled)
+        {
+            PhysicsController? controller = PhysicsController.Instance;
+            if (controller != null) controller.Enabled = enabled;
+        }
     }
 }

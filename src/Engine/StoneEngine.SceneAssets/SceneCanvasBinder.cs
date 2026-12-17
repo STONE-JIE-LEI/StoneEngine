@@ -1,9 +1,8 @@
-﻿using StoneEngine;
+using StoneEngine;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Core;
 using StoneEngine.Rendering.Canvas;
 using StoneEngine.Rendering.Text;
-using StoneEngine.Resources;
 using System;
 using System.Collections.Generic;
 using System.Text;

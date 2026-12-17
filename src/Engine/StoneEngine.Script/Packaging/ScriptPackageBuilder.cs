@@ -1,5 +1,6 @@
 using System.Text;
 using StoneEngine.Core;
+using StoneEngine.Script.Sandbox;
 
 namespace StoneEngine.Script.Packaging
 {
@@ -7,7 +8,7 @@ namespace StoneEngine.Script.Packaging
     /// 脚本包 <c>.spak</c> 构建器：把脚本源目录下的 <c>*.cs</c> 收集、构建期校验（fail-fast）
     /// 后逐条 AES-GCM 加密，输出单一二进制容器。
     /// <para>
-    /// 校验复用运行期同一份 <see cref="ScriptCompiler.CompileFromMemory"/> 完整管线
+    /// 校验复用运行期同一份 <c>ScriptCompiler.CompileFromMemory</c> 完整管线
     /// （语法 + 引用集），保证构建期与运行期一致：<b>编译不过的脚本</b>在构建阶段即中断
     /// （MSBuild Exec 非零退出），不会流到玩家机器上才报错。
     /// </para>
@@ -42,7 +43,7 @@ namespace StoneEngine.Script.Packaging
         /// <summary>
         /// 打包（含构建期校验 fail-fast）。
         /// <para>
-        /// 校验走 <see cref="ScriptCompiler.CompileFromMemory"/> 完整管线：
+        /// 校验走 <c>ScriptCompiler.CompileFromMemory</c> 完整管线：
         /// 危险 API 语法扫描 + <b>语义级成员访问链逐段扫描</b>（全限定名/别名 using/类型限定名均不逃逸）
         /// + 沙箱引用白名单编译——语法错误与违规 API 在构建期一并中断（MSBuild Exec 非零退出），
         /// 不会流到玩家机器上才报 <c>SE9104</c>。
@@ -50,6 +51,26 @@ namespace StoneEngine.Script.Packaging
         /// </summary>
         public static bool TryBuild(string sourceDir, byte[] key, out byte[]? package,
             out IReadOnlyList<ScriptCompileError> errors)
+            => TryBuild(sourceDir, key, null, out package, out errors);
+
+        /// <summary>
+        /// 打包（含构建期校验 fail-fast），并显式指定脚本引用范围。
+        /// <para>
+        /// 与生成脚本 csproj / 运行期 Roslyn 使用同一份 <see cref="ScriptReferenceScope"/>：
+        /// 已启用模块的程序集与模块额外程序集（如 Physics → Aether.Physics2D）才能被脚本引用；
+        /// 在编辑器后台构建中显式传入可避免与 UI 线程热重载改写全局 <see cref="ScriptOptions.ReferenceScope"/> 的竞态。
+        /// </para>
+        /// </summary>
+        /// <param name="sourceDir">脚本源目录。</param>
+        /// <param name="key">AES-GCM 密钥（32 字节）。</param>
+        /// <param name="package">成功时输出的包字节；空目录为空数组。</param>
+        /// <param name="errors">编译失败时的错误集合。</param>
+        /// <param name="scope">
+        /// 引用范围；<c>null</c> = 取 <see cref="ScriptOptions.ReferenceScope"/>
+        /// （也为 null 时保持旧行为：全部动态发现）。
+        /// </param>
+        public static bool TryBuild(string sourceDir, byte[] key, ScriptReferenceScope? scope,
+            out byte[]? package, out IReadOnlyList<ScriptCompileError> errors)
         {
             package = null;
             var sources = CollectSources(sourceDir);
@@ -59,7 +80,7 @@ namespace StoneEngine.Script.Packaging
                 return true;   // 空脚本目录：允许打空包（运行时视为空编译）
             }
 
-            var compilation = new ScriptCompiler().CompileFromMemory(sources);
+            var compilation = new ScriptCompiler().CompileFromMemory(sources, scope);
             if (!compilation.Success)
             {
                 errors = compilation.Errors;

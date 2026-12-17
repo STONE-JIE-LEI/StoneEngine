@@ -1,22 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using Microsoft.Xna.Framework;
-using StoneEngine.AI;
-using StoneEngine.Audio;
 using StoneEngine.Core;
-using StoneEngine.Physics;
-using StoneEngine.Particles;
+using StoneEngine.Modules;
 using StoneEngine.Rendering;
 using StoneEngine.Rendering.PostProcessing;
 using StoneEngine.Rendering.Shader;
 using StoneEngine.Rendering.Sprites;
 using StoneEngine.Resources;
 using StoneEngine.Runtime;
-using StoneEngine.Save;
 using StoneEngine.SceneAssets;
 using StoneEngine.Script;
-using StoneEngine.Triggers;
 
 namespace StoneEngine.Player
 {
@@ -45,16 +42,6 @@ namespace StoneEngine.Player
         private readonly string? _shotPath;
         private readonly int _shotFrame;
         private readonly bool _renderProbe;
-        private readonly bool _noUi;
-        private readonly bool _guiResizeTest;
-        private int _guiResizeTestTick;
-
-        /// <summary>真窗口缩放的目标尺寸（0 = 不跑真窗口阶段）；由 <see cref="RunGuiResizeTest"/> 设定。</summary>
-        private int _guiResizeTargetW;
-        private int _guiResizeTargetH;
-        private StoneEngine.GUI.Control? _guiResizeProbe;
-        private Microsoft.Xna.Framework.Point _guiResizeProbeLoc;
-        private Microsoft.Xna.Framework.Point _guiResizeProbeSize;
         private int _shotTick;
         /// <summary>--shot：等到 Draw 末尾（Present 之前）再回读后缓冲。</summary>
         private bool _shotRequested;
@@ -63,8 +50,7 @@ namespace StoneEngine.Player
 
         public SceneProjectGame(GameProjectManifest manifest, int smokeFrames = 0, bool inputProbe = false,
             string? dataRoot = null, ScriptedInputScript? inputScript = null,
-            string? shotPath = null, int shotFrame = 30, bool renderProbe = false, bool noUi = false,
-            bool guiResizeTest = false)
+            string? shotPath = null, int shotFrame = 30, bool renderProbe = false)
             : base((manifest ?? throw new ArgumentNullException(nameof(manifest)))
                 .Window.ToStartConfig(manifest.ProjectName))
         {
@@ -83,8 +69,6 @@ namespace StoneEngine.Player
             _shotPath = shotPath;
             _shotFrame = Math.Max(1, shotFrame);
             _renderProbe = renderProbe;
-            _noUi = noUi;
-            _guiResizeTest = guiResizeTest;
             if (shotPath != null || renderProbe)
                 StoneEngine.Rendering.RenderManager.GeometryDebugFrames = renderProbe ? 200 : 0;
             if (inputScript != null)
@@ -110,6 +94,13 @@ namespace StoneEngine.Player
                     Path.Combine(RunningDirectory, manifest.ScriptPackageFile);
             }
 
+            // ★ 可选模块裁剪后的脚本引用范围：必须与 manifest.EnabledModules 一致，并在首次编译/ALC 加载之前
+            //   设置 + 失效缓存（legacy null → 全量，兼容旧工程）。脚本编译、热重载与运行期白名单共用同一 scope。
+            StoneEngine.Script.ScriptOptions.Instance.ReferenceScope =
+                StoneEngine.Script.Sandbox.ScriptReferenceScope.FromEnabledModules(_manifest.EnabledModules);
+            StoneEngine.Script.Sandbox.ScriptReferencePolicy.BumpVersion();
+
+            // 必选/基础设施服务在这里注册；9 个可选模块的 initializer 由 EngineModuleRegistry 按已加载模块追加。
             RegisterServices();
 
             if (_smokeFrames > 0)
@@ -148,18 +139,6 @@ namespace StoneEngine.Player
                 Environment.Exit(0);
             };
 
-            // 自检：--gui-resize-test 关窗体 → 触发重适配 → 断言仍隐藏（窗口 resize 不能复活已关闭的窗体）。
-            // 另含"真窗口缩放"两阶段：先 ApplyChanges 改后备缓冲，再隔几帧断言布局已跟随新尺寸。
-            if (_guiResizeTest)
-            {
-                Ticking += (_, _) =>
-                {
-                    int tick = ++_guiResizeTestTick;
-                    if (tick == 20) { RunGuiResizeTest(); return; }
-                    if (_guiResizeTargetW > 0 && tick == 26) VerifyLiveResize();
-                };
-            }
-
             // 诊断：--probe 在第 10 帧打印一次渲染状态（场景/主相机/清屏色/精灵计数）。
             if (_renderProbe)
             {
@@ -168,6 +147,14 @@ namespace StoneEngine.Player
                     if (++_probeTick < 10 || _renderProbeDumped) return;
                     _renderProbeDumped = true;
                     DumpRenderProbe("probe");
+                    if (_shotPath == null)
+                    {
+                        // --probe 是一次性诊断：打印完（GUI 模块的 GUI 段由 OnTick 同帧先行输出）即安全退出，
+                        // 避免验证脚本/CI 在无人关闭窗口时悬挂；与 --shot 同给时以 --shot 的取证帧退出为准。
+                        PumpDebugLog();
+                        PlayerLog.Info("PLAYER_PROBE_PASS");
+                        Environment.Exit(0);
+                    }
                 };
             }
 
@@ -187,7 +174,9 @@ namespace StoneEngine.Player
             // WinExe 没有控制台，否则用户看不到脚本是否真的创建。
             Ticking += (_, _) =>
             {
-                if (++_debugPumpTick % 10 != 0) return;
+                // 首帧也泵一次：可选模块在 OnEngineStarting / 首个 OnTick 的引擎级诊断（音频解析器、
+                // 粒子/物理配置）能立刻出现在 player.log；之后仍每 10 帧泵一次。
+                if (++_debugPumpTick != 1 && _debugPumpTick % 10 != 0) return;
                 PumpDebugLog();
             };
 
@@ -255,18 +244,17 @@ namespace StoneEngine.Player
         /// </summary>
         private void RegisterServices()
         {
+            // 必选模块（渲染/脚本/资源管理）+ 基础设施服务：Player 直接引用，始终启用。
             Services.AddService(typeof(IRenderManagerInitializer), new RenderManagerInitializer());
             Services.AddService(typeof(ICameraFactory), new Camera2DFactory());
-            Services.AddService(typeof(IAudioSystemInitializer), new AudioSystemInitializer());
             Services.AddService(typeof(IInputPipelineInitializer), new InputPipelineInitializer());
             Services.AddService(typeof(IResourceManagerInitializer), new ResourceManagerInitializer());
             Services.AddService(typeof(IScriptSystemInitializer), new ScriptManagerInitializer());
-            Services.AddService(typeof(IPhysicsControllerInitializer), new PhysicsControllerInitializer());
-            Services.AddService(typeof(ITriggerSystemInitializer), new TriggerSystemInitializer());
-            Services.AddService(typeof(IParticleSystemInitializer), new ParticleSystemInitializer());
-            // 启用 AI 系统：寻路请求队列随帧推进（AISystem 进 Components 并由 Services 定位）
-            Services.AddService(typeof(IAISystemInitializer), new AISystemInitializer());
-            Services.AddService(typeof(ISaveSystemInitializer), new SaveSystemInitializer());
+
+            // 可选模块（audio/physics/animation/particles/triggers/tilemap/gui/ai/save）：
+            // 仅已加载并自注册到 EngineModuleRegistry 的模块会注册自己的 Initializer（音频/物理/触发器/粒子/AI/存档）。
+            // 未启用的模块 DLL 未被加载 ⇒ 对应服务不存在 ⇒ 引擎按既有约定静默禁用对应子系统。
+            EngineModuleRegistry.RegisterServices(this);
         }
 
         /// <summary>把引擎 DebugLog 的新条目汇入 player.log（脚本创建/编译/绑定诊断的唯一可见出口）。</summary>
@@ -310,16 +298,6 @@ namespace StoneEngine.Player
                                    $"sizeMode={sprite.SizeMode} sizeAbs={sprite.SizeAbsolute} " +
                                    $"tex={(sprite.Texture == null ? "<null>" : sprite.Texture.Width + "x" + sprite.Texture.Height)}");
                 }
-                if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is { } ui)
-                {
-                    PlayerLog.Info($"[Probe/{tag}] ui node={node.Name} asset={ui.GuiAsset} " +
-                                   $"surface={ui.SurfaceSizeOverride} desktop={(ui.Desktop == null ? "<null>" : ui.Desktop.Width + "x" + ui.Desktop.Height)}");
-                    if (ui.Desktop != null)
-                    {
-                        foreach (StoneEngine.GUI.Control control in ui.Desktop.Controls)
-                            DumpControl(control, tag, 1);
-                    }
-                }
             }
             PlayerLog.Info($"[Probe/{tag}] nodes={nodes} sprites={sprites} visible={visibleSprites} textures={textures}");
             if (RenderManager is StoneEngine.Rendering.RenderManager rm)
@@ -334,157 +312,40 @@ namespace StoneEngine.Player
         private static IEnumerable<StoneEngine.Nodes.Node> EnumerateAllNodes(Scene scene)
             => StoneEngine.Scene.EnumerateAllNodesRecursive(scene);
 
-        private void DumpControl(StoneEngine.GUI.Control control, string tag, int depth)
+        /// <summary>
+        /// 只扫描当前已加载的引擎程序集（并排除未启用模块程序集），替代会加载目录内全部
+        /// <c>StoneEngine*.dll</c> 的 <see cref="SceneComponentRegistry.ScanEngineAssemblies"/>。
+        /// <para>
+        /// 全量宿主目录里同时存在已启用与未启用（或被构建 staging 裁剪掉）的模块 DLL；若按目录扫，
+        /// 会把禁用模块也 <see cref="Assembly.LoadFrom(string)"/> 进来并触发其 <c>[ModuleInitializer]</c>，
+        /// 导致“未启用模块仍生效”。这里只信任 <see cref="EngineModuleHost"/> 按 manifest 加载的可选模块 +
+        /// Player 静态引用链已加载的基础设施/必选模块。
+        /// </para>
+        /// </summary>
+        private static int ScanEnabledEngineAssemblies(SceneComponentRegistry registry, GameProjectManifest manifest,
+            out List<Type> skipped)
         {
-            PlayerLog.Info($"[Probe/{tag}]   {new string(' ', depth * 2)}{control.GetType().Name}/{control.Name} " +
-                           $"bounds=({control.AbsoluteLocation.X},{control.AbsoluteLocation.Y}," +
-                           $"{control.Size.X}x{control.Size.Y}) visible={control.Visible} " +
-                           $"bg={control.BackgroundColor} radius={control.CornerRadius} effect={control.AppearanceEffect.Kind} " +
-                           $"img={(control.BackgroundImage == null ? "-" : control.BackgroundImage.Width + "x" + control.BackgroundImage.Height)}");
-            foreach (StoneEngine.GUI.Control child in control.Controls) DumpControl(child, tag, depth + 1);
-        }
+            skipped = new List<Type>();
+            var enabledAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in EngineModuleCatalog.ResolveEnabled(manifest.EnabledModules))
+            {
+                if (EngineModuleCatalog.Find(id) is { } def) enabledAssemblies.Add(def.AssemblyName);
+            }
 
-        private static int CountChildren(StoneEngine.GUI.Control control)
-        {
             int count = 0;
-            foreach (StoneEngine.GUI.Control child in control.Controls) count += 1 + CountChildren(child);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string? name = assembly.GetName().Name;
+                if (string.IsNullOrEmpty(name) || !name!.StartsWith("StoneEngine", StringComparison.Ordinal)) continue;
+                if (string.Equals(name, "StoneEngine.Editor", StringComparison.OrdinalIgnoreCase)) continue;
+                EngineModuleDefinition? moduleDef = EngineModuleCatalog.FindByAssemblyName(name);
+                if (moduleDef != null && !enabledAssemblies.Contains(name)) continue; // 禁用模块即使被加载也不注册组件
+                if (!seen.Add(name)) continue;
+                count += registry.ScanAssembly(assembly, out List<Type> moduleSkipped);
+                skipped.AddRange(moduleSkipped);
+            }
             return count;
-        }
-
-        /// <summary>
-        /// 自检（<c>--gui-resize-test</c>）：模拟一次窗口 resize（把 UI 重适配到更大的表面），断言两件事：
-        /// <list type="number">
-        /// <item><b>根面板铺满新表面</b>（设计画布尺寸 == 窗口尺寸）—— 不铺满就会出现"放大窗口后 UI 错位"；</item>
-        /// <item><b>子控件保持设计像素</b>（1:1，不随窗口缩放）—— UI 永不缩放的核心契约；</item>
-        /// <item>若有 <see cref="StoneEngine.GUI.GameForm"/>：<see cref="StoneEngine.GUI.GameForm.Hide"/> 后
-        ///   重适配不能把它复活（旧实现重放资产 Visible 会复活已关闭的窗体）。</item>
-        /// </list>
-        /// </summary>
-        /// <summary>
-        /// 自检（<c>--gui-resize-test</c>）：验证"编辑器所见 == Play 所见"的几何契约（2026-12-12 晚改口径）。
-        /// <list type="number">
-        /// <item><b>排版表面 = 设计分辨率</b>（不随窗口变）—— 同一份 .gui 在任何窗口尺寸下布局一致；
-        ///   旧实现把表面塞成窗口尺寸，于是同一控件在小窗口占 77%、在大窗口占 44% ⇒ 编辑/运行两个画面。</item>
-        /// <item><b>子控件保持设计坐标</b>（不因窗口缩放而移位）—— UI 由 UIRenderer 按呈现矩形整体缩放。</item>
-        /// <item><b>真改后备缓冲后</b>：布局仍不变，而呈现矩形（= 世界与 UI 共用的缩放）跟随新窗口。</item>
-        /// </list>
-        /// </summary>
-        private void RunGuiResizeTest()
-        {
-            var scene = Scenes?.Current;
-            if (scene == null) { PlayerLog.Warn("[GuiResizeTest] 没有活动场景"); Environment.Exit(2); return; }
-            foreach (StoneEngine.Nodes.Node node in EnumerateAllNodes(scene))
-            {
-                if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is not { Desktop: { } desktop } ui) continue;
-
-                // —— ① 几何契约：排版表面 == 设计分辨率；子控件设计坐标不变 ——
-                StoneEngine.GUI.Control? root = desktop.Controls.FirstOrDefault();
-                StoneEngine.GUI.Control? probe = root?.Controls.FirstOrDefault(c => c is StoneEngine.GUI.Controls.Button)
-                                                      ?? root?.Controls.FirstOrDefault();
-                Microsoft.Xna.Framework.Point beforeLoc = probe?.Location ?? Microsoft.Xna.Framework.Point.Zero;
-                Microsoft.Xna.Framework.Point beforeSize = probe?.Size ?? Microsoft.Xna.Framework.Point.Zero;
-                StoneEngine.Core.Size2 design = VirtualResolution;
-                bool surfaceIsDesign = desktop.Width == design.Width && desktop.Height == design.Height;   // = 布局空间在设计画布
-                bool rootIsDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
-                // 直接重适配到别的尺寸必须**同时**改回设计分辨率（宿主每帧都在做这件事），
-                // 这里显式验证"重适配不会破坏设计坐标"：改完再让宿主同步回来。
-                ui.RefitToTargetSize(design.Width, design.Height);
-                bool backToDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
-                bool childStable = probe != null && probe.Location == beforeLoc && probe.Size == beforeSize;
-                PlayerLog.Info($"[GuiResizeTest] 设计 {design.Width}x{design.Height}：" +
-                               $"桌面={desktop.Width}x{desktop.Height}（=设计={surfaceIsDesign}） 根={root?.Size}（=设计={rootIsDesign}） " +
-                               $"重适配回设计={backToDesign} 探针={probe?.Location}/{probe?.Size}（设计坐标不变={childStable}）");
-                if (!surfaceIsDesign || !rootIsDesign || !backToDesign || !childStable)
-                {
-                    PlayerLog.Warn("[GuiResizeTest] GUI_RESIZE_LAYOUT_FAIL（排版表面未固定为设计分辨率或子控件被缩放）");
-                    Environment.Exit(3);
-                    return;
-                }
-                PlayerLog.Info("[GuiResizeTest] GUI_RESIZE_LAYOUT_PASS（排版表面恒为设计分辨率 + 子控件保持设计坐标）");
-
-                // —— ② 真窗口缩放：改后备缓冲（用户拖大/最大化的同一条路径），
-                //       断言布局仍按设计分辨率、且呈现矩形（世界/UI 共用的缩放）跟随新窗口。
-                _guiResizeTargetW = design.Width + 53;
-                _guiResizeTargetH = design.Height + 49;
-                _guiResizeProbe = probe;
-                _guiResizeProbeLoc = beforeLoc;
-                _guiResizeProbeSize = beforeSize;
-                Graphics.PreferredBackBufferWidth = _guiResizeTargetW;
-                Graphics.PreferredBackBufferHeight = _guiResizeTargetH;
-                Graphics.ApplyChanges();
-                PlayerLog.Info($"[GuiResizeTest] 已改后备缓冲 → {_guiResizeTargetW}x{_guiResizeTargetH}（等待若干帧后断言）");
-                return;
-            }
-            PlayerLog.Warn("[GuiResizeTest] 场景里没有 UIDesktop");
-            Environment.Exit(2);
-        }
-
-
-        /// <summary>真窗口缩放后的断言：桌面按新表面重排（根面板铺满），子控件仍保持设计像素。</summary>
-        /// <summary>
-        /// 真窗口缩放后的断言（2026-12-12 晚口径）：
-        /// <list type="bullet">
-        /// <item>排版表面与根面板**仍等于设计分辨率**（窗口变大不改布局 —— 这正是"编辑器所见 == Play 所见"）；</item>
-        /// <item>子控件坐标尺寸不变（整体缩放由 UIRenderer 的呈现 blit 完成）；</item>
-        /// <item>呈现矩形跟随新窗口（否则世界与 UI 都不会缩放 = 窗口变大画面不变）。</item>
-        /// </list>
-        /// </summary>
-        /// <summary>
-        /// 真窗口缩放后的断言（2026-12-12 晚口径）：
-        /// <list type="bullet">
-        /// <item>排版表面与根面板<b>仍等于设计分辨率</b>（窗口尺寸变化不改布局 —— 这就是"编辑器所见 == Play 所见"）；</item>
-        /// <item>子控件坐标尺寸不变（整体缩放由 UIRenderer 的呈现 blit 完成）；</item>
-        /// <item>指针缩放 == <c>1 / 呈现缩放</c>（同一份呈现矩形推出来的，鼠标命中才不会偏移）。</item>
-        /// </list>
-        /// <para>★ 不断言"呈现矩形必须等于新窗口尺寸"：真正改变的是后备缓冲，窗口客户端尺寸由
-        ///   宿主/系统决定（实测改 PreferredBackBuffer 后 client 仍是原尺寸），那条断言环境相关。</para>
-        /// </summary>
-        private void VerifyLiveResize()
-        {
-            StoneEngine.GUI.Desktop? desktop = null;
-            foreach (StoneEngine.Nodes.Node node in EnumerateAllNodes(Scenes?.Current))
-            {
-                if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is { Desktop: { } d }) { desktop = d; break; }
-            }
-            if (desktop == null) { PlayerLog.Warn("[GuiResizeTest] 真缩放阶段找不到 Desktop"); Environment.Exit(2); return; }
-            StoneEngine.GUI.Control? root = desktop.Controls.FirstOrDefault();
-            StoneEngine.Core.Size2 design = VirtualResolution;
-            var rm = RenderManager as RenderManager;
-            var pr = rm?.RefreshPresentRect() ?? Microsoft.Xna.Framework.Rectangle.Empty;
-            bool surfaceStaysDesign = desktop.Width == design.Width && desktop.Height == design.Height;
-            bool rootStaysDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
-            bool childStable = _guiResizeProbe != null
-                               && _guiResizeProbe.Location == _guiResizeProbeLoc
-                               && _guiResizeProbe.Size == _guiResizeProbeSize;
-            // 统一模型：指针缩放恒为 1（设计坐标换算交给 Desktop 呈现变换的逆矩阵）；
-            // 真正的缩放是 Presentation（= 呈现矩形 / 设计画布，与世界同源）。
-            float expectScaleX = pr.Width > 0 ? pr.Width / (float)System.Math.Max(1, design.Width) : 1f;
-            float expectScaleY = pr.Height > 0 ? pr.Height / (float)System.Math.Max(1, design.Height) : 1f;
-            var gotScale = desktop.PointerScale;
-            bool pointerConsistent = System.Math.Abs(gotScale.X - 1f) < 1e-3f
-                                     && System.Math.Abs(gotScale.Y - 1f) < 1e-3f;
-            bool presentationOk = System.Math.Abs(desktop.Presentation.ScaleX - expectScaleX) < 1e-2f
-                                  && System.Math.Abs(desktop.Presentation.ScaleY - expectScaleY) < 1e-2f;
-            bool pass = surfaceStaysDesign && rootStaysDesign && childStable && pointerConsistent && presentationOk;
-            PlayerLog.Info($"[GuiResizeTest] 真缩放后 桌面={desktop.Width}x{desktop.Height}（设计={design.Width}x{design.Height}） " +
-                           $"后备缓冲={GraphicsDevice.PresentationParameters.BackBufferWidth}x{GraphicsDevice.PresentationParameters.BackBufferHeight} " +
-                           $"视口={GraphicsDevice.Viewport.Width}x{GraphicsDevice.Viewport.Height} 呈现矩形={pr} " +
-                           $"根={root?.Size} 探针={_guiResizeProbe?.Location}/{_guiResizeProbe?.Size} " +
-                           $"PointerScale={gotScale} 期望={expectScaleX:F4}x{expectScaleY:F4} → " +
-                           (pass ? "GUI_RESIZE_LIVE_PASS" : "GUI_RESIZE_LIVE_FAIL"));
-            Environment.Exit(pass ? 0 : 3);
-        }
-
-        /// <summary>在控件树里深度查找第一个 GameForm（窗体通常挂在根 Panel 下）。</summary>
-        private static StoneEngine.GUI.GameForm? FindGameForm(StoneEngine.GUI.Control control)
-        {
-            if (control is StoneEngine.GUI.GameForm form) return form;
-            foreach (StoneEngine.GUI.Control child in control.Controls)
-            {
-                StoneEngine.GUI.GameForm? found = FindGameForm(child);
-                if (found != null) return found;
-            }
-            return null;
         }
 
         /// <summary>把当前 BackBuffer 存成 PNG（--shot 取证；调用后由调用方退出进程）。</summary>
@@ -510,45 +371,12 @@ namespace StoneEngine.Player
             }
         }
 
-        /// <summary>每帧把 UI 的排版表面/指针映射对齐到"设计分辨率 + 呈现矩形"（与编辑器同一套口径）。</summary>
-        /// <remarks>
-        /// ★ 2026-12-12 晚：UI 由 <c>UIRenderer</c> 按<b>设计分辨率</b>原生排版、再按呈现矩形缩放叠到窗口上。
-        /// 因此这里必须保证：
-        /// <list type="bullet">
-        /// <item>排版表面 = VirtualResolution（不是窗口尺寸）⇒ 同一份 .gui 在编辑器/Player 布局逐项相同；</item>
-        /// <item>指针 = 窗口像素 → 减呈现矩形原点、除呈现缩放 → 设计坐标（与绘制同源，不靠两套公式）。</item>
-        /// </list>
-        /// </remarks>
-        private void SyncGuiPresentation()
-        {
-            // ★ 2026-12-12 深夜（UI 统一绘制模型）：Player 与编辑器视口走**同一个入口** ——
-            //   Desktop 只关心"呈现表面 + 设计画布 + 缩放模式"，缩放/居中由它自己的呈现变换完成。
-            //   因此这里不再自己算 PointerScale / presentRect，指针换算交给 Desktop 的逆矩阵。
-            if (RenderManager is RenderManager rm) rm.RefreshPresentRect();
-            StoneEngine.Core.Size2 vr = VirtualResolution;
-            if (vr.Width <= 0 || vr.Height <= 0) return;
-            var design = new Microsoft.Xna.Framework.Point(vr.Width, vr.Height);
-            var surface = new Microsoft.Xna.Framework.Point(
-                Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth),
-                Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight));
-            StoneEngine.GUI.GuiScaleMode mode =
-                AdapterMode == StoneEngine.ViewportAdapterMode.Stretch
-                    ? StoneEngine.GUI.GuiScaleMode.Stretch
-                    : StoneEngine.GUI.GuiScaleMode.Fit;
-
-            foreach (StoneEngine.Nodes.Node node in StoneEngine.Scene.EnumerateAllNodesRecursive(Scenes?.Current))
-            {
-                if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is not { Desktop: { } desktop }) continue;
-                desktop.ConfigurePresentation(surface, design, mode);
-                desktop.PointerOffset = Microsoft.Xna.Framework.Point.Zero;
-                desktop.PointerScale = Microsoft.Xna.Framework.Vector2.One;
-            }
-        }
-
         protected internal override void Tick(GameTime gameTime)
         {
             base.Tick(gameTime);
-            SyncGuiPresentation();
+            // 可选模块每帧钩子（GUI 模块：presentation sync、--gui-resize-test 自检、--probe GUI 段等）。
+            // 未启用/未加载的模块不在 EngineModuleRegistry 中，不会收到 OnTick。
+            EngineModuleRegistry.OnTick(this, gameTime);
         }
 
         protected internal override void OnInitialize()
@@ -558,17 +386,16 @@ namespace StoneEngine.Player
             ApplyWindowIcon();
 
             // 构建输出没有编辑器 AssetCatalog：先按 Content/assets.json 注册全部具名资产
-            // （字体/GUI 字体、纹理等运行时按名加载都依赖它），再启用音频懒加载。
+            // （字体/GUI 字体、纹理等运行时按名加载都依赖它）。音频按名解析器由 Audio 模块在
+            // OnEngineStarting 中安装（未启用 audio 模块时不存在，AudioSource 按原逻辑静默跳过）。
             ConfigureResourceManifest();
-            ConfigureAudioClipResolver();
 
             // 工程级引擎配置：必须在场景装配前应用（物理重力/像素米、粒子全局参数等）。
             PlayerLog.Info($"引擎配置：{_manifest.EngineSettings?.Components?.Count ?? 0} 个组件节");
             foreach (string warning in EngineSettingsApplier.Apply(this, _manifest.EngineSettings))
                 PlayerLog.Warn(warning);
-            PlayerLog.Info($"引擎配置应用：ParticleScale={ParticleWorld.Instance?.EmissionScale:0.##} " +
-                           $"GamePlayerInput={InputPipeline.GetLayer<GamePlayerInputLayer>()?.Enabled} " +
-                           $"Gravity={PhysicsController.Instance?.Gravity}");
+            // 物理/粒子模块的配置诊断由各自 EngineModule 输出（模块可能未启用）。
+            PlayerLog.Info($"引擎配置应用：GamePlayerInput={InputPipeline.GetLayer<GamePlayerInputLayer>()?.Enabled}");
 
             // 工程着色器按名解析 .mgfxo：搜索根必须是独立输出目录自己的 Content。
             ShaderLibrary.SetSearchRoots(Path.Combine(RunningDirectory, "Content"));
@@ -587,7 +414,10 @@ namespace StoneEngine.Player
             }
 
             var registry = new SceneComponentRegistry();
-            int registered = registry.ScanEngineAssemblies(out var skipped);
+            // ★ 不能用 SceneComponentRegistry.ScanEngineAssemblies：它会枚举并 Assembly.Load 目录内全部
+            //   StoneEngine*.dll，把未启用/已裁剪的模块 DLL 也加载进来（触发其 [ModuleInitializer] 自注册）。
+            //   改为只扫描当前已加载的引擎程序集，并过滤掉未启用模块程序集（正常情况下它们根本未被加载）。
+            int registered = ScanEnabledEngineAssemblies(registry, _manifest, out var skipped);
             PlayerLog.Info($"组件注册完成：{registered} 个类型（跳过 {skipped.Count} 个缺无参构造类型）");
             foreach (var type in skipped)
                 PlayerLog.Warn($"组件未注册（缺少 public 无参构造）：{type.FullName}");
@@ -646,36 +476,28 @@ namespace StoneEngine.Player
             if (referenceRoots > 0)
                 PlayerLog.Info($"父场景引用：{referenceRoots} 个 / 克隆节点 {referenceClones} 个（只在本场景内运行）");
             Scenes.Change(build.Root);
+            // 诊断/隔离性证据：场景装配后真正仍在注册表里的可选模块（应严格等于启用模块；禁用模块即使 DLL 残留在
+            // 全量宿主目录里，也不应在此出现）。
+            PlayerLog.Info("[Modules] 场景装配后已注册模块：" +
+                           (EngineModuleRegistry.Modules.Count == 0
+                               ? "（无）"
+                               : string.Join(", ", EngineModuleRegistry.Modules.Select(m => m.Id))));
+            // 隔离性兜底：显式清单下若场景装配阶段仍有未启用模块被加载并注册（例如目录全量扫描/第三方代码触发），
+            // 说明其服务与钩子可能已生效 —— 明确报错退出，而不是带着“禁用模块仍在运行”继续。
+            if (_manifest.EnabledModules != null)
+            {
+                var enabledIds = new HashSet<string>(
+                    EngineModuleCatalog.ResolveEnabled(_manifest.EnabledModules), StringComparer.OrdinalIgnoreCase);
+                var leaked = EngineModuleRegistry.Modules.Where(m => !enabledIds.Contains(m.Id)).Select(m => m.Id).ToList();
+                if (leaked.Count > 0)
+                {
+                    PlayerLog.Error("[Modules] 场景装配期间检测到未启用模块被加载并注册：" + string.Join(", ", leaked) +
+                                    "（禁用模块不应参与运行；请检查构建输出是否已按模块配置裁剪，以及程序集白名单是否生效）。");
+                    Environment.Exit(2);
+                }
+            }
             // ★ 关卡槽：必须在 Scenes.Current 就绪后挂载（外壳场景已初始化/加载）
             MountLevelSlotIfConfigured(graph);
-
-            // 诊断：--no-ui 关掉所有界面组件（判断"UI 层是否覆盖了场景画面"）。
-            if (_noUi)
-            {
-                int disabled = 0;
-                foreach (StoneEngine.Nodes.Node node in StoneEngine.Scene.EnumerateAllNodesRecursive(build.Root))
-                {
-                    if (node.GetComponent<StoneEngine.GUI.UIDesktop>() is { } ui)
-                    {
-                        ui.Enabled = false;
-                        disabled++;
-                    }
-                }
-                PlayerLog.Info($"[Probe] 已禁用 {disabled} 个 UIDesktop（--no-ui）");
-            }
-
-            // 粒子（M3）装载诊断：装配结果里的 ParticleSystem/发射器数量。
-            // 独立运行的粒子不发日志（渲染器只画存活粒子），这条是"场景里的发射器配置真的进了 Player"的唯一可见证据。
-            int particleSystems = 0, particleEmitters = 0;
-            foreach (StoneEngine.Nodes.Node node in StoneEngine.Scene.EnumerateAllNodesRecursive(build.Root))
-            {
-                foreach (ParticleSystem system in node.Components.GetAll<ParticleSystem>())
-                {
-                    particleSystems++;
-                    particleEmitters += system.EmitterCount;
-                }
-            }
-            PlayerLog.Info($"粒子系统装配：{particleSystems} 个组件 / {particleEmitters} 个发射器");
         }
 
         /// <summary>
@@ -717,58 +539,6 @@ namespace StoneEngine.Player
             {
                 PlayerLog.Warn($"[Resources] 资产清单注册失败：{ex.GetType().Name}: {ex.Message}");
             }
-        }
-
-        private static bool IsAudioFile(string uri)        {
-            string ext = Path.GetExtension(uri);
-            return ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase)
-                   || ext.Equals(".ogg", StringComparison.OrdinalIgnoreCase)
-                   || ext.Equals(".wav", StringComparison.OrdinalIgnoreCase)
-                   || ext.Equals(".flac", StringComparison.OrdinalIgnoreCase);
-        }
-
-        /// <summary>
-        /// 构建运行期按名解析音频：读取 Content/assets.json 的音频条目（name → 绝对路径），
-        /// 并回退到 Content 下同名 .mp3/.ogg/.wav/.flac。编辑器宿主已设置时不覆盖。
-        /// </summary>
-        private void ConfigureAudioClipResolver()
-        {
-            if (AudioSource.ClipUriResolver != null) return;
-            string contentDir = Path.Combine(RunningDirectory, "Content");
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                string manifestPath = Path.Combine(contentDir, "assets.json");
-                if (File.Exists(manifestPath))
-                {
-                    var manifest = System.Text.Json.JsonSerializer.Deserialize<AssetManifest>(
-                        File.ReadAllText(manifestPath));
-                    foreach (var entry in manifest?.assets ?? new List<AssetManifestEntry>())
-                    {
-                        if (entry?.name == null || string.IsNullOrWhiteSpace(entry.uri)) continue;
-                        if (!IsAudioFile(entry.uri)) continue;
-                        map[entry.name] = Path.Combine(contentDir,
-                            entry.uri.Replace('/', Path.DirectorySeparatorChar));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                PlayerLog.Warn("[Audio] 解析 Content/assets.json 音频条目失败：" + ex.Message);
-            }
-
-            AudioSource.ClipUriResolver = name =>
-            {
-                if (string.IsNullOrWhiteSpace(name)) return null;
-                if (map.TryGetValue(name, out string? path) && File.Exists(path)) return path;
-                foreach (string ext in new[] { ".mp3", ".ogg", ".wav", ".flac" })
-                {
-                    string candidate = Path.Combine(contentDir, name + ext);
-                    if (File.Exists(candidate)) return candidate;
-                }
-                return null;
-            };
-            PlayerLog.Info($"[Audio] 音频按名解析已启用（{map.Count} 个清单条目，Content={contentDir}）");
         }
 
         private void ApplyWindowIcon()

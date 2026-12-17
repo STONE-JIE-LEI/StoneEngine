@@ -1,8 +1,9 @@
 # StoneEngine
 
 基于 **.NET 8 + MonoGame（WindowsDX）** 的 2D 游戏引擎。以 **Node 树 / Component 组合**为骨，
-分层模块（渲染 / 物理 / 音频 / 动画 / 粒子 / 触发器 / Tilemap / GUI / 脚本 / 存档）即插即用，
-子系统通过 **`I*Initializer` 服务注接线**自由裁剪——注册什么用什么，未注册的子系统静默禁用。
+渲染/脚本/资源管理为必要模块，物理/音频/动画/粒子/触发器/Tilemap/GUI/AI/存档为按需可选模块：
+新建项目向导逐项选择，脚本工程只引用已接入模块，游戏构建只输出已启用模块的引擎 DLL。
+详见 [引擎功能模块接入配置](docs/CodeWiki/21-engine-module-config.md)。
 
 ---
 
@@ -242,6 +243,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-all.ps1 -Projec
 | 18 | 引擎级配置与 EngineGame 组件检查器 | [docs/CodeWiki/18-engine-settings.md](docs/CodeWiki/18-engine-settings.md) |
 | 19 | AI 系统（寻路 / 追击 / 感知 / AI 状态机 / 行为树）| [docs/CodeWiki/19-ai.md](docs/CodeWiki/19-ai.md) |
 | 20 | 启动主页、最近项目与纹理拖拽 | [docs/CodeWiki/20-startup-and-dragdrop.md](docs/CodeWiki/20-startup-and-dragdrop.md) |
+| 21 | 引擎功能模块接入配置与项目创建向导 | [docs/CodeWiki/21-engine-module-config.md](docs/CodeWiki/21-engine-module-config.md) |
 
 ---
 

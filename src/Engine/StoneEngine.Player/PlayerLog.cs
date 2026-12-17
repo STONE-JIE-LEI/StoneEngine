@@ -16,6 +16,12 @@ namespace StoneEngine.Player
         private static readonly object Gate = new();
         private static string _path = Path.Combine(AppContext.BaseDirectory, "player.log");
 
+        /// <summary>
+        /// 日志文件的进程级约定：Player 把最终日志路径写入该环境变量，
+        /// 可选模块（如 GUI 的窗口缩放自检）需要绕过 Ticking 的 DebugLog 泵出时机直接落盘时读取它。
+        /// </summary>
+        public const string LogPathEnvironmentVariable = "STONE_PLAYER_LOG";
+
         /// <summary>把日志文件切到指定目录（通常是 game.json 所在目录）。</summary>
         public static void Initialize(string directory)
         {
@@ -23,6 +29,7 @@ namespace StoneEngine.Player
             {
                 if (!string.IsNullOrWhiteSpace(directory))
                     _path = Path.Combine(directory, "player.log");
+                Environment.SetEnvironmentVariable(LogPathEnvironmentVariable, _path);
             }
             catch { /* 路径非法时保留默认 */ }
         }

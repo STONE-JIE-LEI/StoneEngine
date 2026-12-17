@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using StoneEngine.Script.Sandbox;
 
 namespace StoneEngine.Script
 {
@@ -89,6 +90,18 @@ namespace StoneEngine.Script
         // ===== 程序集引用集（决定脚本能解析哪些类型，不是安全边界）=====
 
         /// <summary>
+        /// 脚本引用范围（当前工程/构建启用的引擎模块程序集 + 模块额外程序集，如 Physics 的 Aether.Physics2D）。
+        /// <para>
+        /// <c>null</c> = 不裁剪，允许动态发现的全部 <c>StoneEngine*</c> 程序集（旧工程、模板脚本、无工程/自检兼容行为）。
+        /// 宿主在打开工程、模块配置变更、Player 启动或构建校验前通过
+        /// <see cref="ScriptReferenceScope.FromEnabledModules"/> 设置本属性；设置后必须调用
+        /// <see cref="ScriptReferencePolicy.BumpVersion"/>，使引擎程序集发现缓存与 MetadataReference 缓存失效。
+        /// 引用集与 ALC 放行判定（<see cref="ScriptReferencePolicy.IsAllowed(string?)"/>）共用本范围。
+        /// </para>
+        /// </summary>
+        public ScriptReferenceScope? ReferenceScope { get; set; }
+
+        /// <summary>
         /// 引用集配置修订号。<b>改动下方任一引用集集合后必须自增</b>（引用集缓存按此失效）。
         /// 见 <c>ScriptReferencePolicy</c>。
         /// </summary>
@@ -111,8 +124,9 @@ namespace StoneEngine.Script
         /// <summary>
         /// 额外放行的程序集<b>精确名</b>集合（不含 <c>.dll</c>）。
         /// <para>★ <b>精确匹配，不是前缀匹配</b>：前缀会把 <c>StoneEngineXxx</c> 之类第三方程序集一并放行。</para>
-        /// <para>引擎程序集（<c>StoneEngine.*</c>）由 <c>ScriptReferencePolicy</c> <b>动态发现</b>，
-        /// 无需在此列出 —— 这正是「引擎新增功能零成本对脚本开放」的来源。</para>
+        /// <para><see cref="ReferenceScope"/> 为 null（旧工程/模板/无工程）时，引擎程序集（<c>StoneEngine.*</c>）
+        /// 由 <c>ScriptReferencePolicy</c> 动态发现，无需在此列出；设置了 <see cref="ReferenceScope"/> 时，
+        /// 引擎程序集以模块 scope 为硬上限（这里写未启用模块名也不会放行），本集合只用于额外第三方程序集。</para>
         /// <para>2026-11-30 起脚本不再做代码内容检查：只要某个 DLL 进了引用集，脚本就能用它的
         /// 全部类型与命名空间。要把自研/第三方库开放给脚本，往这里加名字即可。</para>
         /// </summary>

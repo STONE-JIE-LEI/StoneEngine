@@ -24,7 +24,8 @@ namespace StoneEngine.Editor;
 
 /// <summary>
 /// <b>第二轮增强独立验收（T15）</b>：界面缩放运行时切换、脚本模板（protected override + 自定义模板）、
-/// AI 状态机图（布局 + Sync 往返 + 真实帧）、F6 运行时 AI 叠加、以及既有回归。
+/// AI 状态机图（布局 + Sync 往返 + 真实帧）、F6 运行时 AI 叠加、以及既有回归；
+/// 另含 T16 新建项目向导/已有工程模块设置窗口的真实帧自检（R2-63..R2-74，见 <see cref="Round2WizardPhase"/>）。
 /// <para>
 /// 结构：同步断言（模板/布局/图纯函数等）在 <see cref="SelfCheckRound2"/>（由 RunSelfCheck 在 7649 提前 return 之前调用，
 /// 位于 <see cref="SelfCheckAI"/> 之后）；异步真实帧阶段（UI 缩放 OnFrame 内切换、弹窗/图窗口真实绘制、F6 运行时叠加）由
@@ -70,6 +71,22 @@ public sealed partial class EditorApp
     private int _round2FramesBeforeOff;
     private int _round2DialogNewBefore;
     private int _round2DialogTplBefore;
+    // 新建项目向导 / 已有工程模块设置真实帧自检（R2-63..R2-74）
+    private int _round2WizardDrawnBefore;
+    private int _round2WizardStep1Before;
+    private int _round2WizardStep2Before;
+    private int _round2WizardClosedDrawn;
+    private int _round2ModulesBefore;
+    private int _round2ModulesAfterModifyDrawn;
+    private int _round2ModulesClosedDrawn;
+    private string _round2WizardRoot = string.Empty;
+    private EditorProject? _round2WizardSavedProject;
+    private string _round2ModulesProjectFile = string.Empty;
+    private string _round2ModulesScriptFile = string.Empty;
+    private List<string>? _round2ModulesRawBefore;
+    private List<string> _round2ModulesEffectiveBefore = new();
+    private string? _round2ModulesProjectTextBefore;
+    private string? _round2ModulesScriptTextBefore;
 
     /// <summary>第二轮断言记录：PASS 打印 + 计数；FAIL 收集并在收尾统一抛出。</summary>
     private void Round2Check(string name, bool ok, string detail = "")
@@ -689,6 +706,9 @@ public sealed partial class EditorApp
             case 5:
                 Round2RuntimeOverlayPhase();
                 return;
+            case 6:
+                Round2WizardPhase();
+                return;
             case 90:
                 Round2FinishPhase();
                 return;
@@ -1245,7 +1265,7 @@ public sealed partial class EditorApp
                     !IsPlaying && EditScene != null && _playSceneStack == null && AIOverlay.RuntimeDrawFrames >= _round2FramesBeforeOff,
                     $"playing={IsPlaying} editScene={(EditScene != null)} playStack={(_playSceneStack != null)} runtimeFrames={AIOverlay.RuntimeDrawFrames}（保留）");
                 RestoreRound2RuntimeState();
-                Round2Advance(90);
+                Round2Advance(6);
                 return;
         }
     }
@@ -1388,6 +1408,446 @@ public sealed partial class EditorApp
         }
     }
 
+    // ==================== 异步：T16 新建项目向导 / 已有工程模块设置（真实帧） ====================
+
+    private const string Round2WizardProjectName = "WizardProbe";
+
+    private static string? Round2ReadTextOrNull(string path)
+    {
+        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// R2-63..R2-72：向导 / 模块设置窗口的真实帧阶段。
+    /// <para>
+    /// 这些窗口是「排他绘制」的（打开时 EditorUi.Draw 最前 return，不画底层编辑器）。
+    /// 主自检在第 70 帧起还要给粒子编辑器/组合控件/GUI 编辑器等真实 Draw 冒烟出帧，
+    /// 因此本阶段在运行时叠加阶段结束后（约第 54 帧）立刻开始，并在第 ~64 帧前关闭全部窗口；
+    /// 之后只等待，直到最终第 90 帧再做一次「真实创建 + 模块保存」测试（见 <see cref="Round2WizardFinalPhase"/>）。
+    /// </para>
+    /// </summary>
+    private void Round2WizardPhase()
+    {
+        if (_ui == null)
+        {
+            Round2Check("R2-63 新建项目向导真实帧（打开/步进/取消）", false, "EditorUi 不可用");
+            Round2Advance(90);
+            return;
+        }
+        switch (_round2Step)
+        {
+            case 0:
+            {
+                if (Project == null)
+                {
+                    Round2Check("R2-63 新建项目向导真实帧（打开/步进/取消）", false, "无当前工程（无法验证向导不改 Project）");
+                    Round2Advance(90);
+                    return;
+                }
+                _round2WizardSavedProject = Project;
+                _round2WizardRoot = Path.Combine(_round2Root, "wizard", Round2WizardProjectName);
+                try
+                {
+                    if (Directory.Exists(_round2WizardRoot)) Directory.Delete(_round2WizardRoot, true);
+                    Directory.CreateDirectory(_round2WizardRoot); // 测试用「已存在的空目录」（非校验器创建）
+                }
+                catch { }
+                _round2WizardDrawnBefore = _ui.NewProjectWizardDrawnFrames;
+                IReadOnlyList<int> byStep = _ui.NewProjectWizardDrawnFramesByStep;
+                _round2WizardStep1Before = byStep.Count > 1 ? byStep[1] : 0;
+                _round2WizardStep2Before = byStep.Count > 2 ? byStep[2] : 0;
+                _ui.OpenNewProjectWizardForSelfCheck();
+                Console.WriteLine($"[SelfCheck] R2 向导/模块设置真实帧阶段：开始 frame={_frameCount}（须在 70 帧粒子/组合控件/GUI 冒烟前关闭窗口）");
+                _round2Step = 1;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 1:
+            {
+                bool drawn = _ui.NewProjectWizardOpen && _ui.NewProjectWizardDrawnFrames > _round2WizardDrawnBefore;
+                if (!drawn && _frameCount < _round2PhaseAtFrame + 10) return;
+                bool ok = drawn && _ui.NewProjectWizardStep == 0 && _ui.NewProjectWizardLastDrawnStep == 0
+                    && !_ui.NewProjectWizardNextEnabled;
+                Round2Check("R2-63 向导真实帧打开：Step=Info / LastDrawnStep=0 / DrawnFrames 增长 / 空草稿 Next 禁用", ok,
+                    $"open={_ui.NewProjectWizardOpen} step={_ui.NewProjectWizardStep} lastDrawn={_ui.NewProjectWizardLastDrawnStep} " +
+                    $"drawn+={_ui.NewProjectWizardDrawnFrames - _round2WizardDrawnBefore} next={_ui.NewProjectWizardNextEnabled}");
+                if (!drawn)
+                {
+                    _ui.CloseNewProjectWizardForSelfCheck();
+                    Round2Advance(90);
+                    return;
+                }
+                _ui.WizardDialog.Draft.Name = Round2WizardProjectName;
+                _ui.WizardDialog.Draft.RootPath = _round2WizardRoot;
+                _ui.WizardDialog.Draft.ClearMessages();
+                _round2Step = 2;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 2:
+            {
+                if (_frameCount < _round2PhaseAtFrame + 1) return;
+                bool nextEnabled = _ui.NewProjectWizardOpen && _ui.NewProjectWizardStep == 0 && _ui.NewProjectWizardNextEnabled;
+                bool advanced = nextEnabled && _ui.WizardDialog.SelfCheckNext();
+                bool ok = advanced && _ui.NewProjectWizardStep == 1;
+                Round2Check("R2-64 向导 Step1（有效名称 + 临时空目录）真实帧后 Next 启用 → SelfCheckNext 进入 Step2 Modules", ok,
+                    $"open={_ui.NewProjectWizardOpen} nextEnabled={nextEnabled} advanced={advanced} step={_ui.NewProjectWizardStep}");
+                if (!ok)
+                {
+                    _ui.CloseNewProjectWizardForSelfCheck();
+                    Round2Advance(90);
+                    return;
+                }
+                _round2Step = 3;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 3:
+            {
+                IReadOnlyList<int> byStep = _ui.NewProjectWizardDrawnFramesByStep;
+                bool drawn = _ui.NewProjectWizardOpen && _ui.NewProjectWizardStep == 1
+                    && byStep.Count > 1 && byStep[1] > _round2WizardStep1Before;
+                if (!drawn && _frameCount < _round2PhaseAtFrame + 10) return;
+                if (!drawn)
+                {
+                    Round2Check("R2-65 向导 Step2 模块真实帧：必要模块锁定 + 依赖闭包/级联 + Next → Confirm", false,
+                        $"open={_ui.NewProjectWizardOpen} step={_ui.NewProjectWizardStep} drawn1+={(byStep.Count > 1 ? byStep[1] - _round2WizardStep1Before : -1)}");
+                    _ui.CloseNewProjectWizardForSelfCheck();
+                    Round2Advance(90);
+                    return;
+                }
+                ModuleSelectionDraft modules = _ui.WizardDialog.Draft.Modules;
+                bool requiredLocked = true;
+                string lockFail = string.Empty;
+                foreach (string requiredId in EngineModuleCatalog.RequiredIds)
+                {
+                    bool rejected = !modules.TrySetEnabled(requiredId, false, out string lockError);
+                    if (!modules.IsRequired(requiredId) || !modules.IsEnabled(requiredId) || !rejected)
+                    {
+                        requiredLocked = false;
+                        lockFail += $"{requiredId}(req={modules.IsRequired(requiredId)},on={modules.IsEnabled(requiredId)},rejected={rejected},err={lockError});";
+                    }
+                }
+                bool tilemapClosure = modules.TrySetEnabled("tilemap", true, out _)
+                    && modules.IsEnabled("physics") && modules.IsEnabled("triggers") && modules.IsEnabled("tilemap")
+                    && modules.Validate(out _);
+                // 反向：关闭「被依赖的」tilemap 不应误关它依赖的 physics/triggers（只关依赖者）。
+                bool tilemapOffKeepsDeps = modules.TrySetEnabled("tilemap", false, out _)
+                    && !modules.IsEnabled("tilemap") && modules.IsEnabled("physics") && modules.IsEnabled("triggers")
+                    && modules.Validate(out _);
+                modules.TrySetEnabled("tilemap", true, out _);
+                bool saveClosure = modules.TrySetEnabled("save", true, out _)
+                    && modules.IsEnabled("audio") && modules.IsEnabled("animation") && modules.IsEnabled("particles")
+                    && modules.IsEnabled("physics") && modules.IsEnabled("tilemap") && modules.IsEnabled("triggers")
+                    && modules.Validate(out _);
+                bool cascadeOk = modules.TrySetEnabled("physics", false, out _)
+                    && !modules.IsEnabled("physics") && !modules.IsEnabled("tilemap") && !modules.IsEnabled("save")
+                    && modules.IsEnabled("triggers") && modules.Validate(out _);
+                modules.ApplyPreset(NewProjectWizardRules.PresetRequired);
+                modules.TrySetEnabled("tilemap", true, out _);
+                IReadOnlyList<string> expected = EngineModuleCatalog.ResolveEnabled(new[] { "tilemap" });
+                bool selectedOk = modules.EnabledModules.SequenceEqual(expected);
+                bool nextOk = _ui.WizardDialog.SelfCheckNext();
+                bool stepOk = nextOk && _ui.NewProjectWizardStep == 2;
+                bool ok = requiredLocked && tilemapClosure && tilemapOffKeepsDeps && saveClosure && cascadeOk && selectedOk && stepOk;
+                Round2Check("R2-65 向导 Step2 模块真实帧：必要模块锁定 + 依赖闭包/级联 + Next → Confirm", ok,
+                    $"drawn1+={byStep[1] - _round2WizardStep1Before} reqLocked={requiredLocked} tilemap={tilemapClosure} tilemapOffKeepsDeps={tilemapOffKeepsDeps} saveClosure={saveClosure} cascade={cascadeOk} " +
+                    $"selected=[{string.Join(",", modules.EnabledModules)}] next={nextOk} step={_ui.NewProjectWizardStep}" +
+                    (lockFail.Length > 0 ? " lockFail=" + lockFail : string.Empty));
+                if (!stepOk)
+                {
+                    _ui.CloseNewProjectWizardForSelfCheck();
+                    Round2Advance(90);
+                    return;
+                }
+                _round2Step = 4;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 4:
+            {
+                IReadOnlyList<int> byStep = _ui.NewProjectWizardDrawnFramesByStep;
+                bool drawn = _ui.NewProjectWizardOpen && _ui.NewProjectWizardStep == 2
+                    && byStep.Count > 2 && byStep[2] > _round2WizardStep2Before;
+                if (!drawn && _frameCount < _round2PhaseAtFrame + 10) return;
+                if (!drawn)
+                {
+                    Round2Check("R2-66 向导 Step3 确认真实帧：CreateEnabled=true + 启用模块与 Step2 一致", false,
+                        $"open={_ui.NewProjectWizardOpen} step={_ui.NewProjectWizardStep} drawn2+={(byStep.Count > 2 ? byStep[2] - _round2WizardStep2Before : -1)}");
+                    _ui.CloseNewProjectWizardForSelfCheck();
+                    Round2Advance(90);
+                    return;
+                }
+                IReadOnlyList<string> expected = EngineModuleCatalog.ResolveEnabled(new[] { "tilemap" });
+                bool selectedOk = _ui.NewProjectWizardEnabledModules.SequenceEqual(expected);
+                bool createEnabled = _ui.NewProjectWizardCreateEnabled;
+                Round2Check("R2-66 向导 Step3 确认真实帧：CreateEnabled=true + 启用模块与 Step2 一致", createEnabled && selectedOk,
+                    $"drawn2+={byStep[2] - _round2WizardStep2Before} createEnabled={createEnabled} modules=[{string.Join(",", _ui.NewProjectWizardEnabledModules)}]");
+                try
+                {
+                    Directory.CreateDirectory(_round2WizardRoot);
+                    File.WriteAllText(Path.Combine(_round2WizardRoot, "wizard_sentinel.txt"), "x");
+                }
+                catch (Exception ex)
+                {
+                    Round2Check("R2-67 向导真实帧期间向根目录写入占位文件", false, ex.GetType().Name + ": " + ex.Message);
+                }
+                _round2Step = 5;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 5:
+            {
+                if (_frameCount < _round2PhaseAtFrame + 1) return;
+                string sentinel = Path.Combine(_round2WizardRoot, "wizard_sentinel.txt");
+                bool present = File.Exists(sentinel);
+                bool disabled = _ui.NewProjectWizardOpen && _ui.NewProjectWizardStep == 2
+                    && present && !_ui.NewProjectWizardCreateEnabled;
+                Round2Check("R2-67 向导真实帧期间根目录出现文件 → CreateEnabled=false（拒绝创建，不写盘）", disabled,
+                    $"open={_ui.NewProjectWizardOpen} step={_ui.NewProjectWizardStep} sentinel={present} createEnabled={_ui.NewProjectWizardCreateEnabled}");
+                try { File.Delete(sentinel); } catch { }
+                _round2Step = 6;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 6:
+            {
+                if (_frameCount < _round2PhaseAtFrame + 1) return;
+                bool createEnabled = _ui.NewProjectWizardOpen && _ui.NewProjectWizardStep == 2 && _ui.NewProjectWizardCreateEnabled;
+                string candidateProjectFile = Path.Combine(_round2WizardRoot, Round2WizardProjectName + EditorProject.FileExtension);
+                bool noWrite = !File.Exists(candidateProjectFile)
+                    && Directory.Exists(_round2WizardRoot) && !Directory.EnumerateFileSystemEntries(_round2WizardRoot).Any();
+                bool sameProject = ReferenceEquals(Project, _round2WizardSavedProject);
+                _round2WizardClosedDrawn = _ui.NewProjectWizardDrawnFrames;
+                _ui.CloseNewProjectWizardForSelfCheck();
+                bool closed = !_ui.NewProjectWizardOpen;
+                Round2Check("R2-68 删除占位文件 → CreateEnabled 恢复；取消向导（属性立即 false），无 .smgproj 落盘、Project 未变", createEnabled && noWrite && sameProject && closed,
+                    $"createEnabled={createEnabled} noWrite={noWrite} sameProject={sameProject} closed={closed}");
+                _round2Step = 7;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 7:
+            {
+                if (_frameCount < _round2PhaseAtFrame + 1) return;
+                bool noRedraw = !_ui.NewProjectWizardOpen && _ui.NewProjectWizardDrawnFrames == _round2WizardClosedDrawn;
+                bool sameProject = ReferenceEquals(Project, _round2WizardSavedProject);
+                string candidateProjectFile = Path.Combine(_round2WizardRoot, Round2WizardProjectName + EditorProject.FileExtension);
+                bool stillClean = !File.Exists(candidateProjectFile)
+                    && Directory.Exists(_round2WizardRoot) && !Directory.EnumerateFileSystemEntries(_round2WizardRoot).Any();
+                Round2Check("R2-69 取消向导下一帧不再绘制（DrawnFrames 不增）；根目录仍空、无 .smgproj、Project 未变", noRedraw && sameProject && stillClean,
+                    $"open={_ui.NewProjectWizardOpen} drawn+={(_ui.NewProjectWizardDrawnFrames - _round2WizardClosedDrawn)} sameProject={sameProject} stillClean={stillClean}");
+                // —— 已有工程模块设置窗口：改选（关 physics 级联关闭 tilemap）然后取消，不改 Project/文件 ——
+                EditorProject current = Project!;
+                _round2ModulesProjectFile = Path.Combine(current.RootPath, current.Name + EditorProject.FileExtension);
+                _round2ModulesScriptFile = Path.Combine(current.RootPath, "CSharpProject-NET8.0", current.Name + ".Scripts.csproj");
+                _round2ModulesRawBefore = current.EnabledModules == null ? null : new List<string>(current.EnabledModules);
+                _round2ModulesEffectiveBefore = current.GetEnabledModules().ToList();
+                _round2ModulesProjectTextBefore = Round2ReadTextOrNull(_round2ModulesProjectFile);
+                _round2ModulesScriptTextBefore = Round2ReadTextOrNull(_round2ModulesScriptFile);
+                _round2ModulesBefore = _ui.ProjectModulesDialogDrawnFrames;
+                _ui.OpenProjectModulesDialogForSelfCheck(new[] { "physics", "tilemap" });
+                _round2Step = 8;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 8:
+            {
+                bool drawn = _ui.ProjectModulesDialogOpen && _ui.ProjectModulesDialogDrawnFrames > _round2ModulesBefore;
+                if (!drawn && _frameCount < _round2PhaseAtFrame + 10) return;
+                if (!drawn)
+                {
+                    Round2Check("R2-70 已有工程模块设置窗口真实帧：打开 + 必要模块锁定 + 改选级联", false,
+                        $"open={_ui.ProjectModulesDialogOpen} drawn+={_ui.ProjectModulesDialogDrawnFrames - _round2ModulesBefore}");
+                    _ui.CloseProjectModulesDialogForSelfCheck();
+                    Round2Advance(90);
+                    return;
+                }
+                ModuleSelectionDraft selection = _ui.ModulesDialog.Selection;
+                bool requiredLocked = selection.IsRequired("rendering") && selection.IsEnabled("rendering")
+                    && !selection.TrySetEnabled("rendering", false, out _);
+                bool loaded = selection.IsEnabled("physics") && selection.IsEnabled("triggers") && selection.IsEnabled("tilemap")
+                    && selection.Validate(out _);
+                bool toggle = selection.TrySetEnabled("physics", false, out _);
+                bool cascadeOk = toggle && !selection.IsEnabled("physics") && !selection.IsEnabled("tilemap")
+                    && selection.IsEnabled("triggers") && selection.Validate(out _);
+                _round2ModulesAfterModifyDrawn = _ui.ProjectModulesDialogDrawnFrames;
+                Round2Check("R2-70 已有工程模块设置窗口真实帧：打开 DrawnFrames 增长 + 必要模块锁定 + 关 physics 级联关闭 tilemap（triggers 保留）",
+                    requiredLocked && loaded && cascadeOk,
+                    $"drawn+={_ui.ProjectModulesDialogDrawnFrames - _round2ModulesBefore} reqLocked={requiredLocked} loaded={loaded} toggle={toggle} cascade={cascadeOk} selected=[{string.Join(",", selection.EnabledModules)}]");
+                _round2Step = 9;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 9:
+            {
+                if (_frameCount < _round2PhaseAtFrame + 1) return;
+                bool redrawn = _ui.ProjectModulesDialogOpen && _ui.ProjectModulesDialogDrawnFrames > _round2ModulesAfterModifyDrawn;
+                ModuleSelectionDraft selection = _ui.ModulesDialog.Selection;
+                bool cascadeState = !selection.IsEnabled("physics") && !selection.IsEnabled("tilemap") && selection.IsEnabled("triggers");
+                _round2ModulesClosedDrawn = _ui.ProjectModulesDialogDrawnFrames;
+                _ui.CloseProjectModulesDialogForSelfCheck();
+                bool closed = !_ui.ProjectModulesDialogOpen;
+                Round2Check("R2-71 模块设置改选后真实帧重绘 + 取消关闭（属性立即 false）", redrawn && cascadeState && closed,
+                    $"redrawn={redrawn} cascadeState={cascadeState} closed={closed} drawn+={(_ui.ProjectModulesDialogDrawnFrames - _round2ModulesAfterModifyDrawn)}");
+                _round2Step = 10;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 10:
+            {
+                if (_frameCount < _round2PhaseAtFrame + 1) return;
+                bool noRedraw = !_ui.ProjectModulesDialogOpen && _ui.ProjectModulesDialogDrawnFrames == _round2ModulesClosedDrawn;
+                EditorProject? current = Project;
+                bool sameProject = ReferenceEquals(current, _round2WizardSavedProject);
+                bool rawSame = current != null && (
+                    (current.EnabledModules == null && _round2ModulesRawBefore == null)
+                    || (current.EnabledModules != null && _round2ModulesRawBefore != null && current.EnabledModules.SequenceEqual(_round2ModulesRawBefore)));
+                bool effectiveSame = current != null && current.GetEnabledModules().SequenceEqual(_round2ModulesEffectiveBefore);
+                bool fileSame = Round2ReadTextOrNull(_round2ModulesProjectFile) == _round2ModulesProjectTextBefore;
+                bool scriptSame = Round2ReadTextOrNull(_round2ModulesScriptFile) == _round2ModulesScriptTextBefore;
+                Round2Check("R2-72 模块设置取消无残留：关闭后不再绘制；Project/EnabledModules/.smgproj/脚本 csproj 均未改",
+                    noRedraw && sameProject && rawSame && effectiveSame && fileSame && scriptSame,
+                    $"open={_ui.ProjectModulesDialogOpen} noRedraw={noRedraw} sameProject={sameProject} rawSame={rawSame} effectiveSame={effectiveSame} smgprojSame={fileSame} csprojSame={scriptSame}");
+                Console.WriteLine($"[SelfCheck] R2 向导/模块设置真实帧阶段：向导与模块窗口均已关闭 frame={_frameCount}；等待最终帧做真实创建");
+                _round2Step = 11;
+                _round2PhaseAtFrame = _frameCount;
+                return;
+            }
+            case 11:
+            {
+                int finalFrame = _options.SmokeFrames > 0 ? _options.SmokeFrames : 90;
+                if (_frameCount < finalFrame) return;
+                Round2WizardFinalPhase();
+                return;
+            }
+            default:
+                Round2Advance(90);
+                return;
+        }
+    }
+
+    /// <summary>
+    /// 最终帧（_frameCount == SmokeFrames）才真实创建工程：
+    /// 主自检在 74~90 帧还要对原工程场景/面板做断言，过早替换 Project 会破坏它们；
+    /// 且 70 帧起有 UI 冒烟必须真实出帧，不能一直占着向导窗口。
+    /// 本方法在最终 tick（主循环已调用 Exit 后仍会执行所有 Ticking 订阅）运行，
+    /// 创建/断言/保存测试全部同步完成，然后清理并打印 ROUND2_ALL_PASS。
+    /// </summary>
+    private void Round2WizardFinalPhase()
+    {
+        Console.WriteLine($"[SelfCheck] R2 向导真实创建阶段：frame={_frameCount}（最终帧，主循环已请求退出；同步创建/断言/清理）");
+        ForceInactiveRepaintForTest = _round2SavedForceRepaint;
+        InactiveRepaintInterval = _round2SavedInactiveInterval;
+        try
+        {
+            string root = _round2WizardRoot;
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+            Directory.CreateDirectory(root);
+            EditorProject? previousProject = Project;
+            Func<string, bool>? previousOverride = UnsavedConfirmOverride;
+            int recentBefore = RecentProjects.Count;
+            UnsavedConfirmOverride = _ => true; // 模拟用户在「未保存的改动」里选择继续，不弹 WinForms 框
+            try
+            {
+                _ui!.OpenNewProjectWizardForSelfCheck(Round2WizardProjectName, root, new[] { "tilemap" });
+                bool stepInfo = _ui.WizardDialog.SelfCheckNext();
+                bool stepModules = stepInfo && _ui.WizardDialog.SelfCheckNext();
+                bool ready = stepModules && _ui.NewProjectWizardOpen && _ui.NewProjectWizardStep == 2 && _ui.NewProjectWizardCreateEnabled;
+                ProjectCreateOutcome outcome = ProjectCreateOutcome.Failed;
+                string error = string.Empty;
+                if (ready) outcome = _ui.SelfCheckCreateNewProjectWizard(out error);
+                bool created = outcome == ProjectCreateOutcome.Created && error.Length == 0;
+                bool wizardClosed = !_ui.NewProjectWizardOpen;
+                EditorProject? createdProject = created ? Project : null;
+                bool projectSwitched = createdProject != null && !ReferenceEquals(createdProject, previousProject)
+                    && createdProject.Name == Round2WizardProjectName
+                    && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(createdProject.RootPath)),
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase);
+                IReadOnlyList<string> expectedModules = EngineModuleCatalog.ResolveEnabled(new[] { "tilemap" });
+                bool modulesOk = createdProject != null && createdProject.EnabledModules != null
+                    && createdProject.GetEnabledModules().SequenceEqual(expectedModules);
+                bool notHome = !ShowHomePage;
+                bool recentUnchanged = RecentProjects.Count == recentBefore; // IsSelfCheck：NotifyProjectOpened 不写最近列表
+                string projectFile = Path.Combine(root, Round2WizardProjectName + EditorProject.FileExtension);
+                bool projectFileExists = File.Exists(projectFile);
+                bool jsonModulesOk = false;
+                try
+                {
+                    using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(projectFile));
+                    jsonModulesOk = doc.RootElement.TryGetProperty("EnabledModules", out JsonElement arr)
+                        && arr.ValueKind == JsonValueKind.Array
+                        && arr.EnumerateArray().Select(e => e.GetString() ?? string.Empty).SequenceEqual(expectedModules)
+                        && doc.RootElement.TryGetProperty("FormatVersion", out JsonElement fv) && fv.GetInt32() >= 2;
+                }
+                catch { }
+                string scriptFile = Path.Combine(root, "CSharpProject-NET8.0", Round2WizardProjectName + ".Scripts.csproj");
+                string scriptText = Round2ReadTextOrNull(scriptFile) ?? string.Empty;
+                bool scriptOk = scriptText.Contains("<StoneEngineEnabledModules>rendering;script;resources;physics;triggers;tilemap</StoneEngineEnabledModules>", StringComparison.Ordinal)
+                    && scriptText.Contains("StoneEngine.Tilemap.csproj", StringComparison.Ordinal)
+                    && scriptText.Contains("StoneEngine.Physics.csproj", StringComparison.Ordinal)
+                    && scriptText.Contains("StoneEngine.Triggers.csproj", StringComparison.Ordinal)
+                    && !scriptText.Contains("StoneEngine.Audio.csproj", StringComparison.Ordinal)
+                    && !scriptText.Contains("StoneEngine.GUI.csproj", StringComparison.Ordinal)
+                    && !scriptText.Contains("StoneEngine.AI.csproj", StringComparison.Ordinal)
+                    && !scriptText.Contains("StoneEngine.Save.csproj", StringComparison.Ordinal);
+                bool sceneOk = createdProject != null
+                    && File.Exists(Path.Combine(createdProject.ScenesDir, "MainScene.scene.json"))
+                    && createdProject.EntryScene == "MainScene.scene.json"
+                    && createdProject.Scenes.Contains("MainScene.scene.json");
+                bool ok = ready && created && wizardClosed && projectSwitched && modulesOk && notHome && recentUnchanged
+                    && projectFileExists && jsonModulesOk && scriptOk && sceneOk;
+                Round2Check("R2-73 向导真实创建：Created + 关闭向导 + Project 切换 + .smgproj EnabledModules 持久化 + 脚本 csproj 按模块裁剪 + 默认 MainScene",
+                    ok,
+                    $"ready={ready} outcome={outcome} err={(error.Length > 0 ? error : "-")} closed={wizardClosed} switched={projectSwitched} " +
+                    $"modules=[{(createdProject != null ? string.Join(",", createdProject.GetEnabledModules()) : "-")}] forProjectNull={createdProject == null} " +
+                    $"jsonModules={jsonModulesOk} script={scriptOk} scene={sceneOk} notHome={notHome} recentUnchanged={recentUnchanged}");
+                if (created && createdProject != null)
+                {
+                    // —— 已有工程模块保存路径（在刚创建的临时工程上验证）：写 EnabledModules → Save → 重建 csproj ——
+                    List<string> reduced = EngineModuleCatalog.RequiredOnly().ToList();
+                    bool saveOk = SaveProjectModules(reduced, out string saveError);
+                    bool saveStateOk = saveOk && saveError.Length == 0 && createdProject.EnabledModules != null
+                        && createdProject.GetEnabledModules().SequenceEqual(reduced);
+                    string savedScriptText = Round2ReadTextOrNull(scriptFile) ?? string.Empty;
+                    bool savedScriptOk = savedScriptText.Contains("<StoneEngineEnabledModules>rendering;script;resources</StoneEngineEnabledModules>", StringComparison.Ordinal)
+                        && !savedScriptText.Contains("StoneEngine.Tilemap.csproj", StringComparison.Ordinal)
+                        && !savedScriptText.Contains("StoneEngine.Physics.csproj", StringComparison.Ordinal)
+                        && !savedScriptText.Contains("StoneEngine.Triggers.csproj", StringComparison.Ordinal);
+                    bool savedJsonOk = false;
+                    try
+                    {
+                        using JsonDocument d2 = JsonDocument.Parse(File.ReadAllText(projectFile));
+                        savedJsonOk = d2.RootElement.TryGetProperty("EnabledModules", out JsonElement a2)
+                            && a2.ValueKind == JsonValueKind.Array
+                            && a2.EnumerateArray().Select(e => e.GetString() ?? string.Empty).SequenceEqual(reduced);
+                    }
+                    catch { }
+                    // 非法集合（缺必要模块/依赖缺失）必须拒绝且不改 Project 状态。
+                    List<string>? beforeBad = createdProject.EnabledModules == null ? null : new List<string>(createdProject.EnabledModules);
+                    bool badRejected = !SaveProjectModules(new[] { "tilemap" }, out string badError) && badError.Length > 0;
+                    bool unchangedAfterBad = createdProject.EnabledModules != null && beforeBad != null
+                        && createdProject.EnabledModules.SequenceEqual(beforeBad);
+                    bool saveAllOk = saveStateOk && savedScriptOk && savedJsonOk && badRejected && unchangedAfterBad;
+                    Round2Check("R2-74 模块设置保存路径（临时工程）：EnabledModules → Save → 脚本 csproj 按新模块重建；非法集合被拒且不改状态",
+                        saveAllOk,
+                        $"save={saveOk} err={(saveError.Length > 0 ? saveError : "-")} modules=[{(createdProject.EnabledModules == null ? "-" : string.Join(",", createdProject.EnabledModules))}] " +
+                        $"script={savedScriptOk} json={savedJsonOk} badRejected={badRejected} unchanged={unchangedAfterBad}");
+                }
+            }
+            finally
+            {
+                UnsavedConfirmOverride = previousOverride;
+            }
+        }
+        catch (Exception ex)
+        {
+            Round2Check("R2-73/74 向导最终真实创建/模块保存阶段异常", false, ex.GetType().Name + ": " + ex.Message);
+        }
+        Round2CleanupAndReport();
+    }
+
     private void Round2FinishPhase()
     {
         if (_round2Step == 0)
@@ -1397,10 +1857,16 @@ public sealed partial class EditorApp
             _round2Step = 1;
             return;
         }
+        Round2CleanupAndReport();
+    }
+
+    /// <summary>清理 Round2 临时目录、置 phase=-1；有失败项则抛异常，否则打印 ROUND2_ALL_PASS。</summary>
+    private void Round2CleanupAndReport()
+    {
         try { if (!string.IsNullOrEmpty(_round2Root) && Directory.Exists(_round2Root)) Directory.Delete(_round2Root, true); } catch { }
         _round2Phase = -1;
         if (_round2Failures.Count > 0)
             throw new InvalidOperationException("[SelfCheck] ROUND2 失败（" + _round2Failures.Count + " 项）：\n  - " + string.Join("\n  - ", _round2Failures));
-        Console.WriteLine($"[SelfCheck] ROUND2_ALL_PASS（{_round2Pass} 项第二轮断言全部 PASS：UI 缩放 / 脚本模板 / AI 状态机图 / F6 运行时叠加 / 回归）");
+        Console.WriteLine($"[SelfCheck] ROUND2_ALL_PASS（{_round2Pass} 项第二轮断言全部 PASS：UI 缩放 / 脚本模板 / AI 状态机图 / F6 运行时叠加 / 新建项目向导与模块设置 / 回归）");
     }
 }

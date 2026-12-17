@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using StoneEngine.Animation;
+using StoneEngine.Animation;   // ★ task-7：ScriptEventArgumentKind / AnimationEvent 已下沉到 StoneEngine.Core（命名空间保留）
 using StoneEngine.Components;
 using StoneEngine.Nodes;
 using StoneEngine.Script;
@@ -55,13 +55,20 @@ namespace StoneEngine.SceneAssets
     /// <b>适用对象</b>：任何支持事件回调的组件 / 功能对象——引擎组件（如 <c>Timer</c>）、
     /// <c>ScriptBehaviour</c> 派生脚本类、其它功能对象（只要程序集可引用 Core）。
     /// </para>
-    /// <para>模块说明：Animation 模块不引用 Script 模块，故检索/派发统一落 <b>SceneAssets</b>（同时引用两者）。</para>
+    /// <para>
+    /// 模块说明（task-7 解耦）：<see cref="AnimationEvent"/> 与 <see cref="ScriptEventArgumentKind"/> 已移到
+    /// <b>StoneEngine.Core</b>（命名空间保留 <c>StoneEngine.Animation</c>），本类不再需要编译期引用 Animation 可选模块；
+    /// 动画事件派发器（AnimationEventDispatcher）迁入 Animation 模块后通过 SceneAssets 的公开反射能力解析回调。
+    /// </para>
     /// </summary>
     public static class ScriptEventMethodReflection
     {
         /// <summary>
-        /// 参数类型 → 事件参数种类白名单判定（<b>双轨</b>：引擎类型与脚本门面类型映射到同一 <c>Kind</c>；
-        /// 非白名单返回 <see cref="ScriptEventArgumentKind.None"/>）。
+        /// 参数类型 → 事件参数种类白名单判定（非白名单返回 <see cref="ScriptEventArgumentKind.None"/>）。
+        /// <para>
+        /// task-7：AnimationEvent 等 payload 类型以 Core 的 <see cref="IScriptEventPayload"/> 契约为准，
+        /// 本方法不再出现具体 AnimationEvent 类型名（SceneAssets 不引用 Animation 可选模块）。
+        /// </para>
         /// </summary>
         public static ScriptEventArgumentKind KindOf(Type parameterType)
         {
@@ -72,8 +79,10 @@ namespace StoneEngine.SceneAssets
             //   脚本已具备全量直连能力，事件回调签名直接写 StoneEngine.Nodes.Node 即可，
             //   不再需要"脚本方法收 ScriptNode、组件方法收 Node"的双轨。
             if (parameterType == typeof(Node)) return ScriptEventArgumentKind.Node;
-            // AnimationEvent：同理保留门面轨道（ScriptAnimationEvent 是纯 DTO，不是引擎对象包装）
-            if (parameterType == typeof(AnimationEvent)) return ScriptEventArgumentKind.AnimationEvent;
+            // AnimationEvent 等时间点事件 payload：实现 Core 的 IScriptEventPayload 契约即识别
+            // （AnimationEvent 在 Core 中实现该接口；本文件不再直接引用 Animation 程序集中的类型）。
+            if (typeof(IScriptEventPayload).IsAssignableFrom(parameterType))
+                return ScriptEventArgumentKind.AnimationEvent;
             return ScriptEventArgumentKind.None;
         }
 
@@ -251,11 +260,13 @@ namespace StoneEngine.SceneAssets
 
         /// <summary>
         /// <b>参数物化（纯函数，可自检）</b>：按方法形参与事件参数种类构建实参数组。
-        /// Int/Float/String 取事件值；Node 注入 <paramref name="nodeArg"/>（运行时传脚本实例的 Node 门面）；
-        /// AnimationEvent 注入由事件构造的 <see cref="ScriptAnimationEvent"/>。
+        /// Int/Float/String 取事件值；Node 注入 <paramref name="nodeArg"/>；
+        /// AnimationEvent 类 payload 直接注入 <paramref name="evt"/>（经 Core 的 <see cref="IScriptEventPayload"/> 泛型约束，
+        /// 本方法不依赖具体 AnimationEvent 编译期类型）。
         /// </summary>
-        public static bool BuildArguments(MethodInfo method, in AnimationEvent evt, object? nodeArg,
+        public static bool BuildArguments<TEvent>(MethodInfo method, in TEvent evt, object? nodeArg,
             out object?[]? args, out string? error)
+            where TEvent : struct, IScriptEventPayload
         {
             args = null;
             error = null;

@@ -25,6 +25,8 @@
 | 17 | 独立 Play 运行与工程目录布局（F5/F6 / game.json / 输出目录）| [17-play-and-layout.md](17-play-and-layout.md) |
 | 18 | 引擎级配置与 EngineGame 组件检查器 | [18-engine-settings.md](18-engine-settings.md) |
 | 19 | AI 系统（寻路 / 追击 / 感知 / AI 状态机 / 行为树）| [19-ai.md](19-ai.md) |
+| 20 | 启动主页、最近项目与纹理拖拽 | [20-startup-and-dragdrop.md](20-startup-and-dragdrop.md) |
+| 21 | 引擎功能模块接入配置与项目创建向导 | [21-engine-module-config.md](21-engine-module-config.md) |
 
 ## 阅读建议
 

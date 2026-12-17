@@ -9,8 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 仅依赖引擎核心（几何/节点/变换/事件），禁止依赖 StoneEngine.Physics -->
+    <!-- 仅依赖引擎核心（几何/节点/变换/事件）+ 基础设施 SceneAssets；禁止依赖 StoneEngine.Physics -->
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <!-- task-7：TriggerCallbackBinding 从 SceneAssets 迁入本模块，回调解析复用 SceneAssets 的
+         ScriptEventMethodReflection（方向：可选模块 → 基础设施；SceneAssets 不再引用 Triggers，无环）。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
   </ItemGroup>
 
 </Project>

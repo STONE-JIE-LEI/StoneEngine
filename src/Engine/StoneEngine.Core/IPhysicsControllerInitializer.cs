@@ -11,5 +11,17 @@ namespace StoneEngine.Core
         /// <summary>创建物理控制器并接入引擎生命周期。</summary>
         /// <param name="game">宿主游戏实例（必须为 <see cref="StoneEngine.EngineGame"/>）。</param>
         void Initialize(object game);
+
+        /// <summary>
+        /// 应用「场景文档的物理开关」（<c>SceneDocument.UsePhysics</c>）到全局物理控制器。
+        /// <para>
+        /// ★ task-7：SceneAssets 不再编译期引用 Physics 模块，SceneAssetScene 仅通过本接口
+        /// （由宿主注册的 <see cref="IPhysicsControllerInitializer"/> 实现）切换物理；
+        /// 未启用/未注册物理模块时是 no-op（默认实现），不会抛异常。
+        /// 只有根场景应在 <c>SceneAssetScene</c> 初始化时调用一次。
+        /// </para>
+        /// </summary>
+        /// <param name="enabled">是否启用物理模拟。</param>
+        void SetScenePhysicsEnabled(bool enabled) { }
     }
 }

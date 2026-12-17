@@ -1,4 +1,4 @@
-﻿#define DEBUG
+#define DEBUG
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -232,7 +232,7 @@ public sealed partial class EditorApp : EngineGame
 		string safe = SanitizeFileName(project.Name);
 		Directory.CreateDirectory(project.CSharpProjectDir);
 		string projPath = Path.Combine(project.CSharpProjectDir, safe + ".Scripts.csproj");
-		string expected = BuildScriptProjectTemplate(safe);
+		string expected = ScriptProjectTemplateBuilder.Build(project, safe);
 		if (!File.Exists(projPath))
 		{
 			File.WriteAllText(projPath, expected);
@@ -244,7 +244,7 @@ public sealed partial class EditorApp : EngineGame
 			if (!string.Equals(NormalizeForCompare(current), NormalizeForCompare(expected), StringComparison.Ordinal))
 			{
 				File.WriteAllText(projPath, expected);
-				DebugLog.Info("[脚本] 脚本工程文件已升级到当前模板：" + safe + ".Scripts.csproj（引擎引用列表或目标框架已变化）。若你在其中加过自定义内容，请用版本管理回溯。");
+				DebugLog.Info("[脚本] 脚本工程文件已升级到当前模板：" + safe + ".Scripts.csproj（模块配置、引擎引用列表或目标框架已变化）。若你在其中加过自定义内容，请用版本管理回溯。");
 			}
 		}
 		catch (Exception ex)
@@ -256,6 +256,48 @@ public sealed partial class EditorApp : EngineGame
 		if (!File.Exists(slnxPath) || !string.Equals(NormalizeForCompare(File.ReadAllText(slnxPath)), NormalizeForCompare(slnx), StringComparison.Ordinal))
 			File.WriteAllText(slnxPath, slnx);
 		return projPath;
+	}
+
+	/// <summary>
+	/// 把当前工程的模块配置应用到脚本运行时：按 <see cref="EditorProject.GetEnabledModules"/> 计算
+	/// 脚本引用范围（引擎程序集 + 模块额外程序集，如 Physics 的 Aether.Physics2D），写入
+	/// <see cref="ScriptOptions.ReferenceScope"/>，并让 <see cref="ScriptReferencePolicy"/> 的发现/引用缓存失效。
+	/// <para>
+	/// 若范围确实变化、脚本系统已就绪且脚本目录已指向当前工程，则触发热重载让新引用集立即生效
+	/// （编译失败时保留旧脚本的既有语义不变）。目录切换本身仍由 <c>ConfigureProjectScriptDirectory</c> 负责。
+	/// </para>
+	/// </summary>
+	public void ApplyScriptModuleScope()
+	{
+		EditorProject project = Project;
+		if (project == null)
+		{
+			// 无工程时回到不裁剪的兼容行为（模板脚本/无工程自检）。
+			ScriptOptions.Instance.ReferenceScope = null;
+			ScriptReferencePolicy.BumpVersion();
+			return;
+		}
+		ScriptReferenceScope scope = ScriptReferenceScope.FromEnabledModules(project.GetEnabledModules());
+		ScriptReferenceScope? previous = ScriptOptions.Instance.ReferenceScope;
+		bool changed = previous == null || !string.Equals(previous.Key, scope.Key, StringComparison.Ordinal);
+		ScriptOptions.Instance.ReferenceScope = scope;
+		ScriptReferencePolicy.BumpVersion();
+
+		var missing = ScriptReferencePolicy.FindMissingScriptAssemblies(scope);
+		if (missing.Count > 0)
+		{
+			DebugLog.Warn("[脚本] 当前工程启用的模块缺少引用程序集：" + string.Join(", ", missing)
+				+ "。脚本中用到这些模块时会编译失败；请重新构建/部署或检查模块配置。");
+		}
+		DebugLog.Info("[脚本] 模块引用范围已应用：引擎程序集 " + scope.EngineAssemblyNames.Count + " 个"
+			+ (scope.ExtraAssemblyNames.Count > 0 ? "，额外程序集 " + string.Join(", ", scope.ExtraAssemblyNames) : string.Empty)
+			+ "（模块：" + string.Join(";", project.GetEnabledModules()) + "）");
+
+		if (changed && Scripts.IsInitialized
+			&& string.Equals(ScriptOptions.Instance.ScriptDirectory, project.ScriptsDir, StringComparison.OrdinalIgnoreCase))
+		{
+			Scripts.Reload();
+		}
 	}
 
 	private static string NormalizeForCompare(string xml)
@@ -352,11 +394,6 @@ public sealed partial class EditorApp : EngineGame
 	private static string BuildScriptTemplate(string projectName, string className,
 		ScriptCreationKind kind = ScriptCreationKind.Behaviour)
 		=> ScriptTemplateService.Render(ScriptTemplateService.DefaultTemplate(kind), projectName, className);
-
-	private static string BuildScriptProjectTemplate(string safeName)
-	{
-		return "<Project Sdk=\"Microsoft.NET.Sdk\">\n\n  <PropertyGroup>\n    <TargetFramework>net8.0-windows</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n    <Nullable>enable</Nullable>\n    <RootNamespace>" + safeName + ".Scripts</RootNamespace>\n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n  </PropertyGroup>\n\n  <ItemGroup>\n    <Compile Include=\"Scripts\\**\\*.cs\" />\n  </ItemGroup>\n\n  <ItemGroup>\n    <!-- 与运行期 Roslyn 编译同源：脚本可直接使用真实引擎类型（Node / Scene / Component / …） -->\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Core\\StoneEngine.Core.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Utils\\StoneEngine.Utils.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine\\StoneEngine.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Rendering\\StoneEngine.Rendering.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Resources\\StoneEngine.Resources.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Animation\\StoneEngine.Animation.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Physics\\StoneEngine.Physics.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Tilemap\\StoneEngine.Tilemap.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Triggers\\StoneEngine.Triggers.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.AI\\StoneEngine.AI.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Audio\\StoneEngine.Audio.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.GUI\\StoneEngine.GUI.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Particles\\StoneEngine.Particles.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Save\\StoneEngine.Save.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <!-- 门面程序集（SE / ScriptBehaviour 等兼容层） -->\n    <ProjectReference Include=\"$(STONE_ENGINE_ROOT)\\src\\Engine\\StoneEngine.Script\\StoneEngine.Script.csproj\" Condition=\"'$(STONE_ENGINE_ROOT)' != ''\" />\n    <!-- 故意不引用：SceneAssets（编辑器装配，.Script 已依赖它，成环）/ Editor / ImGui / Runtime -->\n  </ItemGroup>\n\n</Project>\n";
-	}
 
 	private static string SanitizeIdentifier(string name)
 	{

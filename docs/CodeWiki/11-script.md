@@ -8,14 +8,13 @@
 > ### 0. ★ 歧义包装层已删除：`ScriptNode` / `ScriptTransform` / `ScriptAnimator`
 >
 > 这三个「包装引擎对象的门面」已移除（备份在 `src/Engine/StoneEngine.Script/_obsolete_2026-10-10/`）。
-> **你的脚本源码几乎不用改** —— `ScriptBehaviour` 的 `Node` / `Transform` / `StateMachine`
-> 现在**直接返回引擎真实类型**：
+> **你的脚本源码几乎不用改** —— `ScriptBehaviour` 的 `Node` / `Transform` 现在直接返回引擎真实类型：
 >
 > | 旧写法 | 现状 | 说明 |
 > |---|---|---|
 > | `this.Node.Transform.X` | **不变** | `Node` 返回真实 `StoneEngine.Nodes.Node` |
 > | `this.Transform.AddPosition(...)` | **不变** | `Transform` 返回真实 `StoneEngine.Components.Transform` |
-> | `this.Animator?.SetFloat("s", v)` | **不变**（`[Obsolete]`） | `StateMachine` 返回真实 `AnimationStateMachineComponent`，能力只增不减 |
+> | `this.Animator?.SetFloat("s", v)` | 改用 `Get<AnimationStateMachineComponent>()` | `StateMachine` 属性已随 Animation 模块可选化移除；Animation 模块启用时用通用 `Get<T>()` 取得真实组件 |
 > | `SE.Scene.Find("a/b")` | 返回真实 `Node` | 不再是包装 |
 > | `SE.Triggers.AddRectangleTrigger(ScriptNode, …)` | 传真实 `Node` | 同上 |
 >
@@ -24,7 +23,7 @@
 > ② 事件回调签名写 `ScriptNode` → 改 `StoneEngine.Nodes.Node`（映射统一了，功能不变）。
 >
 > 删除理由：包装类每次取回都是**新实例**，所以 `a == b` 恒为 false（引用比较必然失败）、
-> `GetHashCode` 也不一致；且与真实类型同名造成语义歧义。脚本已具备全量直连能力，包装层只剩代价。
+> `GetHashCode` 也不一致；且与真实类型同名造成语义歧义。脚本可直接使用已接入模块的真实类型，包装层只剩代价。
 >
 > ### 0b. ScriptBehaviour 新增的实用 API
 >
@@ -33,7 +32,7 @@
 > | 便捷访问 | `Get<T>()` / `Has<T>()` / `Add<T>()` / `Find(path)` / `GetBehaviour<T>()` / `AddBehaviour<T>()` / `RemoveBehaviour<T>()` |
 > | 生命周期与调度 | `Defer(action)`（本帧末执行）/ `After(seconds, action)`（一次性计时器，受节点生命周期约束） |
 > | 事件 | `Subscribe<T>(handler)` / `Fire(e)` / 静态 `Unsubscribe(sub)` |
-> | 引擎交互 | `Node` / `Transform` / `Scene` / `StateMachine`（均为引擎真实类型） |
+> | 引擎交互 | `Node` / `Transform` / `Scene`；可选模块组件通过 `Get<T>()` 取得，例如 `Get<AnimationStateMachineComponent>()` |
 >
 > ### 1. 阶段 1：组件驱动面拆分
 >
@@ -111,8 +110,11 @@ Services.AddService(typeof(IScriptSystemInitializer), new ScriptManagerInitializ
 - `Scripts`（入口）+ `ScriptSourceMode`（源文件/打包）：`Scripts/<name>.cs` 目录，
   **文件保存自动触发热重载**（无需重启进程）。
 - 诊断：`ScriptDiagnosticsCollector` 收集编译错误（**只有真正的 C# 编译错误**）。
-- 引用集：`ScriptReferencePolicy` 决定脚本能解析哪些**程序集**（引擎全量 + BCL + MonoGame）；
-  这是"能不能看到某个类"的前提，**不是**代码内容检查。
+- 引用集：`ScriptReferencePolicy` 决定脚本能解析哪些**程序集**。范围为引擎底座 + 当前工程
+  `EnabledModules` 的已启用模块闭包（如启用 Physics 还会放行其额外程序集 `Aether.Physics2D`）
+  + BCL + MonoGame；这是"能不能看到某个类"的前提，**不是**代码内容检查。
+  生成脚本 `.csproj` 也按同一份清单只列 ProjectReference（见
+  [21-engine-module-config.md](21-engine-module-config.md)）。
 - 沙箱：**已不存在**（2026-12-01）。`DangerousApiScanner` / 类型与命名空间黑名单 /
   `[EngineBottom]` 编译期拦截全部删除；限制改由 C# 可见性承担。
 - **首次编译时序**：默认后台编译（不阻塞启动）。若宿主在 `OnInitialize` 里**立即构建场景**
