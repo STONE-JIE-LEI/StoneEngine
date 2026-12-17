@@ -48,6 +48,9 @@
 
 ### 变更
 
+- **引擎功能模块窗口排版重做**：从“每行模块名 + 长说明逐项铺满”改为紧凑卡片网格（3 列）：
+  必要模块为带「必需」徽标的锁定卡，可选模块只显示名称与类别/依赖数；说明与依赖改为悬停时在底部
+  信息条显示（单条提示，不再整屏文字）；预设按钮有选中态，已启用计数右对齐；窗口尺寸 880×670。
 - `.smgproj` 格式版本升为 2，新增 `EnabledModules`；旧 v1 工程兼容为全量模块。
 - `ScriptBehaviour.StateMachine` 属性移除；启用 Animation 模块时用 `Get<AnimationStateMachineComponent>()`。
 - `build-info.json` 新增 `enabledModules`/`excludedModules`/`moduleCatalogVersion`；构建缓存版本升为 3。

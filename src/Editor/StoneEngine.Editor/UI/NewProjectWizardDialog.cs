@@ -331,8 +331,7 @@ namespace StoneEngine.Editor.UI
 
         private void DrawModulesStep()
         {
-            ImGuiNET.ImGui.TextWrapped("选择要接入本工程的引擎功能模块。必要模块始终启用且不可关闭；其余可选模块可按需启用。"
-                + "未启用的可选模块不会进入脚本引用与游戏构建输出；依赖会被自动补齐或级联处理。");
+            ImGuiNET.ImGui.TextWrapped("选择要接入的引擎模块；必要模块固定启用，可选模块按需启用。");
             ImGuiNET.ImGui.Spacing();
             ModuleSelectionUi.DrawSelection(Draft.Modules);
         }

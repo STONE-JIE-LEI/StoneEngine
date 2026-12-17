@@ -11,7 +11,7 @@ namespace StoneEngine.Editor.UI
     /// <summary>
     /// 模块选择 UI 的共享绘制（新建向导 Step2 与已有工程「引擎功能模块」设置共用）。
     /// <para>
-    /// 必要模块锁定展示（灰置勾选 + 「必需」徽标 + 原因），可选模块逐项展示说明与依赖，
+    /// 必要模块为锁定卡片（「必需」徽标），可选模块为可点击卡片；长说明/依赖只在底部信息条按悬停展示，
     /// 勾选/取消统一走 <see cref="ModuleSelectionDraft.TrySetEnabled"/>（维护依赖闭包）。
     /// 字体仅中文 + ASCII：不使用箭头/勾选符号/emoji，徽标用中文短词。
     /// </para>
@@ -19,7 +19,7 @@ namespace StoneEngine.Editor.UI
     internal static class ModuleSelectionUi
     {
         internal static readonly Vector4 Accent = new(0.45f, 0.72f, 1.0f, 1f);
-        internal static readonly Vector4 Muted = new(0.60f, 0.65f, 0.74f, 1f);
+        internal static readonly Vector4 Muted = new(0.62f, 0.67f, 0.76f, 1f);
         internal static readonly Vector4 ErrorColor = new(0.95f, 0.45f, 0.40f, 1f);
         internal static readonly Vector4 SuccessColor = new(0.45f, 0.90f, 0.55f, 1f);
         internal static readonly Vector4 WarnColor = new(0.95f, 0.72f, 0.35f, 1f);
@@ -28,52 +28,27 @@ namespace StoneEngine.Editor.UI
         internal static readonly Vector4 PrimaryButtonHovered = new(0.30f, 0.55f, 0.88f, 1f);
         internal static readonly Vector4 PrimaryButtonActive = new(0.20f, 0.40f, 0.70f, 1f);
 
-        /// <summary>绘制模块选择区（预设 + 必要模块 + 可选模块 + 计数 + 提示）。</summary>
+        private static readonly Vector4 CardBgOff = new(0.10f, 0.115f, 0.145f, 0.96f);
+        private static readonly Vector4 CardBgOn = new(0.115f, 0.17f, 0.25f, 0.98f);
+        private static readonly Vector4 CardHoverOff = new(0.145f, 0.165f, 0.20f, 1f);
+        private static readonly Vector4 CardHoverOn = new(0.15f, 0.225f, 0.325f, 1f);
+        private static readonly Vector4 CardBorderOff = new(0.20f, 0.23f, 0.28f, 0.9f);
+        private static readonly Vector4 CardBorderOn = new(0.26f, 0.49f, 0.76f, 0.95f);
+        private static readonly Vector4 CardBorderHover = new(0.43f, 0.70f, 0.98f, 1f);
+        private static readonly Vector4 CardTitleOff = new(0.78f, 0.82f, 0.88f, 1f);
+        private static readonly Vector4 CardTitleOn = new(0.94f, 0.97f, 1f, 1f);
+
+        /// <summary>
+        /// 绘制模块选择区：紧凑卡片网格（必要 3 张 + 可选 3 列），名称/类别常驻，长说明与依赖只在底部信息条出现。
+        /// </summary>
         public static void DrawSelection(ModuleSelectionDraft selection)
         {
             if (selection == null) return;
 
-            // —— 快速预设 ——
-            ImGuiNET.ImGui.TextDisabled("快速预设：");
-            IReadOnlyList<(string Id, string Label)> presets = NewProjectWizardRules.Presets;
-            if (presets.Count > 0) ImGuiNET.ImGui.SameLine();
-            for (int i = 0; i < presets.Count; i++)
-            {
-                if (i > 0) ImGuiNET.ImGui.SameLine();
-                if (ImGuiNET.ImGui.Button(presets[i].Label + "##modules_preset_" + presets[i].Id))
-                    selection.ApplyPreset(presets[i].Id);
-            }
-            if (ImGuiNET.ImGui.IsItemHovered())
-                ImGuiNET.ImGui.SetTooltip("「仅必要」只启用渲染/脚本/资源管理（新建项目默认）；「全部」启用全部功能模块。");
+            float availW = MathF.Max(1f, ImGuiNET.ImGui.GetContentRegionAvail().X);
+            DrawPresetRow(selection, availW);
 
-            int requiredCount = EngineModuleCatalog.RequiredIds.Count;
-            int optionalCount = selection.OptionalEnabledCount;
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Muted);
-            ImGuiNET.ImGui.TextWrapped($"已启用 {selection.EnabledModules.Count} 个模块：必要 {requiredCount} 个（固定启用） + 可选 {optionalCount} 个。"
-                + "未启用的可选模块不会进入脚本引用与游戏构建输出。");
-            ImGuiNET.ImGui.PopStyleColor();
-
-            // —— 必要模块（锁定展示） ——
-            ImGuiNET.ImGui.Spacing();
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Accent);
-            ImGuiNET.ImGui.TextUnformatted("必要模块（固定启用，不可关闭）");
-            ImGuiNET.ImGui.PopStyleColor();
-            foreach (EngineModuleDefinition def in EngineModuleCatalog.All)
-            {
-                if (def.Required) DrawModuleRow(selection, def, locked: true);
-            }
-
-            // —— 可选模块 ——
-            ImGuiNET.ImGui.Spacing();
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Accent);
-            ImGuiNET.ImGui.TextUnformatted("可选功能模块（按需启用）");
-            ImGuiNET.ImGui.PopStyleColor();
-            foreach (EngineModuleDefinition def in EngineModuleCatalog.All)
-            {
-                if (!def.Required) DrawModuleRow(selection, def, locked: false);
-            }
-
-            // —— 反馈 ——
+            // 自动补齐/级联反馈：只占一行，不把它混进卡片说明里。
             if (!string.IsNullOrEmpty(selection.Notice))
             {
                 ImGuiNET.ImGui.Spacing();
@@ -81,67 +56,235 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextWrapped(selection.Notice);
                 ImGuiNET.ImGui.PopStyleColor();
             }
-            if (!string.IsNullOrEmpty(selection.Error))
+
+            string? hoveredId = null;
+
+            ImGuiNET.ImGui.Spacing();
+            DrawSectionHeader("必要模块", "固定启用 · 不可关闭", EngineModuleCatalog.RequiredIds.Count);
+            DrawModuleGrid(selection, required: true, availW, ref hoveredId);
+
+            ImGuiNET.ImGui.Spacing();
+            DrawSectionHeader("可选模块", "按需启用 · 自动处理依赖", EngineModuleCatalog.OptionalIds.Count);
+            DrawModuleGrid(selection, required: false, availW, ref hoveredId);
+
+            ImGuiNET.ImGui.Spacing();
+            DrawInfoStrip(selection, hoveredId);
+        }
+
+        private static void DrawPresetRow(ModuleSelectionDraft selection, float availW)
+        {
+            float startX = ImGuiNET.ImGui.GetCursorPosX();
+            bool requiredOnly = selection.OptionalEnabledCount == 0;
+            bool allEnabled = EngineModuleCatalog.All.Count > 0
+                && EngineModuleCatalog.All.All(m => selection.IsEnabled(m.Id));
+
+            ImGuiNET.ImGui.AlignTextToFramePadding();
+            ImGuiNET.ImGui.TextDisabled("快速预设");
+            ImGuiNET.ImGui.SameLine();
+
+            IReadOnlyList<(string Id, string Label)> presets = NewProjectWizardRules.Presets;
+            for (int i = 0; i < presets.Count; i++)
             {
-                ImGuiNET.ImGui.Spacing();
-                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ErrorColor);
-                ImGuiNET.ImGui.TextWrapped("错误：" + selection.Error);
-                ImGuiNET.ImGui.PopStyleColor();
+                if (i > 0) ImGuiNET.ImGui.SameLine();
+                bool active = presets[i].Id == NewProjectWizardRules.PresetRequired
+                    ? requiredOnly
+                    : presets[i].Id == NewProjectWizardRules.PresetAll && allEnabled;
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Button,
+                    active ? PrimaryButton : new Vector4(0.16f, 0.19f, 0.24f, 1f));
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonHovered,
+                    active ? PrimaryButtonHovered : new Vector4(0.21f, 0.25f, 0.32f, 1f));
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonActive,
+                    active ? PrimaryButtonActive : new Vector4(0.19f, 0.23f, 0.29f, 1f));
+                if (ImGuiNET.ImGui.Button(presets[i].Label + "##modules_preset_" + presets[i].Id))
+                    selection.ApplyPreset(presets[i].Id);
+                ImGuiNET.ImGui.PopStyleColor(3);
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("「仅必要」只启用渲染/脚本/资源管理（新建项目默认）；「全部」启用全部功能模块。");
             }
-            if (!selection.Validate(out string validationError))
+
+            string count = $"已启用 {selection.EnabledModules.Count} / {EngineModuleCatalog.All.Count}";
+            float countW = ImGuiNET.ImGui.CalcTextSize(count).X;
+            float rightX = startX + availW - countW;
+            if (ImGuiNET.ImGui.GetCursorPosX() + 12f < rightX)
             {
-                ImGuiNET.ImGui.Spacing();
-                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ErrorColor);
-                ImGuiNET.ImGui.TextWrapped("模块配置错误：" + validationError);
-                ImGuiNET.ImGui.PopStyleColor();
+                ImGuiNET.ImGui.SameLine(rightX);
+                ImGuiNET.ImGui.AlignTextToFramePadding();
+                ImGuiNET.ImGui.TextDisabled(count);
             }
         }
 
-        private static void DrawModuleRow(ModuleSelectionDraft selection, EngineModuleDefinition def, bool locked)
+        private static void DrawSectionHeader(string title, string hint, int count)
         {
-            ImGuiNET.ImGui.PushID("module_" + def.Id);
-
-            bool enabled = locked || selection.IsEnabled(def.Id);
-            if (locked) ImGuiNET.ImGui.BeginDisabled();
-            bool toggled = ImGuiNET.ImGui.Checkbox("##enabled", ref enabled);
-            if (locked) ImGuiNET.ImGui.EndDisabled();
-            if (ImGuiNET.ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGuiNET.ImGui.SetTooltip(locked
-                    ? "必要模块：始终启用，不可关闭。"
-                    : "勾选/取消本模块；依赖会自动补齐或级联处理。");
-            if (toggled && !locked)
-                selection.TrySetEnabled(def.Id, enabled, out _);
-
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.AlignTextToFramePadding();
-            ImGuiNET.ImGui.TextUnformatted(def.DisplayName + "（" + def.Id + "）");
-
-            if (locked)
-            {
-                ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, WarnColor);
-                ImGuiNET.ImGui.TextUnformatted("必需");
-                ImGuiNET.ImGui.PopStyleColor();
-            }
-
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Muted);
-            if (locked)
-            {
-                string reason = string.IsNullOrWhiteSpace(def.RequiredReason) ? "必要模块，不可关闭。" : def.RequiredReason;
-                ImGuiNET.ImGui.TextWrapped("    必需原因：" + reason
-                    + (string.IsNullOrWhiteSpace(def.Description) ? string.Empty : " " + def.Description));
-            }
-            else
-            {
-                // 依赖与说明各占一行并自动换行（save 的 6 个依赖 + 中文长名在窄窗口下不能挤在同一行）。
-                ImGuiNET.ImGui.TextWrapped("    " + NewProjectWizardRules.DescribeDependencies(def));
-                ImGuiNET.ImGui.TextWrapped("    " + def.Description);
-            }
+            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Accent);
+            ImGuiNET.ImGui.TextUnformatted(title);
             ImGuiNET.ImGui.PopStyleColor();
-            if (!locked && ImGuiNET.ImGui.IsItemHovered())
-                ImGuiNET.ImGui.SetTooltip("启用本模块会自动启用它依赖的模块；关闭被依赖的模块会同时关闭依赖它的模块。");
+            ImGuiNET.ImGui.SameLine();
+            ImGuiNET.ImGui.TextDisabled($"{hint} · {count} 个");
             ImGuiNET.ImGui.Spacing();
-            ImGuiNET.ImGui.PopID();
+        }
+
+        private static void DrawModuleGrid(ModuleSelectionDraft selection, bool required, float availW, ref string? hoveredId)
+        {
+            var defs = new List<EngineModuleDefinition>();
+            foreach (EngineModuleDefinition def in EngineModuleCatalog.All)
+                if (def.Required == required) defs.Add(def);
+            if (defs.Count == 0) return;
+
+            const float gap = 8f;
+            int cols = availW >= 660f ? 3 : availW >= 440f ? 2 : 1;
+            float cardW = MathF.Max(120f, (availW - gap * (cols - 1)) / cols);
+            const float cardH = 58f;
+            Vector2 origin = ImGuiNET.ImGui.GetCursorScreenPos();
+
+            for (int i = 0; i < defs.Count; i++)
+            {
+                int col = i % cols;
+                int row = i / cols;
+                var pos = new Vector2(origin.X + col * (cardW + gap), origin.Y + row * (cardH + gap));
+                DrawModuleCard(selection, defs[i], required, pos, cardW, cardH, ref hoveredId);
+            }
+
+            int rows = (defs.Count + cols - 1) / cols;
+            float totalH = rows * cardH + MathF.Max(0, rows - 1) * gap;
+            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(origin.X, origin.Y + totalH));
+            ImGuiNET.ImGui.Dummy(new Vector2(1f, 1f));
+        }
+
+        private static void DrawModuleCard(ModuleSelectionDraft selection, EngineModuleDefinition def,
+            bool required, Vector2 pos, float cardW, float cardH, ref string? hoveredId)
+        {
+            ImGuiNET.ImGui.PushID("module_card_" + def.Id);
+            try
+            {
+                ImGuiNET.ImGui.SetCursorScreenPos(pos);
+                ImGuiNET.ImGui.InvisibleButton("##card", new Vector2(cardW, cardH));
+                bool hovered = ImGuiNET.ImGui.IsItemHovered();
+                if (hovered) hoveredId = def.Id;
+
+                bool enabled = required || selection.IsEnabled(def.Id);
+                bool clicked = ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Left);
+                if (clicked && !required)
+                {
+                    selection.TrySetEnabled(def.Id, !selection.IsEnabled(def.Id), out _);
+                    enabled = selection.IsEnabled(def.Id);
+                }
+
+                Vector4 bg = enabled
+                    ? (hovered ? CardHoverOn : CardBgOn)
+                    : (hovered ? CardHoverOff : CardBgOff);
+                Vector4 border = enabled
+                    ? (hovered ? CardBorderHover : CardBorderOn)
+                    : (hovered ? CardBorderHover : CardBorderOff);
+                Vector4 titleColor = enabled ? CardTitleOn : CardTitleOff;
+
+                var dl = ImGuiNET.ImGui.GetWindowDrawList();
+                uint bgU = ImGuiNET.ImGui.ColorConvertFloat4ToU32(bg);
+                uint borderU = ImGuiNET.ImGui.ColorConvertFloat4ToU32(border);
+                uint titleU = ImGuiNET.ImGui.ColorConvertFloat4ToU32(titleColor);
+                uint subU = ImGuiNET.ImGui.ColorConvertFloat4ToU32(Muted);
+                uint accentU = ImGuiNET.ImGui.ColorConvertFloat4ToU32(Accent);
+
+                dl.AddRectFilled(pos, pos + new Vector2(cardW, cardH), bgU, 6f);
+                dl.AddRect(pos, pos + new Vector2(cardW, cardH), borderU, 6f, 0, hovered ? 2f : 1.2f);
+
+                // 自绘复选框：选中 = 实心蓝底 + 深色勾，关闭 = 描边方框；必要模块也保持实心，但整卡不可切换。
+                const float cbSize = 18f;
+                Vector2 cbMin = new(pos.X + 14f, pos.Y + (cardH - cbSize) * 0.5f);
+                Vector2 cbMax = cbMin + new Vector2(cbSize, cbSize);
+                if (enabled)
+                {
+                    dl.AddRectFilled(cbMin, cbMax, accentU, 4f);
+                    uint mark = 0xFF10161D;
+                    dl.AddLine(new Vector2(cbMin.X + 4f, cbMin.Y + 9f), new Vector2(cbMin.X + 7.5f, cbMin.Y + 12.5f), mark, 2.2f);
+                    dl.AddLine(new Vector2(cbMin.X + 7.5f, cbMin.Y + 12.5f), new Vector2(cbMin.X + 14f, cbMin.Y + 5.5f), mark, 2.2f);
+                }
+                else
+                {
+                    dl.AddRect(cbMin, cbMax, borderU, 4f, 0, 1.8f);
+                }
+
+                ImFontPtr font = ImGuiNET.ImGui.GetFont();
+                float baseSize = MathF.Max(1f, ImGuiNET.ImGui.GetFontSize());
+                float subSize = MathF.Max(11f, baseSize * 0.72f);
+                string secondary = def.Category;
+                if (def.RequiredDependencies.Count > 0) secondary += $" · 依赖 {def.RequiredDependencies.Count}";
+                dl.AddText(font, baseSize, new Vector2(pos.X + 42f, pos.Y + 8f), titleU, def.DisplayName);
+                dl.AddText(font, subSize, new Vector2(pos.X + 42f, pos.Y + 32f), subU, secondary);
+
+                if (required)
+                {
+                    const string badge = "必需";
+                    float badgeFont = MathF.Max(11f, baseSize * 0.68f);
+                    float badgeW = ImGuiNET.ImGui.CalcTextSize(badge).X * (badgeFont / baseSize) + 12f;
+                    float badgeH = badgeFont + 6f;
+                    Vector2 badgeMin = new(pos.X + cardW - badgeW - 12f, pos.Y + 10f);
+                    uint badgeBg = ImGuiNET.ImGui.ColorConvertFloat4ToU32(
+                        new Vector4(WarnColor.X, WarnColor.Y, WarnColor.Z, 0.18f));
+                    uint badgeText = ImGuiNET.ImGui.ColorConvertFloat4ToU32(WarnColor);
+                    dl.AddRectFilled(badgeMin, badgeMin + new Vector2(badgeW, badgeH), badgeBg, 9f);
+                    dl.AddText(font, badgeFont, new Vector2(badgeMin.X + 6f, badgeMin.Y + 3f), badgeText, badge);
+                }
+
+                if (hovered && !required) ImGuiNET.ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            }
+            finally
+            {
+                ImGuiNET.ImGui.PopID();
+            }
+        }
+
+        private static void DrawInfoStrip(ModuleSelectionDraft selection, string? hoveredId)
+        {
+            const float stripH = 80f;
+            bool hasError = !string.IsNullOrEmpty(selection.Error);
+            string validationError = string.Empty;
+            if (!hasError && !selection.Validate(out validationError)) hasError = validationError.Length > 0;
+
+            ImGuiNET.ImGui.BeginChild("##module_info_strip", new Vector2(0f, stripH),
+                ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar);
+            try
+            {
+                var wp = ImGuiNET.ImGui.GetWindowPos();
+                var ws = ImGuiNET.ImGui.GetWindowSize();
+                var dl = ImGuiNET.ImGui.GetWindowDrawList();
+                uint stripBg = ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(0.075f, 0.095f, 0.125f, 0.92f));
+                uint stripBorder = ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(0.24f, 0.35f, 0.50f, 0.55f));
+                dl.AddRectFilled(wp, wp + ws, stripBg, 6f);
+                dl.AddRect(wp, wp + ws, stripBorder, 6f, 0, 1.2f);
+                ImGuiNET.ImGui.SetCursorPos(new Vector2(12f, 8f));
+
+                if (hasError)
+                {
+                    ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ErrorColor);
+                    ImGuiNET.ImGui.TextWrapped("模块配置错误：" + (selection.Error.Length > 0 ? selection.Error : validationError));
+                    ImGuiNET.ImGui.PopStyleColor();
+                }
+                else if (hoveredId != null && EngineModuleCatalog.Find(hoveredId) is { } def)
+                {
+                    string head = def.DisplayName + "  ·  " + def.Category
+                        + (def.Required ? "  ·  必需模块" : selection.IsEnabled(def.Id) ? "  ·  已启用" : "  ·  未启用");
+                    ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Accent);
+                    ImGuiNET.ImGui.TextUnformatted(head);
+                    ImGuiNET.ImGui.PopStyleColor();
+                    string detail = def.Description;
+                    if (def.Required && !string.IsNullOrWhiteSpace(def.RequiredReason))
+                        detail += "  必需原因：" + def.RequiredReason;
+                    else if (def.RequiredDependencies.Count > 0)
+                        detail += "  依赖：" + string.Join("、", def.RequiredDependencies
+                            .Select(id => EngineModuleCatalog.Find(id)?.DisplayName ?? id));
+                    ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Muted);
+                    ImGuiNET.ImGui.TextWrapped(detail);
+                    ImGuiNET.ImGui.PopStyleColor();
+                }
+                else
+                {
+                    ImGuiNET.ImGui.TextDisabled("悬停模块查看说明；勾选可选模块会自动补齐依赖，关闭时级联关闭依赖它的模块。");
+                }
+            }
+            finally
+            {
+                ImGuiNET.ImGui.EndChild();
+            }
         }
     }
 
@@ -157,8 +300,8 @@ namespace StoneEngine.Editor.UI
     {
         public const string WindowId = "引擎功能模块###project_modules_dialog";
 
-        private const float WindowWidth = 780f;
-        private const float WindowHeight = 640f;
+        private const float WindowWidth = 880f;
+        private const float WindowHeight = 670f;
 
         private bool _open;
         private EditorProject? _project;
@@ -322,45 +465,24 @@ namespace StoneEngine.Editor.UI
 
         private void DrawHeader()
         {
+            ImGuiNET.ImGui.AlignTextToFramePadding();
+            ImGuiNET.ImGui.TextDisabled("工程");
+            ImGuiNET.ImGui.SameLine();
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.Accent);
-            ImGuiNET.ImGui.TextUnformatted("引擎功能模块");
+            ImGuiNET.ImGui.TextUnformatted(LoadedProjectName);
             ImGuiNET.ImGui.PopStyleColor();
             ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.AlignTextToFramePadding();
-            ImGuiNET.ImGui.TextDisabled("工程：" + LoadedProjectName);
+            ImGuiNET.ImGui.TextDisabled("模块配置");
             ImGuiNET.ImGui.Separator();
             ImGuiNET.ImGui.Spacing();
         }
 
         private void DrawIntro()
         {
-            ImGuiNET.ImGui.TextWrapped("选择此工程要接入的引擎功能模块。必要模块始终启用；可选模块可按需启用。"
-                + "该配置决定脚本工程引用与游戏构建包含的模块，保存后请重新构建以核对输出。");
             if (_legacy)
             {
                 ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.WarnColor);
-                ImGuiNET.ImGui.TextWrapped("旧工程未显式记录模块配置（EnabledModules=null）：当前按全部模块运行；"
-                    + "保存后将写入显式模块列表，之后可按需关闭不用的可选模块。");
-                ImGuiNET.ImGui.PopStyleColor();
-            }
-            else if (IsDirty)
-            {
-                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.WarnColor);
-                ImGuiNET.ImGui.TextWrapped("有未保存的修改（尚未写入工程文件）。");
-                ImGuiNET.ImGui.PopStyleColor();
-            }
-            ImGuiNET.ImGui.Spacing();
-        }
-
-        private void DrawFooter(EditorApp app, ref bool saveRequested, ref bool cancelRequested)
-        {
-            string error = Selection.Error;
-            if (string.IsNullOrEmpty(error) && !Selection.Validate(out string validationError))
-                error = "模块配置错误：" + validationError;
-            if (!string.IsNullOrEmpty(error))
-            {
-                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.ErrorColor);
-                ImGuiNET.ImGui.TextWrapped(error);
+                ImGuiNET.ImGui.TextWrapped("旧工程未显式记录模块配置：当前按全部模块运行；保存后写入显式列表，可按需关闭可选模块。");
                 ImGuiNET.ImGui.PopStyleColor();
             }
             else if (IsDirty)
@@ -371,7 +493,22 @@ namespace StoneEngine.Editor.UI
             }
             else
             {
-                ImGuiNET.ImGui.TextDisabled("保存时写入工程文件、重建脚本工程并重载脚本；已生成的游戏输出需重新构建。");
+                ImGuiNET.ImGui.TextDisabled("选择要接入的引擎模块；必要模块固定启用，可选模块按需启用。");
+            }
+            ImGuiNET.ImGui.Spacing();
+        }
+
+        private void DrawFooter(EditorApp app, ref bool saveRequested, ref bool cancelRequested)
+        {
+            if (IsDirty)
+            {
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.WarnColor);
+                ImGuiNET.ImGui.TextUnformatted("有未保存的修改。");
+                ImGuiNET.ImGui.PopStyleColor();
+            }
+            else
+            {
+                ImGuiNET.ImGui.TextDisabled("保存后写入工程并重建脚本工程；游戏输出需重新构建。");
             }
             ImGuiNET.ImGui.Separator();
 
