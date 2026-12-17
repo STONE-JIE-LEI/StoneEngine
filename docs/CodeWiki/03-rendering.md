@@ -3,11 +3,20 @@
 模块：`StoneEngine.Rendering`（86+ 文件，红外功能：Sprite/Text/Canvas/灯光/后处理/
 DebugDraw/精灵图集）。
 
-## 概念：虚拟分辨率 + 视口适配
+## 概念：虚拟分辨率 = 实际窗口 + 渲染分辨率（task-20）
 
-- `GameStartConfig.VirtualResolution`（如 1280×720）：**设计分辨率**，世界按它渲染。
-- `AdapterMode`：`LetterBox`（信箱留黑边，不变形；默认）/ `Stretch`（拉伸铺满）。
-- 渲染器 / 相机均以 VirtualResolution 为基准计算，窗口可缩放不重排布局。
+- **Player/独立运行**：`EngineGame.AutoVirtualResolution=true`（默认）⇒ `VirtualResolution` 始终同步为**实际窗口/后备缓冲**
+  （`SyncVirtualResolutionToBackBuffer`；窗口 resize / 全屏 / 程序化改 BackBuffer 后跟随）。窗口变大 = 看到更多世界
+  （1 世界单位=1 像素 @zoom1），UI 设计画布同样跟随窗口；"虚拟分辨率/缓冲区大小/适配模式"不再是配置项。
+- **Editor**：构造后 `AutoVirtualResolution=false`，保持既有口径：设计分辨率 = 工程初始窗口
+  （`PlayWindow.WindowWidth/Height`；`VirtualWidth/Height` 为只读派生）；编辑态 `CameraBoundsOverride=视口 RT`、
+  F6 按设计分辨率信箱进视口（`AdapterMode` 仍用于该口径）。这是最小回归取舍，见 `23-render-resolution.md` §5。
+- **渲染分辨率**（新增）：世界层离屏 RT 的内部分辨率，`RenderingSettings.RenderResolutionMode` =
+  `Native`（默认，=表面）/ `Scale`（表面×0.25–4.0）/ `FixedHeight`（≥180，宽按表面宽高比自动推导）；
+  规则见 `RenderResolutionMath.Compute`。`EngineGame.GetRenderResolutionFor(surface)` / `RenderResolution` 暴露。
+  **UI 仍在世界 blit 之后后置叠加、不进入世界 RT、不受渲染分辨率影响**（Player 的 GUI 按 GUI 资产设计尺寸排版、由 Desktop 呈现变换缩放到窗口；见 `23-render-resolution.md`）。
+- 渲染器 / 相机均以 `VirtualResolution` 为基准计算；`GameStartConfig.VirtualResolution` 仅作初值，
+  `AutoVirtualResolution=true` 时被实际窗口覆盖。
 
 ## 主流程（RenderManager）
 
@@ -37,7 +46,7 @@ DebugDraw/精灵图集）。
 ## 引擎相机：Camera2D
 
 - 直接设置 `Position/Zoom/Rotation/Origin`；`PixelSnap` 像素对齐（点采样防抖动）。
-- `Bounds` 固定为 **VirtualResolution**（不读窗口视口）。
+- `Bounds` = **VirtualResolution**（Player=实际窗口；Editor=工程初始窗口设计分辨率；编辑器自由视口由 `CameraBoundsOverride` 覆盖为视口 RT）。
 - `GetViewMatrix()`：世界 → 设计坐标；`GetViewToScreenMatrix()`：世界 → 窗口像素
   （含信箱偏移），DebugDraw.World 与 `FillPolygon` CPU 预变换复用。
 - **矩阵顺序铁律（行向量约定）**：`Vector2.Transform(v, M) == v * M`（行向量，
@@ -92,6 +101,7 @@ g.DrawLine(posA, posB, Color.Yellow, 1.5f);  // 坐标即世界空间
 参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/` 下
 `PostProcessingDemoScene`（后处理链）、`ShadowDemoScene`（灯光阴影）、
 `TileMapDemoScene`（相机/图集）、`2DSideScrollingDemoScene`（相机跟随）。
+示例工程仅供演示/回归，不是项目创建入口（创建统一走编辑器「新建项目」向导）。
 ## 叠放次序（节点树顺序 = 渲染 / 拾取的次序，★ 2026-10-11）
 
 **问题**：`RenderableComponent<T>.Order` 默认全是 0，渲染排序在 (Layer.Order, Order, 渲染器类型) 全相等时

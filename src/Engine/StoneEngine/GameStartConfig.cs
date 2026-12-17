@@ -21,7 +21,14 @@ namespace StoneEngine
         /// <summary>启动时窗口/后备缓冲高度（像素，工作区尺寸）。默认 720。</summary>
         public int BackBufferHeight { get; set; } = 720;
 
-        /// <summary>虚拟分辨率（设计分辨率），用于视口适配计算。默认 1920×1080。</summary>
+        /// <summary>
+        /// 虚拟分辨率（设计分辨率）。默认 1920×1080。
+        /// <para>
+        /// ★ task-20 口径：<see cref="EngineGame.AutoVirtualResolution"/>=true（默认）时本值仅作构造初值，
+        /// LoadContent/首帧起会被同步为实际 BackBuffer 尺寸（"虚拟/缓冲=实际窗口"），自定义宿主设置的值不再生效；
+        /// 仅当宿主显式设 <c>AutoVirtualResolution=false</c>（如 Editor 保持设计分辨率口径）时才沿用本值。
+        /// </para>
+        /// </summary>
         public Size2 VirtualResolution { get; set; } = new Size2(1920, 1080);
 
         /// <summary>视口适配模式（信箱/拉伸）。默认 <see cref="ViewportAdapterMode.LetterBox"/>。</summary>

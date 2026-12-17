@@ -3,7 +3,7 @@
 ## 分层
 
 ```
-L4  游戏工程        templates/*             MyGame : EngineGame
+L4  游戏工程        编辑器工程（.smgproj，由编辑器「新建项目」向导创建）；templates/* 仅为示例工程
 L3  编排层          StoneEngine.Save        跨模块能力（存档）
 L2  功能模块        Rendering Physics Audio Animation Particles Triggers
                    Resources Tilemap GUI ImGui Script AI
@@ -82,3 +82,4 @@ Program: RuntimeHost.RunCustom<MyGame>(config)
 
 参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/Demo.cs`（MainScene 为根，
 F4/F5 切关、Esc 暂停递归冻结到子场景）。
+示例工程仅供演示/回归，不是项目创建入口——创建统一走 StoneEngine Editor「新建项目」向导。

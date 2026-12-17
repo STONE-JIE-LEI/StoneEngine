@@ -1,4 +1,4 @@
-﻿#define DEBUG
+#define DEBUG
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -884,11 +884,15 @@ public sealed partial class EditorApp : EngineGame
 		StopGameProcessOnly();
 		try
 		{
+			// 安全三包构建的 ExecutablePath 是 <SafeName>.exe（Launcher 自解压引擎包），
+			// 无需参数：Launcher 自动发现同目录同名 .gpkg/.spak，解包后启动引擎缓存里的 Player，
+			// 并等待 Player 退出后透传退出码（StopGameProcessOnly 的 Kill(entireProcessTree:true) 会连带结束子进程）。
+			// CreateNoWindow=true：Launcher 是 console Exe，F5 时别弹出多余的黑框；日志/错误看 userData\Logs 与 launcher.log。
 			ProcessStartInfo psi = new ProcessStartInfo(result.ExecutablePath)
 			{
 				WorkingDirectory = result.OutputDirectory,
 				UseShellExecute = false,
-				CreateNoWindow = false
+				CreateNoWindow = true
 			};
 			Process process = Process.Start(psi);
 			if (process == null)

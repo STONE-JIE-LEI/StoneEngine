@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -26,11 +25,17 @@ using StoneEngine.Triggers.Save;
 namespace StoneEngine.Scaffold;
 
 /// <summary>
-/// beta_v1.0 脚手架工具。
-/// 流程：setup（构建环境） -> smoke（调用全部引擎模块验证可用） -> new（生成最小 C# 游戏项目）。
+/// 引擎验证/维护工具（保留 setup / smoke / verify-* 无图形设备回归能力）。
+/// <para>
+/// <b>项目创建已统一到 StoneEngine Editor：</b>本工具不再提供手动 <c>new</c>/<c>create</c>/<c>init</c>/<c>all</c>
+/// 项目创建入口；调用这些命令只会给出“请通过 StoneEngine Editor 新建项目”的提示并返回非 0。
+/// </para>
 /// </summary>
 internal static class Program
 {
+    /// <summary>已移除的项目创建命令退出码（与验证失败 1 区分，便于脚本识别“请改用编辑器”）。</summary>
+    private const int ProjectCreationRemovedExitCode = 2;
+
     private static int Main(string[] args)
     {
 
@@ -57,8 +62,7 @@ internal static class Program
                 "verify-scene-workspace" => VerifySceneWorkspace() ? 0 : 1,
                 "verify-component-timing" => VerifyComponentTiming() ? 0 : 1,
                 "verify-shaders" => VerifyShaders() ? 0 : 1,
-                "new" => NewProject(args.Skip(1).ToArray()),
-                "all" => Bootstrap(args.Skip(1).ToArray()),
+                "new" or "create" or "init" or "all" => ProjectCreationMovedToEditor(cmd),
                 _ => Help()
             };
         }
@@ -69,11 +73,11 @@ internal static class Program
         }
     }
 
-    // 1) 构建环境：仅为当前进程设置 STONE_ENGINE_ROOT（仓库根 Directory.Build.props 已自动推导）
+    // 1) 环境诊断：仅为当前进程设置 STONE_ENGINE_ROOT（仓库根 Directory.Build.props 已自动推导）
     private static int Setup()
     {
         var root = FindRepoRoot();
-        // 可选：显式设置当前进程变量，兼容从仓库外调用本工具的脚本。
+        // 仅影响当前进程；不能替代持久化环境变量，日常也无需运行（Directory.Build.props 已自动推导）。
         Environment.SetEnvironmentVariable("STONE_ENGINE_ROOT", root);
         Console.WriteLine($"STONE_ENGINE_ROOT = {root}（当前进程）");
         Console.WriteLine("仓库根 Directory.Build.props 会自动推导 STONE_ENGINE_ROOT，无需持久化设置环境变量。");
@@ -109,68 +113,44 @@ internal static class Program
         return allOk;
     }
 
-    // 3) 创建 C# 项目：基于 templates/SurvivorGame 模板生成新项目
-    private static int NewProject(string[] rest)
+    /// <summary>
+    /// 手动创建项目入口已移除：明确引导用户改用编辑器新建项目向导，返回专用非 0 退出码。
+    /// <para>不写任何文件、不调用 dotnet restore、不创建目录；保留给旧脚本调用时一个可读的失败信号。</para>
+    /// </summary>
+    private static int ProjectCreationMovedToEditor(string command)
     {
-        if (rest.Length == 0)
-        {
-            Console.Error.WriteLine("用法: StoneEngine.Scaffold new <项目名称> [--out <目录>]");
-            return 1;
-        }
-        var name = rest[0];
-        var outIdx = Array.FindIndex(rest, a => a == "--out");
-        var outDir = outIdx >= 0 && outIdx + 1 < rest.Length
-            ? rest[outIdx + 1]
-            : Path.Combine(Directory.GetCurrentDirectory(), name);
-        var template = Path.Combine(FindRepoRoot(), "templates", "EmptyProject");
-        if (!Directory.Exists(template))
-        {
-            Console.Error.WriteLine($"未找到模板目录: {template}");
-            return 1;
-        }
-        CopyTemplate(template, outDir, name);
-        EnsureProjectBuildProps(outDir);
-        Console.WriteLine($"已生成项目: {Path.GetFullPath(outDir)}");
-        // 生成后立即自动还原依赖，避免用户每次新建都要手动 `dotnet restore`
-        bool restored = RestoreProject(outDir, name);
-        if (restored)
-        {
-            Console.WriteLine("  已自动 dotnet restore，进入该目录执行 `dotnet run` 即可运行。");
-        }
-        else
-        {
-            Console.WriteLine("  进入该目录后执行 `dotnet restore && dotnet run` 即可运行。");
-        }
-        return 0;
-    }
-
-    private static int Bootstrap(string[] rest)
-    {
-        if (Setup() != 0) return 1;
-        if (!Smoke()) Console.WriteLine("（冒烟有告警，仍继续生成项目）");
-        return NewProject(rest);
+        Console.Error.WriteLine($"StoneEngine.Scaffold 不再提供 `{command}`：通过脚手架手动创建项目的入口已移除。");
+        Console.Error.WriteLine("请通过 StoneEngine Editor 新建项目：启动主页「新建项目」/ 菜单「文件 → 新建 → 工程…」（Ctrl+Shift+N），");
+        Console.Error.WriteLine("在向导中填写项目名称与根目录、选择引擎功能模块并确认创建。");
+        Console.Error.WriteLine("templates/ 下的示例工程仅供演示/回归（.smgproj 示例用编辑器「打开项目…」打开；历史独立宿主示例用 dotnet 构建），不是项目创建入口。");
+        return ProjectCreationRemovedExitCode;
     }
 
     private static int Help()
     {
-        Console.WriteLine("StoneEngine.Scaffold — beta_v1.0 脚手架工具");
+        Console.WriteLine("StoneEngine.Scaffold — 引擎验证/维护工具（项目创建统一由 StoneEngine Editor 新建项目向导完成）");
         Console.WriteLine("用法:");
-        Console.WriteLine("  setup                     设置 STONE_ENGINE_ROOT 环境（可选；仓库根 Directory.Build.props 已自动推导）");
+        Console.WriteLine("  setup                     打印当前引擎仓库根并为当前进程设置 STONE_ENGINE_ROOT（诊断用；Directory.Build.props 已自动推导）");
         Console.WriteLine("  smoke                     探测/调用全部引擎模块，验证可用");
         Console.WriteLine("  verify-save               存档系统端到端往返自检（无需图形设备，回归用）");
         Console.WriteLine("  verify-sceneassets        场景资产（.scene.json）端到端往返自检（无需图形设备，回归用）");
         Console.WriteLine("  verify-scene-graph        组合场景图装载 + 场景树装配自检（子场景/环检测/层级，无需图形设备）");
         Console.WriteLine("  verify-scene-workspace    场景工作区自检（活动场景/脏标记/保存全部/另存为与引用改写，无需图形设备）");
         Console.WriteLine("  verify-scene              场景清屏色解析自检（子场景覆盖/继承，无需图形设备）");
-  Console.WriteLine("  verify-scene-property-kinds  属性形态自检（标量/容器/嵌套的判定与往返 + 拒绝项，无需图形设备）");
+        Console.WriteLine("  verify-scene-destroy      场景销毁语义自检（UnloadContent 保留节点 vs DestroyImmediately 销毁，无需图形设备）");
+        Console.WriteLine("  verify-script-destroy     脚本销毁期上下文自检（脱树后 Game/Scene 回退到激活期快照，无需图形设备）");
+        Console.WriteLine("  verify-scene-property-kinds  属性形态自检（标量/容器/嵌套的判定与往返 + 拒绝项，无需图形设备）");
         Console.WriteLine("  verify-scene-property-flags  [Flags] 枚举面板编辑自检（位选项/切换/组合值落盘往返，无需图形设备）");
         Console.WriteLine("  verify-scene-frozen       场景冻结自检（直接 Freeze 运行实例：立即生效 + 仍参与显示 + 子场景递归）");
         Console.WriteLine("  verify-node-types         节点类型自检（Node 派生类候选 ↔ 装载器按 (Guid) 创建 + 文档往返）");
         Console.WriteLine("  verify-sprite-pivot       Sprite 锚点语义自检（预设 → Pivot 映射与反推互逆，与 Text 语义同源）");
         Console.WriteLine("  verify-component-timing   组件初始化时序自检（延迟队列：先组件后挂场景等价，无需图形设备）");
         Console.WriteLine("  verify-shaders            着色器产物自检（构建期 .fx → .mgfxo：存在/非空/Magic 头，无需图形设备）");
-        Console.WriteLine("  new <名称> [--out <目录>]  基于最小模板生成新游戏项目");
-        Console.WriteLine("  all <名称>                依次执行 setup -> smoke -> new");
+        Console.WriteLine("  help                      显示本帮助");
+        Console.WriteLine();
+        Console.WriteLine("项目创建（已移除）:");
+        Console.WriteLine("  new / create / init / all 不再可用：请通过 StoneEngine Editor 新建项目向导创建游戏项目。");
+        Console.WriteLine("  templates/ 下的示例工程仅供演示/回归，不是项目创建入口。");
         return 0;
     }
 
@@ -3766,37 +3746,9 @@ internal static class Program
         }
     }
 
-    /// <summary>
-    /// 给新生成的项目写入 <c>Directory.Build.props</c>，让脚本工程不依赖外部
-    /// <c>STONE_ENGINE_ROOT</c> 环境变量也能解析引擎 ProjectReference（环境变量仍可覆盖）。
-    /// </summary>
-    private static void EnsureProjectBuildProps(string projectDir)
-    {
-        try
-        {
-            string path = Path.Combine(projectDir, "Directory.Build.props");
-            if (File.Exists(path)) return;
-            string root = FindRepoRoot();
-            if (string.IsNullOrWhiteSpace(root)) return;
-            string escaped = root.TrimEnd('\\', '/')
-                .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
-            File.WriteAllText(path,
-                "<Project>\n"
-                + "  <!-- 由 StoneEngine.Scaffold 生成：脚本 IDE 工程定位引擎源码根目录；可用 STONE_ENGINE_ROOT 覆盖。 -->\n"
-                + "  <PropertyGroup>\n"
-                + "    <STONE_ENGINE_ROOT Condition=\"'$(STONE_ENGINE_ROOT)' == ''\">" + escaped + "</STONE_ENGINE_ROOT>\n"
-                + "  </PropertyGroup>\n"
-                + "</Project>\n");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("  提示：未能生成 Directory.Build.props（" + ex.Message + "）");
-        }
-    }
-
     private static string FindRepoRoot()
     {
-        // 1) 优先使用环境变量（setup 已持久化），最稳健，也支持把工具放到任意位置运行
+        // 1) 优先使用环境变量（可选显式覆盖），最稳健，也支持把工具放到任意位置运行
         var env = Environment.GetEnvironmentVariable("STONE_ENGINE_ROOT");
         if (!string.IsNullOrEmpty(env) &&
             File.Exists(Path.Combine(env, "src", "Engine", "StoneEngine.sln")))
@@ -3808,96 +3760,4 @@ internal static class Program
         return dir?.FullName
             ?? throw new InvalidOperationException("找不到 StoneEngine 仓库根目录：请从仓库内运行本工具，或设置 STONE_ENGINE_ROOT 环境变量。");
     }
-
-    /// <summary>
-        /// 对新生成的项目执行 <c>dotnet restore</c>（自动注入 STONE_ENGINE_ROOT 以解析引擎 ProjectReference）。
-        /// 最佳努力：还原失败不阻断项目生成，仅提示用户手动还原。
-        /// </summary>
-        private static bool RestoreProject(string projectDir, string name)
-        {
-            // 优先还原解决方案 <name>.slnx（与用户在生成目录里不带参数运行/打开的还原一致）；
-            // 无解决方案时回退到 .csproj。
-            var solutionEntry = Path.Combine(projectDir, name + ".slnx");
-            var projectEntry = File.Exists(solutionEntry)
-                ? solutionEntry
-                : Path.Combine(projectDir, name + ".csproj");
-            if (!File.Exists(projectEntry))
-            {
-                Console.WriteLine("  未找到 .slnx / .csproj，跳过自动还原。");
-                return false;
-            }
-            Console.WriteLine("正在自动还原项目依赖 (dotnet restore) …");
-            var psi = new ProcessStartInfo("dotnet", $"restore \"{projectEntry}\"")
-            {
-                WorkingDirectory = projectDir,
-                UseShellExecute = false,
-                // 捕获输出，避免长文刷屏
-                RedirectStandardOutput = false,
-                RedirectStandardError = false,
-            };
-            var root = FindRepoRoot();
-            if (!string.IsNullOrEmpty(root))
-                psi.EnvironmentVariables["STONE_ENGINE_ROOT"] = root;
-
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p == null)
-            {
-                Console.WriteLine("  无法启动 dotnet restore。");
-                return false;
-            }
-            if (p.ExitCode == 0)
-            {
-                Console.WriteLine("  依赖还原完成。");
-                return true;
-            }
-            Console.WriteLine($"  dotnet restore 未完全成功（exit {p.ExitCode}），可进入项目后手动重试。");
-            return false;
-        }
-
-        private static void CopyTemplate(string src, string dst, string name)
-        {
-            // 文本类扩展名：内容中可能出现模板名 "EmptyProject"，需要按新 name 做字符串替换；
-            // 其余扩展名一律按二进制 File.Copy（PNG/WAV/XNB/TTF/DLL 等若经 UTF-8 ReadAllText/WriteAllText 会不可逆损坏）。
-            var textExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ".cs", ".csproj", ".slnx", ".props", ".targets", ".xml", ".json", ".md", ".txt",
-                ".fx", ".hlsl", ".shader", ".spritefont", ".mgcb", ".gitkeep", ".resx", ".config",
-                ".manifest", ".sln", ".editorconfig", ".global.json", ".nuspec", ".yml", ".yaml",
-                ".tmx", ".tsj", ".tsx", ".setmx", // Tiled/StoneEngine tilemap
-            };
-
-            foreach (var file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(src, file);
-                if (rel.StartsWith("bin", StringComparison.OrdinalIgnoreCase) ||
-                    rel.StartsWith("obj", StringComparison.OrdinalIgnoreCase) ||
-                    rel.StartsWith(".vs", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                // 同时替换目录名和文件名中的 EmptyProject -> <name>
-                // 先替换 EmptyProject.Scripts（更长的模式），再替换 EmptyProject
-                var relRenamed = rel
-                        .Replace("EmptyProject.Scripts", name + ".Scripts")
-                        .Replace("EmptyProject", name);
-
-                var target = Path.Combine(dst, relRenamed);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-
-                var ext = Path.GetExtension(file);
-                if (textExtensions.Contains(ext))
-                {
-                    // 文本文件：做模板名替换后按 UTF-8 无 BOM 写入（与新 .NET SDK 生成的源文件编码一致）
-                    var text = File.ReadAllText(file)
-                        .Replace("EmptyProject.Scripts", name + ".Scripts")
-                        .Replace("EmptyProject", name);
-                    File.WriteAllText(target, text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                }
-                else
-                {
-                    // 二进制/其他：直接字节级复制，不做任何字符串操作
-                    File.Copy(file, target, overwrite: true);
-                }
-            }
-        }
-    }
+}

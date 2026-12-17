@@ -1,0 +1,62 @@
+{
+  "FormatVersion": 2,
+  "Name": "MainScene",
+  "Guid": "64d09116-2444-4fc3-9155-b6419fefa846",
+  "UsePhysics": true,
+  "TimeScale": 1,
+  "SubScenes": [],
+  "Root": {
+    "Name": "Root",
+    "Guid": "1ee11a5c-5b89-4c1d-874b-076155b282b1",
+    "Id": 0,
+    "Enabled": true,
+    "IsReadOnly": false,
+    "TimeScaleMode": "Multiply",
+    "TimeScale": 1,
+    "Properties": {},
+    "Components": [],
+    "Children": [
+      {
+        "Name": "MainCameraNode",
+        "Guid": "c544ee7c-6d4a-463e-88ea-97b769d78c9d",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {}
+          },
+          {
+            "Type": "StoneEngine.Rendering.Camera2D",
+            "Properties": {
+              "IsMainCamera": true,
+              "Offset": [
+                0,
+                0
+              ],
+              "PixelSnap": true,
+              "Priority": 999,
+              "Rotation": 0,
+              "SmoothMotion": true,
+              "Zoom": 1,
+              "ParticipatesInStack": false,
+              "StackBlend": "Override",
+              "Enabled": true,
+              "Name": "Camera2D",
+              "UserTag": ""
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      }
+    ],
+    "IsTemplateRoot": false,
+    "TemplateRevision": 0
+  }
+}

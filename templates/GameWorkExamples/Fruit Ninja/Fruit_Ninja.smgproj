@@ -1,0 +1,292 @@
+{
+  "FormatVersion": 2,
+  "Name": "Fruit_Ninja",
+  "Scenes": [
+    "MainScene.scene.json"
+  ],
+  "EntryScene": "MainScene.scene.json",
+  "PlayWindow": {
+    "Title": "",
+    "VirtualWidth": 1024,
+    "VirtualHeight": 768,
+    "WindowWidth": 1024,
+    "WindowHeight": 768,
+    "AdapterMode": "LetterBox",
+    "AllowResizing": true,
+    "Vsync": false,
+    "TargetFrameRate": 60,
+    "FullScreen": false,
+    "HardwareModeSwitch": false,
+    "GraphicsProfile": "HiDef"
+  },
+  "LastOpenSceneTabs": [],
+  "EngineSettings": {
+    "Version": 1,
+    "Components": {
+      "StoneEngine.SceneManager": {
+        "ScenesEnabled": true,
+        "SceneUpdateOrder": 0
+      },
+      "StoneEngine.Audio.AudioSystem": {
+        "MasterVolume": 1,
+        "SfxVolume": 1,
+        "MusicVolume": 1,
+        "VoiceVolume": 1,
+        "UiVolume": 1,
+        "MasterMuted": false,
+        "SfxMuted": false,
+        "MusicMuted": false,
+        "VoiceMuted": false,
+        "UiMuted": false
+      },
+      "StoneEngine.InputPipeline": {
+        "DebugConsoleInputEnabled": true,
+        "UiInputEnabled": true,
+        "GamePlayerInputEnabled": true
+      },
+      "StoneEngine.Script.ScriptManager": {
+        "ScriptsEnabled": true
+      },
+      "StoneEngine.Physics.PhysicsController": {
+        "Enabled": true,
+        "Gravity": [
+          0,
+          313.6
+        ],
+        "PixelsPerMeterValue": 32,
+        "UpdateOrder": 1073741823,
+        "InterpolationEnabled": false
+      },
+      "StoneEngine.Particles.ParticleWorld": {
+        "ParticlesEnabled": true,
+        "EmissionScale": 1,
+        "MaxTotalParticles": 0,
+        "ClearOnSceneChange": false
+      }
+    }
+  },
+  "PostProcessing": {
+    "Version": 1,
+    "Effects": [
+      {
+        "Kind": "builtin.bloom",
+        "Asset": "",
+        "Enabled": true,
+        "Order": 100,
+        "Parameters": {
+          "quality": 2,
+          "threshold": 0.7,
+          "intensity": 0.6,
+          "radius": 1
+        }
+      },
+      {
+        "Kind": "builtin.colorGrading",
+        "Asset": "",
+        "Enabled": true,
+        "Order": 200,
+        "Parameters": {
+          "exposure": 1,
+          "contrast": 1.05,
+          "saturation": 1,
+          "vignette": 0.3,
+          "tintColor": [
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    ]
+  },
+  "Rendering": {
+    "ColorSpace": "SrgbLegacy",
+    "HdrEnabled": true,
+    "Tonemap": "Reinhard",
+    "Exposure": 1,
+    "StencilEnabled": false,
+    "DirectionalShadowDistance": 512,
+    "AmbientLightEnabled": false,
+    "AmbientLightColor": "25,25,25",
+    "PseudoNormalStrength": 0,
+    "ShadowQuality": "Soft"
+  },
+  "BuildProfiles": [
+    {
+      "Name": "Default",
+      "Version": "1.0.0",
+      "ProductName": "",
+      "PruneUnusedAssets": false,
+      "SelfContained": false,
+      "SingleFile": false,
+      "ScriptMode": 0,
+      "IconPath": "",
+      "PackageAsZip": false,
+      "Distribution": 0
+    }
+  ],
+  "ActiveBuildProfileName": "Default",
+  "EnabledModules": [
+    "rendering",
+    "script",
+    "resources",
+    "audio",
+    "particles",
+    "triggers",
+    "gui"
+  ],
+  "ShowWelcomeOnOpen": false,
+  "LayerSettings": [
+    {
+      "Name": "Background",
+      "Order": 0,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Default",
+      "Order": 50,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Foreground",
+      "Order": 100,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Lighting",
+      "Order": 200,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": true,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.Lighting.ILight2D"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "PostProcessing",
+      "Order": 250,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": false,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.PostProcessing.PostProcessingPass"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "OutputTransform",
+      "Order": 260,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": false,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.Presentation.OutputTransformPass"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "UI",
+      "Order": 300,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": false,
+      "ApplyCameraTransform": false,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    }
+  ],
+  "CustomLayers": [],
+  "CustomEnumOptions": {},
+  "CustomTilePalettes": {},
+  "UseCustomScriptTemplateBehaviour": true,
+  "CustomScriptTemplateBehaviour": "using StoneEngine.Script;\nusing StoneEngine.Script.API;\nusing System;\n\nnamespace {{Namespace}};\n\n/// \u003Csummary\u003E\u884C\u4E3A\u811A\u672C\uFF08\u6302\u8F7D\u5230\u8282\u70B9\u7684\u6E38\u620F\u903B\u8F91\uFF09\u3002\u4FDD\u5B58\u540E\u81EA\u52A8\u70ED\u91CD\u8F7D\u3002\u003C/summary\u003E\npublic sealed class {{ClassName}} : ScriptBehaviour\n{\n    /// \u003Csummary\u003E\u9996\u6B21\u521B\u5EFA\uFF08\u6302\u8F7D\u6210\u529F\u3001\u4E0A\u4E0B\u6587\u6CE8\u5165\u540E\uFF09\u8C03\u7528\u3002\u003C/summary\u003E\n    protected override void OnCreate()\n    {\n\t\t\n    }\n\n    /// \u003Csummary\u003E\u6BCF\u5E27\u66F4\u65B0\uFF08\u003Cparamref name=\u0022deltaTime\u0022/\u003E \u4E3A\u5E27\u95F4\u9694\u79D2\u6570\uFF09\u3002\u003C/summary\u003E\n    protected override void OnUpdate(float deltaTime)\n    {\n\t\t\n    }\n\n    /// \u003Csummary\u003E\u9500\u6BC1\uFF08\u70ED\u91CD\u8F7D\u524D / \u884C\u4E3A\u6865\u79FB\u9664 / \u5F15\u64CE\u9000\u51FA\uFF09\u65F6\u8C03\u7528\u3002\u003C/summary\u003E\n    protected override void OnDestroy()\n    {\n\t\t\n    }\n}\n",
+  "UseCustomScriptTemplateGlobal": false,
+  "CustomScriptTemplateGlobal": "",
+  "ShowHierarchy": true,
+  "ShowInspector": true,
+  "ShowContentView": false,
+  "ShowConsole": true,
+  "ShowScenePanel": true,
+  "ShowProjectBrowser": false,
+  "ShowSavePanel": false,
+  "ShowPostProcessing": false,
+  "ShowProjectSettings": false,
+  "ShowEngineSettings": false,
+  "ShowThemeEditor": false,
+  "ShowAIWorkbench": false,
+  "ShowLayerManager": false,
+  "ShowEnumOptions": false,
+  "ShowWelcomeOnEditStart": false,
+  "ShowGrid": true,
+  "GridColorRgb": 16777215,
+  "ShowTileGrid": true,
+  "GuiHideGridOnGui": true,
+  "GuiHideWhenNotSelected": true,
+  "ShowGuiToolbox": true,
+  "ContentSplitRatio": 0.58,
+  "ShowPhysicsDebug": false,
+  "ShowTriggerOverlay": false,
+  "ShowLightOverlay": false,
+  "ShowParticleBounds": false,
+  "ShowCameraFrustum": false,
+  "ShowAudioListener": false,
+  "ShowCanvasOverlay": true,
+  "ShowCanvasShapeOutlines": false,
+  "ShowAIDebug": false,
+  "GuiShowDesignFrame": true,
+  "GuiShowControlOutlines": false,
+  "GuiSnapEnabled": true,
+  "GuiSnapStep": 8,
+  "CanvasSnapEnabled": true,
+  "ShowCanvasSnapAnchors": true,
+  "CanvasGridStep": 0,
+  "CanvasSnapThresholdPx": 8
+}

@@ -178,6 +178,18 @@ namespace StoneEngine.Editor.UI
         private readonly NewProjectWizardDialog _newProjectWizard = new();
         /// <summary>已有工程「引擎功能模块」设置窗口（排他独立窗口；菜单 项目 → 引擎功能模块… 入口）。</summary>
         private readonly ProjectModulesDialog _projectModules = new();
+        // ---------- 默认停靠布局（真实 DockBuilder；仅无用户布局的工程构建一次） ----------
+        private int _dockLayoutSeenSerial = -1;
+        private bool _defaultDockLayoutPending;
+        private int _defaultDockLayoutAppliedCount;
+        private uint _defaultDockLeftNodeId;
+        private uint _defaultDockCenterNodeId;
+        private uint _defaultDockRightNodeId;
+        private uint _defaultDockBottomNodeId;
+        private bool _defaultDockContentDockRequested;
+        private bool _defaultDockWelcomeDockRequested;
+        private string _defaultDockLayoutSummary = "";
+        private int _dockDebugDrawCount;
         /// <summary>自检冒烟：待打开的动画编辑面板 uri（在真实帧内打开并绘制若干帧后自动关闭）。</summary>
         private string? _smokeAnimUri;
         private int _smokeCloseFramesLeft;
@@ -354,6 +366,19 @@ namespace StoneEngine.Editor.UI
 
         /// <summary>自检用：关闭已有工程模块设置窗口（不保存）。</summary>
         public void CloseProjectModulesDialogForSelfCheck() => _projectModules.Close();
+
+        // ---------- 默认停靠布局（自检/诊断访问器） ----------
+        /// <summary>默认停靠布局已应用次数（同一布局加载序号最多一次；切换无布局工程时可再次应用）。</summary>
+        public int DefaultDockLayoutAppliedCount => _defaultDockLayoutAppliedCount;
+        /// <summary>当前是否等待建立默认停靠布局（本次 DrawDockSpace 会消费）。</summary>
+        public bool DefaultDockLayoutPending => _defaultDockLayoutPending;
+        /// <summary>最近一次默认停靠布局的节点 ID 摘要（未应用/已切到用户布局时为空）。</summary>
+        public string DefaultDockLayoutSummary => _defaultDockLayoutSummary;
+        /// <summary>默认布局节点 ID（自检可核对；0 = 当前未使用默认布局）。</summary>
+        public uint DefaultDockLeftNodeId => _defaultDockLeftNodeId;
+        public uint DefaultDockCenterNodeId => _defaultDockCenterNodeId;
+        public uint DefaultDockRightNodeId => _defaultDockRightNodeId;
+        public uint DefaultDockBottomNodeId => _defaultDockBottomNodeId;
 
         /// <summary>底部状态栏高度（像素）。dockspace 会让出此高度避免面板被状态栏遮挡。</summary>
         private const float StatusBarHeight = 24f;
@@ -1409,6 +1434,17 @@ namespace StoneEngine.Editor.UI
         /// <summary>每帧在 ImGui 帧内调用（IImGuiSystem.OnFrame）。</summary>
         public void Draw()
         {
+            if (Environment.GetEnvironmentVariable("STONE_DOCK_DEBUG") == "1")
+            {
+                _dockDebugDrawCount++;
+                if (_dockDebugDrawCount <= 80)
+                    Console.WriteLine($"[停靠调试] EditorUi.Draw #{_dockDebugDrawCount} pending={_defaultDockLayoutPending} applied={_defaultDockLayoutAppliedCount}");
+            }
+            if (Environment.GetEnvironmentVariable("STONE_DOCK_DEFER") == "1" && _app.Project == null)
+            {
+                _home.Draw();
+                return;
+            }
             // ★ 排他对话框：新建项目向导 / 已有工程模块设置。打开时只绘制自己的暗底 + 窗口后 return，
             //   不绘制 Home/编辑器（自然屏蔽底层菜单、面板点击与快捷键，也不占用 ImGui popup 栈）。
             if (_newProjectWizard.IsOpen)
@@ -1429,6 +1465,9 @@ namespace StoneEngine.Editor.UI
                 _home.Draw();
                 return;
             }
+
+            // 默认停靠布局：识别「工程布局切换」（UseIniFile 序号变化）→ 仅在无用户布局时标记待构建一次。
+            UpdateDefaultDockLayoutState();
 
             // 自检冒烟：本帧打开待测面板（随后由下方 _animEditors 循环正常绘制）
             if (_smokeAnimUri is { } smokeUri)
@@ -1459,10 +1498,10 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.OpenPopup("脚本模板");
             }
 
-            // ⚠ 顺序敏感（勿"修正"）：SetupDefaultDockLayout 的 SetNextPos/Size/Viewport
-            //   是给紧随其后提交的停靠区宿主准备的 —— 但实测若把它移到菜单栏之后，
-            //   配合 DockBuilder 重建会让面板全部不可见（非黑塌到 21.9 万，自检已抓）。
-            //   维持原顺序：SetNext* 被主菜单栏"消耗"是既有且无害的行为。
+            // ⚠ 顺序敏感（勿"修正"）：必须先提交主菜单栏，再提交停靠区宿主（DrawDockSpace），
+            //   最后才画各面板窗口。停靠区宿主在 DrawDockSpace 内显式 SetNextWindowPos/Size/Viewport
+            //   （不会被菜单栏消耗）；默认布局的 DockBuilder 重建也在 DrawDockSpace 内、紧随 DockSpace
+            //   调用之后执行，重建后的节点才能被本帧后续提交的面板正确占用。
 
             DrawMainMenuBar();
 
@@ -1494,7 +1533,17 @@ namespace StoneEngine.Editor.UI
             if (_flags.ShowInspector) _inspector.Draw();
             if (_flags.ShowGuiToolbox && (_app.GuiEditMode || _app.IsCompositeControlEditorOpen))
                 _guiToolbox.Draw();
-            if (_flags.ShowContentView) _content.Draw();
+            if (_flags.ShowContentView)
+            {
+                // 默认布局下，内容首次显示时自动进底部 tabs（场景/内容/控制台/欢迎同组）；
+                // 已有用户布局（默认节点 ID=0）不干预。
+                if (!_defaultDockContentDockRequested)
+                {
+                    _defaultDockContentDockRequested = true;
+                    TryDockIntoDefaultBottom();
+                }
+                _content.Draw();
+            }
             if (_flags.ShowProjectBrowser) _projectFiles.Draw();
             if (_flags.ShowConsole) _console.Draw();
             if (_flags.ShowLayerManager) _layerManager.Draw();
@@ -1791,26 +1840,27 @@ namespace StoneEngine.Editor.UI
         }
 
         /// <summary>
-        /// 停靠空间：覆盖视口但在底部留出状态栏高度，中央透传给场景视口。
-        /// 面板默认位置由各面板 Draw() 内 SetNextWindowPos/Size(FirstUseEver) 负责。
-        /// </summary>
-
-
-        /// <summary>
-        /// 宿主停靠区。★ 必须在<b>所有面板之前</b>调用 —— ImGui 停靠：先有 DockSpace 节点，
-        /// 后提交的窗口才能入位；顺序反了会导致 DockBuilder 重建的布局绑不上（实测：面板全漂移、布局塌）。
+        /// 宿主停靠区 + 默认停靠布局。
+        /// <para>★ 必须在<b>所有面板之前</b>调用 —— ImGui 停靠：先有 DockSpace 节点，后提交的窗口才能入位。</para>
+        /// <para>
+        /// 宿主窗口显式全屏（工作区减去底部状态栏），中央节点透传给场景视口。
+        /// 当工程没有用户布局（没有 imgui.ini，或 ini 仅含 ImGui 默认 Debug 占位）时，紧随 DockSpace
+        /// 用 cimgui DockBuilder 重建一次默认布局：<b>左=层级（全高）；中=视口（CentralNode，上）+
+        /// 场景/内容/控制台/欢迎（底部 tabs，场景默认选中）；右=检查器（全高）</b>。
+        /// 只在首个编辑器 Draw 应用一次；已有用户布局（[Docking][Data] 或真实 [Window] 段）不覆盖。
+        /// </para>
         /// </summary>
         private void DrawDockSpace()
         {
             // 停靠区 ID 固定：DockBuilder 重建与面板停靠都依赖它
             const uint dockspaceId = 0xED17_0001;
 
-            // ★ 宿主窗口必须显式全屏：SetupDefaultDockLayout 的 SetNext* 会被
-            //   DrawMainMenuBar 的 BeginMainMenuBar 消耗掉（它在宿主之前提交），
-            //   宿主退回 ImGui 默认的 400×300 ⇒ 所有停靠面板挤进小窗「最小化且重叠」。
+            // ★ 宿主窗口必须显式全屏：紧贴主菜单栏下方的工作区、底部给状态栏让 24px。
+            //   （DrawMainMenuBar 已在 DrawDockSpace 之前提交；这里 SetNext* 紧随宿主 Begin 之前，不会被消耗。）
             var vp = ImGuiNET.ImGui.GetMainViewport();
+            var hostSize = new System.Numerics.Vector2(vp.WorkSize.X, MathF.Max(120f, vp.WorkSize.Y - StatusBarHeight));
             ImGuiNET.ImGui.SetNextWindowPos(vp.WorkPos);
-            ImGuiNET.ImGui.SetNextWindowSize(new System.Numerics.Vector2(vp.WorkSize.X, vp.WorkSize.Y - StatusBarHeight));
+            ImGuiNET.ImGui.SetNextWindowSize(hostSize);
             ImGuiNET.ImGui.SetNextWindowViewport(vp.ID);
 
             ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0f);
@@ -1828,6 +1878,96 @@ namespace StoneEngine.Editor.UI
             }
             ImGuiNET.ImGui.End();
             ImGuiNET.ImGui.PopStyleVar(3);
+
+            // 默认布局重建：紧接 DockSpace 之后、所有面板提交之前（同帧后续创建的窗口会直接入位）。
+            if (_defaultDockLayoutPending)
+                ApplyDefaultDockLayout(dockspaceId, hostSize);
+        }
+
+        /// <summary>
+        /// 识别工程布局切换（ImGuiSystem.UseIniFile 的序号变化）：只有「无用户布局」才标记一次待构建。
+        /// 已有工程 imgui.ini（含 [Docking][Data] 或真实 [Window] 段）不清空、不重建，尊重用户布局。
+        /// </summary>
+        private void UpdateDefaultDockLayoutState()
+        {
+            if (_app.ImGui is not StoneEngine.ImGui.ImGuiSystem imgui) return;
+            if (imgui.LayoutLoadSerial == _dockLayoutSeenSerial) return;
+            _dockLayoutSeenSerial = imgui.LayoutLoadSerial;
+            _defaultDockLayoutPending = !imgui.LastIniHadUserLayout;
+            _defaultDockLeftNodeId = 0;
+            _defaultDockCenterNodeId = 0;
+            _defaultDockRightNodeId = 0;
+            _defaultDockBottomNodeId = 0;
+            _defaultDockContentDockRequested = false;
+            _defaultDockWelcomeDockRequested = false;
+            _defaultDockLayoutSummary = string.Empty;
+            StoneEngine.Core.DebugLog.Info(
+                $"[停靠] 布局加载 serial={imgui.LayoutLoadSerial} fileExisted={imgui.LastIniFileExisted} " +
+                $"userLayout={imgui.LastIniHadUserLayout} → {(_defaultDockLayoutPending ? "建立默认停靠布局" : "沿用已有布局")}（{_app.LayoutFilePath}）");
+        }
+
+        /// <summary>
+        /// 用真实 cimgui DockBuilder 重建默认布局（仅一次）。
+        /// 比例参照既有手工布局：左 18%（层级全高）、右 26%（检查器全高）、中上视口、中下 24% 为 tabs。
+        /// 节点 ID 由 DockBuilder 生成，不跨会话硬编码；布局随保存写进工程目录 imgui.ini。
+        /// </summary>
+        private void ApplyDefaultDockLayout(uint dockspaceId, System.Numerics.Vector2 size)
+        {
+            _defaultDockLayoutPending = false; // 先清：即使失败也不每帧重试/重建
+            try
+            {
+                StoneEngine.ImGui.ImGuiDockBuilder.RemoveNode(dockspaceId);
+                StoneEngine.ImGui.ImGuiDockBuilder.AddNode(dockspaceId,
+                    StoneEngine.ImGui.ImGuiDockBuilder.ImGuiDockNodeFlagsDockSpace);
+                StoneEngine.ImGui.ImGuiDockBuilder.SetNodeSize(dockspaceId, size);
+
+                uint main = dockspaceId;
+                uint leftId = 0, rightId = 0, centerId = 0, bottomId = 0;
+                StoneEngine.ImGui.ImGuiDockBuilder.SplitNode(main, StoneEngine.ImGui.ImGuiDockBuilder.DockDir.Left,
+                    0.18f, out leftId, out main);
+                StoneEngine.ImGui.ImGuiDockBuilder.SplitNode(main, StoneEngine.ImGui.ImGuiDockBuilder.DockDir.Right,
+                    0.26f, out rightId, out main);
+                StoneEngine.ImGui.ImGuiDockBuilder.SplitNode(main, StoneEngine.ImGui.ImGuiDockBuilder.DockDir.Down,
+                    0.24f, out bottomId, out centerId);
+                _defaultDockLeftNodeId = leftId;
+                _defaultDockCenterNodeId = centerId;
+                _defaultDockRightNodeId = rightId;
+                _defaultDockBottomNodeId = bottomId;
+
+                // 停靠顺序决定底部 tabs 的默认选中：场景先入（默认选中），随后 内容 / 控制台 / 欢迎。
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("层级", leftId);
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("视口", centerId);
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("检查器", rightId);
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("场景", bottomId);
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("内容", bottomId);
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("控制台", bottomId);
+                StoneEngine.ImGui.ImGuiDockBuilder.DockWindow("StoneEngine Editor", bottomId);
+                StoneEngine.ImGui.ImGuiDockBuilder.Finish(dockspaceId);
+
+                _defaultDockLayoutAppliedCount++;
+                _defaultDockLayoutSummary =
+                    $"root=0x{dockspaceId:X8} left=0x{leftId:X8} center=0x{centerId:X8} bottom=0x{bottomId:X8} right=0x{rightId:X8}";
+                Console.WriteLine($"[停靠] 已建立默认停靠布局（仅一次）：{_defaultDockLayoutSummary}；"
+                    + "层级左全高 / 视口中央上（CentralNode）/ 场景+内容+控制台+欢迎底部 tabs / 检查器右全高");
+            }
+            catch (Exception ex)
+            {
+                _defaultDockLayoutSummary = "FAILED: " + ex.GetType().Name + ": " + ex.Message;
+                Console.WriteLine("[停靠] 默认停靠布局构建失败：" + ex);
+            }
+        }
+
+        /// <summary>
+        /// 默认布局下，把稍后才首次显示的窗口（内容/欢迎）接入底部 tabs：
+        /// 仅当默认布局的底部节点仍存在时设置 FirstUseEver dock id；用户自定义布局（节点 ID=0）或用户重排后
+        /// 节点已消失时直接跳过，不强行改变用户布局。
+        /// </summary>
+        private bool TryDockIntoDefaultBottom()
+        {
+            if (_defaultDockBottomNodeId == 0) return false;
+            if (!StoneEngine.ImGui.ImGuiDockBuilder.HasNode(_defaultDockBottomNodeId)) return false;
+            ImGuiNET.ImGui.SetNextWindowDockID(_defaultDockBottomNodeId, ImGuiCond.FirstUseEver);
+            return true;
         }
 
         /// <summary>画布图元右键菜单是否已请求打开（跨帧保持到菜单关闭）。</summary>
@@ -2545,6 +2685,13 @@ namespace StoneEngine.Editor.UI
         private void DrawWelcome()
         {
             if (!_flags.ShowWelcome) return;
+            // 默认停靠布局下，欢迎窗首次出现时进入底部 tabs（作为非活动 Tab），避免浮窗盖住视口；
+            // 已有用户布局时不干预。
+            if (!_defaultDockWelcomeDockRequested)
+            {
+                _defaultDockWelcomeDockRequested = true;
+                TryDockIntoDefaultBottom();
+            }
             // ★ ImGui 铁律：Begin 无论返回 true/false 都必须配对 End——
             //   停靠折叠成非活动 Tab 时 Begin 返回 false，若跳过 End 会导致
             //   窗口栈损坏（TabBar 错乱 + "Missing EndChild()" 断言）

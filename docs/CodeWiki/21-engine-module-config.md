@@ -79,6 +79,11 @@ Roslyn scope 与缺失检查。
 入口：启动主页「新建项目」、`Ctrl+Shift+N`、文件 → 新建 → 工程…
 （`EditorApp.NewProject()` 只是请求向导，不再直接弹文件夹立即建工程）。
 
+> **这是创建游戏项目的唯一入口**：`tools/StoneEngine.Scaffold` 已移除 `new`/`create`/`init`/`all`
+> 手动创建命令（调用会给出「请通过 StoneEngine Editor 新建项目」提示并返回非 0）；
+> `templates/` 下的工程仅作演示/回归，不是创建入口。原 Scaffold `new` 的
+> `Directory.Build.props` 后台能力已并入创建管线（见 3.1 第 3 步；`dotnet restore` 不阻塞创建，交由 IDE/独立构建时自动还原）。
+
 三步只允许按顺序推进；每一步校验通过才能 `下一步`：
 
 1. **项目信息**：项目名称（合法 C# 标识符，允许中文等 Unicode 字母，不能是关键字/纯下划线/
@@ -88,7 +93,8 @@ Roslyn scope 与缺失检查。
 2. **引擎功能模块**：必要模块锁定展示并标注原因；9 个可选模块逐项显示说明、依赖、已启用计数。
    提供「仅必要（默认）」「全部模块」预设。默认只启用必要模块。
 3. **确认创建**：显示名称、完整路径、工程文件路径、启用模块摘要。点击「创建项目」时再次校验
-   磁盘状态，通过后走原 `EditorProject.Create` → 保存 `.smgproj` → 生成默认场景 → 打开工程。
+   磁盘状态，通过后走原 `EditorProject.Create` → 写 `Directory.Build.props`（`ProjectBuildProps.Ensure`）→
+   保存 `.smgproj` → 生成脚本工程/默认场景 → 打开工程。
 
 取消/关闭向导不会建目录、不写工程、不关旧标签、不改最近项目。创建时会先 `ConfirmDiscardUnsavedChanges`；
 取消则留在确认步。整个向导是 `EditorUi.Draw` 最前的排他独立窗口（暗底 + 居中），不是 ImGui popup。
@@ -160,21 +166,23 @@ Editor 构建的 `PlayerHost/` 和 SelfContained `dotnet publish` 的原始输�
   `SharpDX.*` 由 MonoGame 共享，不按模块删；
 - 重写 `StoneEngine.Player.deps.json`：从 targets/libraries 中移除被排除库（先写临时文件、
   删除 staging 旧 deps 再 move，避免硬链接修改到上一次可运行输出）；
-- 只在 staging 操作，失败不影响上次输出；`Content/Saves/` 保留规则不变；
-- `EngineGamePackages` 的 `engine.sepkg` 改为打包**过滤后的 finalDir 引擎文件**，
-  不再直接打包未过滤的 PlayerHost；engine 缓存键包含模块签名。
+- 只在临时明文工作目录操作，失败不影响上次三包输出；旧输出 `Content/Saves` 在替换前迁移到用户存档目录；
+- 过滤后的引擎文件集加密为 SEP2 引擎载荷，缓存为 `BuildCache/EnginePayloads/*.sep2`（键含模块签名），
+  再追加到单文件 Launcher 存根形成 `<项目名>.exe`；不再产出 `engine.sepkg` 旧 ZIP 包。
+- 资产包同样只含模块相关资源数据，`game.json.EnabledModules` 记录闭包；脚本包 scope 与模块一致。
+  完整三包流程见 [22-secure-packaging.md](22-secure-packaging.md)。
 
 ### 5.2 限制与兼容
 
 - `SingleFile=true` + 显式模块子集：无法从单文件可执行体中移除已合并的程序集，构建直接报错；
   请关闭单文件或启用全部模块。legacy `EnabledModules=null` 保持全模块旧行为。
 - `GameProjectValidator` 在显式清单下检查 DLL 双向一致：启用模块的 DLL 必须存在、
-  未启用模块的 DLL 必须不存在；`--validate` 使用 `AppContext.BaseDirectory` 作为宿主根
-  （修复了 Launcher 分离包场景下把游戏目录误当宿主根的问题）。
+  未启用模块的 DLL 必须不存在；构建时在临时工作目录校验，Player `--validate` 在 Launcher
+  解包后的资产缓存上运行、以 `AppContext.BaseDirectory`（引擎缓存）为宿主根。
 - BuildPreflight 对场景/组件类型所属程序集做模块映射：使用被禁用模块的组件/节点 → Error；
   脚本预检用同一 scope 编译，访问未启用模块 → CS0234/CS0246 阻挡构建。
-- 构建缓存（BuildPreflight / ScriptPackages / EnginePackages）包含模块签名；`BuildCacheSchema`
-  从 1 升为 2。PlayerPublish 保持全量发布缓存（方案 A 不影响 publish 产物）。
+- 构建缓存（BuildPreflight / ScriptPackages / GamePackages / EnginePayloads）包含模块签名；
+  `BuildCacheSchema` 升至 3。单文件发布仍不支持显式模块子集（会报错）。
 - 旧工程 `EnabledModules=null` 兼容全量：旧输出、旧自检假宿主保持原行为；新建/重新保存的工程
   写显式列表。
 

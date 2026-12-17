@@ -27,6 +27,8 @@
 | 19 | AI 系统（寻路 / 追击 / 感知 / AI 状态机 / 行为树）| [19-ai.md](19-ai.md) |
 | 20 | 启动主页、最近项目与纹理拖拽 | [20-startup-and-dragdrop.md](20-startup-and-dragdrop.md) |
 | 21 | 引擎功能模块接入配置与项目创建向导 | [21-engine-module-config.md](21-engine-module-config.md) |
+| 22 | 受保护三包发布架构（游戏资产包 / 脚本包 / 引擎包）| [22-secure-packaging.md](22-secure-packaging.md) |
+| 23 | 渲染分辨率与窗口等值虚拟分辨率（Native/Scale/FixedHeight） | [23-render-resolution.md](23-render-resolution.md) |
 
 ## 阅读建议
 
@@ -35,9 +37,11 @@
 - 做瓦片世界：09（Tilemap）→ 13（存档的 Tilemap 集成节）。
 - 做界面：10（GUI）；GUI 最小编辑器与下一阶段可视化编辑交接见
   [../GUI-HANDOFF.md](../GUI-HANDOFF.md)。
+- 发布/分发与资产加密：22（三包：引擎包 `.exe` + 资产 `.gpkg` + 脚本 `.spak`）；画面清晰度/性能与窗口口径：23。
 - 做「根场景 + 关卡/UI 子场景」的组合场景：16。
+- 调画面清晰度/性能（渲染分辨率）或排查窗口/字体缩放口径：23。
 - 加载/管理纹理、清单、图集等资产：14（资源加载与管理）。
-- 做敌人 AI / 寻路 / 追击 / 状态机：19（AI 系统）；演示工程 `templates/AIDemo`。
+- 做敌人 AI / 寻路 / 追击 / 状态机：19（AI 系统）；演示工程 `templates/AIDemo`（示例工程仅供演示/回归，不是创建入口）。
 - 想接入存档：直接看 13（含组件接入指南全文）。
 
 所有页面均以实际代码为准；与代码不一致处请以 [13-save-system](13-save-system.md)

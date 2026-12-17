@@ -13,22 +13,43 @@
   支持已有工程「项目 → 引擎功能模块…」设置窗口。
 - 脚本工程 `.Scripts.csproj` 按启用模块生成 ProjectReference，并禁传递引用以防可选模块命名空间泄漏；
   运行期 Roslyn scope 与脚本工程/构建预检/Player 使用同一模块解析结果。
-- 构建输出按模块配置裁剪未启用模块 DLL/PDB/XML、模块独占第三方与 deps；EngineGamePackages 引擎包
-  同样按工程模块集生成；GameProjectValidator 双向校验模块 DLL。
+- 构建输出按模块配置裁剪未启用模块 DLL/PDB/XML、模块独占第三方与 deps；GameProjectValidator 双向校验模块 DLL。
 - Player 改为动态模块宿主：可选模块以 `[ModuleInitializer]` 自注册 `IEngineModule`，
   按 `game.json.EnabledModules` 加载并驱动服务注册、场景绑定、Tick；SceneAssets/Script 已去可选模块硬依赖。
+- **受保护三包构建/发布**：所有构建（F5 / Headless `--build` / Release）输出目录只含
+  `<项目名>.exe`（单文件 Launcher + 加密 SEP2 引擎载荷 + footer，可直接双击）、
+  `<项目名>.gpkg`（AES-256-GCM 加密资产包）、`<项目名>.spak`（加密脚本包）；
+  不再生成 `Content/`、`Scenes/`、`Scripts/`、`game.json`、`Player.exe` 等明文文件。
+- Launcher 自解压引擎包并解密资产到受控缓存，K_game 经环境变量传给 Player（`--save-root/--log-dir` 存用户数据）；
+  `--smoke/--shot/--probe/--gui-resize-test/--validate` 等参数全量透传；旧明文 `--manifest` 与旧 ZIP 包保留只读兼容。
+- **真正的渲染分辨率**：「引擎设置 → 渲染 → 渲染分辨率」支持 Native / Scale（0.25–4.0）/ FixedHeight
+  （≥180，360p/540p/720p/1080p 快捷）；配置随 `.smgproj` 与 `game.json` 持久化，仅影响世界层离屏 RT，UI 原生 1:1。
+- **新建工程默认停靠布局**：无 `imgui.ini` 的工程首次进入编辑器时用原生 DockBuilder 建立
+  左「层级」、中「视口」、右「检查器」、底「场景/内容/控制台/欢迎」tabs 的游戏编辑布局；已有 `imgui.ini` 不覆盖。
+- 编辑器创建管线补齐 `Directory.Build.props`；新工程首次打开即有可用的默认布局。
 
 ### 变更
 
 - `.smgproj` 格式版本升为 2，新增 `EnabledModules`；旧 v1 工程兼容为全量模块。
 - `ScriptBehaviour.StateMachine` 属性移除；启用 Animation 模块时用 `Get<AnimationStateMachineComponent>()`。
-- `build-info.json` 新增 `enabledModules`/`excludedModules`/`moduleCatalogVersion`；构建缓存版本升为 2。
+- `build-info.json` 新增 `enabledModules`/`excludedModules`/`moduleCatalogVersion`；构建缓存版本升为 3。
+- **虚拟分辨率/后备缓冲不再单独配置**：`EngineGame.AutoVirtualResolution` 让 Player 的 `VirtualResolution`
+  始终等于实际窗口/BackBuffer（随 resize/全屏同步）；`GameWindowSettings.VirtualWidth/Height` 改为只读派生且不写 JSON；
+  `WindowWidth/Height` 仅作初始窗口大小。运行设置移除虚拟分辨率/适配模式入口。
+- `StoneEngine.Scaffold` 移除 `new/create/init/all` 手动创建项目入口（exit 2 并提示使用编辑器）；
+  `templates/` 仅作示例/回归，不再作为项目创建模板。
+- 编辑器 `OutputType=WinExe` 下 `tools/verify-all.ps1` 改用异步启动并捕获 stdout/stderr，兼容三包模式验证。
 
 ### 已知限制
 
 - 单文件发布（SingleFile）不支持显式模块子集裁剪（会明确报错）；旧工程/未配置清单保持全量兼容。
+- 单文件发布不支持运行时脚本（含加密三包）；有脚本请关闭单文件。
 - 编辑器自身仍为全功能宿主；模块配置约束脚本可见性、Player 加载与游戏构建输出，不卸载编辑器面板。
 - Tilemap→Physics/Triggers、AI→Tilemap、Save→六个可选模块是本轮保留的真实依赖闭包。
+- 三包为客户端加密：平台密钥 K0 / 运行时密钥最终可在客户端提取，防随手解压与静态阅读，不抵御内存 dump/逆向；
+  引擎与资产在运行期解密到本机受控缓存（`%LOCALAPPDATA%`），脚本仍只在内存解密；VFS 运行期零明文未实现。
+- 旧 `.segpkg/.sepkg` 明文 ZIP、旧 `--manifest` 明文输出在运行期只读兼容，但不再由编辑器构建产出。
+- 同一 `SafeName` 的工程共用用户存档/日志与资产缓存目录（按工程名隔离，不按工程路径隔离）。
 
 ## [1.0.0] - 2026-12-17
 

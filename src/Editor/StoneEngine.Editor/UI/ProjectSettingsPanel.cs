@@ -73,36 +73,30 @@ namespace StoneEngine.Editor.UI
             }
 
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextDisabled("窗口 / 虚拟分辨率");
+            ImGuiNET.ImGui.TextDisabled("窗口（初始窗口大小）");
             string title = window.Title ?? string.Empty;
             if (ImGuiNET.ImGui.InputText("窗口标题", ref title, 256))
                 window.Title = title;
 
-            // ★ 2026-12-13（用户定调）：虚拟分辨率**不再有独立设置路径**。
-            //   它是"设计画布 + Play 窗口"的同一真源，唯一旋钮 = 窗口大小；这里只读展示。
+            // ★ task-20：窗口宽高 = 初始窗口大小；运行期虚拟分辨率/后备缓冲始终=实际窗口（Player 随拖拽/全屏自动跟随）。
+            //   不再暴露虚拟分辨率/适配模式（虚拟=实际窗口 ⇒ 宽高比恒等，适配模式无效果）；画面清晰度/性能改由渲染分辨率控制。
             bool designChanged = false;
             int ww = window.WindowWidth, wh = window.WindowHeight;
-            if (ImGuiNET.ImGui.DragInt("窗口宽", ref ww, 1f, 64, 16384))
+            if (ImGuiNET.ImGui.DragInt("初始窗口宽", ref ww, 1f, 64, 16384))
             {
                 window.WindowWidth = ww;
-                window.VirtualWidth = ww;   // 设计画布跟随窗口（唯一真源）
                 designChanged = true;
             }
-            if (ImGuiNET.ImGui.DragInt("窗口高", ref wh, 1f, 64, 16384))
+            if (ImGuiNET.ImGui.DragInt("初始窗口高", ref wh, 1f, 64, 16384))
             {
                 window.WindowHeight = wh;
-                window.VirtualHeight = wh;
                 designChanged = true;
             }
             ImGuiNET.ImGui.TextDisabled(
-                $"虚拟分辨率：{window.VirtualWidth}×{window.VirtualHeight}（= 窗口大小，只读；相机可见世界范围与设计画布都由它决定）");
+                "运行期虚拟分辨率/后备缓冲始终 = 实际窗口大小（可拖拽缩放/全屏，虚拟分辨率随之同步）。");
+            ImGuiNET.ImGui.TextDisabled(
+                "画面清晰度/性能请在「引擎设置 → 渲染管线 → 渲染分辨率」调整（UI 始终按窗口原生像素绘制）。");
             if (designChanged) _app.ApplyProjectWindowSettings();
-
-            string[] adapters = { nameof(ViewportAdapterMode.LetterBox), nameof(ViewportAdapterMode.Stretch) };
-            int adapterIndex = Math.Max(0, Array.FindIndex(adapters,
-                a => string.Equals(a, window.AdapterMode, StringComparison.OrdinalIgnoreCase)));
-            if (ImGuiNET.ImGui.Combo("适配模式", ref adapterIndex, adapters, adapters.Length))
-                window.AdapterMode = adapters[adapterIndex];
 
             bool resizing = window.AllowResizing;
             if (ImGuiNET.ImGui.Checkbox("允许缩放窗口", ref resizing)) window.AllowResizing = resizing;
@@ -132,6 +126,11 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.Combo("配置", ref buildProfileIndex, profileNames, profileNames.Length))
                 project.ActiveBuildProfileName = profileNames[buildProfileIndex];
             var profile = project.GetActiveBuildProfile();
+            // 发布形态已统一为受保护三包（.exe 引擎包/.gpkg 资产包/.spak 脚本包）。
+            // 旧工程里的 ScriptMode=PlainFiles / Distribution=Folder 仍可反序列化，但新构建一律按安全三包执行；
+            // 面板不再提供明文脚本或普通文件夹输出选项。
+            profile.ScriptMode = ScriptPackagingMode.EncryptedPackage;
+            profile.Distribution = DistributionMode.EngineGamePackages;
             string profileName = profile.Name;
             if (ImGuiNET.ImGui.InputText("配置名", ref profileName, 64))
             {
@@ -170,8 +169,6 @@ namespace StoneEngine.Editor.UI
                 if (!selfContained)
                 {
                     profile.SingleFile = false;
-                    if (profile.ScriptMode == ScriptPackagingMode.EncryptedPackage)
-                        profile.ScriptMode = ScriptPackagingMode.PlainFiles;
                 }
             }
             bool singleFile = profile.SingleFile;
@@ -179,22 +176,6 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.Checkbox("单文件发布", ref singleFile))
                 profile.SingleFile = singleFile;
             if (!selfContained) ImGuiNET.ImGui.EndDisabled();
-
-            string[] scriptModes = { "明文脚本", "加密包（.spak）" };
-            int scriptMode = profile.ScriptMode == ScriptPackagingMode.EncryptedPackage ? 1 : 0;
-            if (profile.ScriptMode == ScriptPackagingMode.EncryptedPackage && !selfContained)
-                profile.ScriptMode = ScriptPackagingMode.PlainFiles;
-            if (ImGuiNET.ImGui.Combo("脚本模式", ref scriptMode, scriptModes, scriptModes.Length))
-            {
-                if (scriptMode == 1 && !selfContained)
-                {
-                    ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(1f, 0.6f, 0.2f, 1f),
-                        "脚本加密包需要自包含发布。");
-                }
-                else
-                    profile.ScriptMode = scriptMode == 1
-                        ? ScriptPackagingMode.EncryptedPackage : ScriptPackagingMode.PlainFiles;
-            }
 
             string iconPath = profile.IconPath ?? string.Empty;
             if (ImGuiNET.ImGui.InputText("应用图标（.ico）", ref iconPath, 260))
@@ -226,15 +207,11 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.Checkbox("同时生成 ZIP 包", ref packageAsZip))
                 profile.PackageAsZip = packageAsZip;
 
-            string[] distributions = { "普通文件夹", "引擎包 + 游戏包（.sepkg/.segpkg）" };
-            int distribution = profile.Distribution == DistributionMode.EngineGamePackages ? 1 : 0;
-            if (ImGuiNET.ImGui.Combo("分发方式", ref distribution, distributions, distributions.Length))
-                profile.Distribution = distribution == 1
-                    ? DistributionMode.EngineGamePackages : DistributionMode.Folder;
-            ImGuiNET.ImGui.TextDisabled("图标会复制为输出根 game.ico 并写入 game.json/build-info；ZIP 不含 Content/Saves/。");
-            ImGuiNET.ImGui.TextDisabled("引擎包分发额外产出 <输出>-packages/：Launcher + engine.sepkg + <项目>.segpkg。");
+            ImGuiNET.ImGui.TextDisabled("输出固定为受保护三包：<项目名>.exe（引擎包+启动器）/ .gpkg（游戏资产）/ .spak（脚本）。");
+            ImGuiNET.ImGui.TextDisabled("不再生成 Content/Scenes/Scripts 明文目录；脚本、资产、引擎均加密，面板不再提供明文脚本或普通文件夹输出。");
+            ImGuiNET.ImGui.TextDisabled("图标进入资产包并写入 game.json/build-info；ZIP 只压缩三包、不含 Saves。");
             ImGuiNET.ImGui.TextDisabled("裁剪按场景引用做保守闭包；脚本动态资源名可能漏扫，启用后请实测。");
-            ImGuiNET.ImGui.TextDisabled("自包含/单文件需本机 .NET SDK 与 Player 源码；加密包只支持自包含构建。");
+            ImGuiNET.ImGui.TextDisabled("自包含/单文件需本机 .NET SDK 与 Player 源码；构建输出始终走三包（脚本密钥由 Launcher 运行时注入）。");
             ImGuiNET.ImGui.TextDisabled("单文件暂不支持运行时脚本（含加密包）；有脚本请关闭单文件。");
             if (!string.IsNullOrEmpty(_app.LastBuildSummary))
                 ImGuiNET.ImGui.TextWrapped(_app.LastBuildSummary);

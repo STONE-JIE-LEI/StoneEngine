@@ -29,15 +29,18 @@ namespace StoneEngine.Editor.Play
     /// 唯一跨重建保留的是输出目录里的 <c>Content/Saves/</c>（玩家存档）。
     /// </para>
     /// </summary>
-    public static class PlayBuildService
+    public static partial class PlayBuildService
     {
         /// <summary>
         /// 构建缓存格式版本；修改输出组成/缓存键含义时递增，自动让旧缓存失效。
         /// v2（2026-12-17）：按模块配置裁剪宿主 + 模块签名进入缓存键 + deps 清理。
         /// </summary>
-        private const string BuildCacheSchema = "2";
-        /// <summary>执行构建。</summary>
-        public static PlayBuildResult Build(PlayBuildRequest request, CancellationToken cancellationToken = default)
+        private const string BuildCacheSchema = "3";
+        /// <summary>
+        /// 旧明文单目录构建（legacy；仅保留作历史参考/迁移对照，不再被公开 <c>Build</c> 调用）。
+        /// 新构建入口在 <c>PlayBuildService.Secure.cs</c>：所有构建走安全三包输出。
+        /// </summary>
+        private static PlayBuildResult BuildLegacyPlaintext(PlayBuildRequest request, CancellationToken cancellationToken = default)
         {
             var log = new List<string>();
             var warnings = new List<string>();
@@ -373,15 +376,15 @@ namespace StoneEngine.Editor.Play
         {
             var errors = new List<string>();
             if (string.IsNullOrWhiteSpace(request.PlayRoot)) errors.Add("Play 根目录为空。");
-            if (request.Profile.ScriptMode == ScriptPackagingMode.EncryptedPackage && !request.Profile.SelfContained)
-                errors.Add("脚本加密包需要同时启用自包含发布（需要把密钥编入 Player）。");
             if (request.Profile.SingleFile && !request.Profile.SelfContained)
                 errors.Add("单文件发布需要同时启用自包含发布。");
-            if (request.Profile.Distribution == DistributionMode.EngineGamePackages)
+            // 所有构建都产出安全三包：<SafeName>.exe = 单文件 Launcher 存根 + 加密引擎载荷 + footer。
+            // 因此任何 profile（F5 / Headless --build / Release）都需要 LauncherHost/StoneEngine.Launcher.exe。
             {
                 string launcher = ResolveLauncherHost(request);
-                if (!File.Exists(Path.Combine(launcher, "StoneEngine.Launcher.exe")))
-                    errors.Add($"引擎包分发缺少 LauncherHost/StoneEngine.Launcher.exe：{launcher}");
+                string launcherStub = Path.Combine(launcher, "StoneEngine.Launcher.exe");
+                if (!File.Exists(launcherStub))
+                    errors.Add($"缺少 Launcher 存根：{launcherStub}。安全三包构建需要单文件 Launcher（请重新构建编辑器 / LauncherHost）。");
             }
             if (!string.IsNullOrWhiteSpace(request.Profile.IconPath))
             {
@@ -733,6 +736,8 @@ namespace StoneEngine.Editor.Play
                 entryScene = request.Manifest.EntryScene,
                 builtAtUtc = request.Manifest.BuiltAtUtc,
                 player = "StoneEngine.Player",
+                packagingMode = "secure-three",
+                packageFormatVersion = SecurePackageConstants.FormatVersion,
                 enabledModules = includedModules,
                 excludedModules,
                 moduleCatalogVersion = EngineModuleCatalog.CatalogVersion,
@@ -1041,6 +1046,7 @@ namespace StoneEngine.Editor.Play
                || rel.Equals("game.ico", StringComparison.OrdinalIgnoreCase)
                || rel.Equals("player.log", StringComparison.OrdinalIgnoreCase)
                || rel.Equals("validation.log", StringComparison.OrdinalIgnoreCase)
+               || rel.Equals(SecurePackageConstants.ScriptsPackageFileName, StringComparison.OrdinalIgnoreCase)
                || rel.StartsWith("Content/", StringComparison.OrdinalIgnoreCase)
                || rel.StartsWith("Scenes/", StringComparison.OrdinalIgnoreCase)
                || rel.StartsWith("Scripts/", StringComparison.OrdinalIgnoreCase)

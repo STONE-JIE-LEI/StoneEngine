@@ -89,6 +89,8 @@ public sealed partial class EditorApp : EngineGame
 	/// <see cref="ProjectCreateOutcome.Cancelled"/>，旧工程/标签/磁盘全部保持不变；</item>
 	/// <item><see cref="EditorProject.Create"/> 写骨架成功后再 <see cref="CloseAllTabs"/>（此时 Project 还是旧对象，
 	/// 保留「先关再换 Project」的意图），随后才切换 <see cref="Project"/>；</item>
+	/// <item>并入原 Scaffold new 的后台能力：写 <c>Directory.Build.props</c>（脚本 IDE 工程自动定位引擎源码根）；
+	/// 不在此处跑 <c>dotnet restore</c>——编辑器内 F5 与 Roslyn 脚本编译不依赖 csproj 还原，避免阻塞创建界面；</item>
 	/// <item>模块列表在首次 <c>Project.Save()</c> 之前写入 <c>EnabledModules</c>，保证第一次保存的 .smgproj
 	/// 与 <see cref="EnsureScriptProjectFile"/> 生成的脚本工程都读到新配置；</item>
 	/// <item>后续步骤与原 NewProject 完全一致，最后由 <see cref="NotifyProjectOpened"/> 退出 Home / 记最近列表。</item>
@@ -134,6 +136,9 @@ public sealed partial class EditorApp : EngineGame
 		{
 			// 先建盘上新工程骨架：失败时旧 Project / 旧标签仍完整（尚未 CloseAllTabs / 切 Project）。
 			EditorProject created = EditorProject.Create(root, name);
+			// 并入原 Scaffold new 的后台能力：脚本 IDE 工程通过工程根 Directory.Build.props 定位引擎源码；
+			// 不在这里执行 dotnet restore（编辑器运行/Script Roslyn 不依赖它，交给 IDE 或独立构建时自动还原）。
+			bool buildPropsWritten = ProjectBuildProps.Ensure(created.RootPath);
 			// 必须早于首次 Project.Save() 与 EnsureScriptProjectFile：.smgproj 与脚本 csproj 都要读到模块列表。
 			created.EnabledModules = EngineModuleCatalog.ResolveEnabled(request.EnabledModules).ToList();
 			created.NormalizeEnabledModules();
@@ -144,6 +149,10 @@ public sealed partial class EditorApp : EngineGame
 
 			NormalizeProjectEngineSettings();
 			Project.Save();
+			if (buildPropsWritten)
+			{
+				DebugLog.Info("[工程] 已生成 Directory.Build.props（脚本 IDE 工程自动定位引擎源码；可用 STONE_ENGINE_ROOT 覆盖）");
+			}
 			SyncSaveRootToProject();
 			Flags.ShowWelcome = Project.ShowWelcomeOnOpen;
 			ApplyLoadedProjectRuntimeConfig();
@@ -1155,6 +1164,13 @@ public sealed partial class EditorApp : EngineGame
 			current.Exposure = Project.Rendering.Exposure;
 		if (string.IsNullOrWhiteSpace(_options.Tonemap))
 			current.Tonemap = ParseRenderingEnum(Project.Rendering.Tonemap, StoneEngine.Core.TonemapMode.Reinhard);
+
+		// ★ task-20：渲染分辨率（Native/Scale/FixedHeight）随工程恢复；非法值经 NormalizeRenderResolution 回退 Native。
+		//   （旧工程缺字段 → 默认 Native/1.0/720；PlayBuildPlanner/F5 快照走 RenderingSettingsSnapshot.From 自动持久化。）
+		current.RenderResolutionMode = Project.Rendering.RenderResolutionMode;
+		current.RenderResolutionScale = Project.Rendering.RenderResolutionScale;
+		current.RenderResolutionHeight = Project.Rendering.RenderResolutionHeight;
+		current.NormalizeRenderResolution();
 
 		// 光照/阴影全局参数同样随工程恢复（此前只有 Exposure/Tonemap 被应用，
 		// 阴影距离等即使存进 .smgproj，打开工程也不生效 —— 必须显式补上）。

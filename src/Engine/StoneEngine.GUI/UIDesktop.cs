@@ -45,6 +45,16 @@ namespace StoneEngine.GUI
         [SceneProperty(Category = "UI", Label = "界面资产", AssetType = ScenePropertyAssetType.Gui)]
         public string GuiAsset { get; set; } = string.Empty;
 
+        /// <summary>
+        /// 当前已加载 GUI 资产的设计画布宽（根面板/锚定的布局基准；0 = 资产未加载/空桌面）。
+        /// <para>task-20 后 Player 的 <c>VirtualResolution</c> 跟随实际窗口；GUI 布局仍以资产设计画布
+        /// 为基准、由 Desktop 呈现变换缩放到窗口（与编辑器预览同一口径），宿主据此设置 presentation。</para>
+        /// </summary>
+        public int DesignWidth => _guiAsset?.DesignWidth ?? 0;
+
+        /// <summary>当前已加载 GUI 资产的设计画布高（0 = 资产未加载/空桌面）。</summary>
+        public int DesignHeight => _guiAsset?.DesignHeight ?? 0;
+
         /// <summary>缓存所属场景引用，用于在 Dispose 时取消 StateChanged 订阅。</summary>
         private Scene _ownerScene;
 

@@ -13,7 +13,7 @@
 |---|---|
 | 场景 | 场景栈（Push/Pop/Change）、子场景叠加、冻结/恢复、清屏色按 VisibleSubScene 继承 |
 | 组件模型 | 组件延迟初始化队列（先 AddComponent 后挂场景 / 先挂场景后 AddComponent 均安全）、对象池（IPoolable）|
-| 渲染 | 虚拟分辨率 + 信箱/拉伸适配、SpriteBatch 扩展图元、Camera2D（像素对齐/平滑跟随/GetViewToScreenMatrix）、Sprite/Text/Canvas、2D 灯光（Point/Spot/Directional/Texture + 阴影）、后处理链、DebugDraw 世界空间叠层 |
+| 渲染 | 虚拟分辨率=实际窗口（Player 随 resize 自动跟随）+ 可调**渲染分辨率**（世界层 Native/Scale/FixedHeight，UI 后置叠加不受影响）、SpriteBatch 扩展图元、Camera2D（像素对齐/平滑跟随/GetViewToScreenMatrix）、Sprite/Text/Canvas、2D 灯光（Point/Spot/Directional/Texture + 阴影）、后处理链、DebugDraw 世界空间叠层 |
 | 输入 | 输入层栈（DebugConsole → UI → GamePlayer）+ 消费模型、按键/鼠标/轴动作（InputAction）、事件订阅（MouseDown/Up/Move/Wheel/KeyDown/Up）|
 | 物理 | Aether Physics2D 封装：RigidBody2D + Box/Circle/Polygon 碰撞体、碰撞层/触发器/单边/传感器、射线（RaycastHit2D）、懒初始化同步；可选**帧间渲染插值**（`PhysicsController.InterpolationEnabled`，opt-in，仅渲染期生效不改逻辑 Transform） |
 | Tilemap | Setmx v6 加载/写入（RLE 分块）、Tiled 兼容加载、分块流式（千万级瓦片按相机半径装/卸）、碰撞/事件区/对象生成 Functional 组件、覆盖块（override）存档自包含；覆盖块写盘走后台串行队列（同块合并 + `FlushPendingWrites`/`Save()` 落盘保证） |
@@ -27,7 +27,7 @@
 | 存档 | 多槽位二进制存档、元数据/缩略图、Tilemap 覆盖块自包含、异步三阶段保存、版本迁移管道 |
 | 场景资产 | 声明式 `.scene.json`（节点树 + 组件属性）、SceneBuilder 文档→场景、组件工厂注册表、编辑器与运行时共用 |
 | 编辑器 | `StoneEngine.Editor`（ImGui 技术栈）：工程/场景管理、视口漫游与选择、层级树、属性检查器（[SceneProperty] 元数据）、F5 独立运行（构建游戏输出）/ F6 视口预览、撤销/重做、资源导入；视图 → 性能面板（最小 Profiler：FPS/帧耗时/固定步/分配/GC/内存/渲染统计） |
-| 工具 | `StoneEngine.Scaffold`（setup/smoke/verify-save/verify-sceneassets/verify-scene/verify-component-timing/new）、脚本打包器、API 文档生成器 |
+| 工具 | `StoneEngine.Scaffold`（setup/smoke/verify-* 无图形设备验证与维护；已移除 `new`/`all` 项目创建入口）、脚本打包器、API 文档生成器 |
 
 ---
 
@@ -60,10 +60,13 @@ StoneEngine/
 │       ├── StoneEngine.Editor.sln
 │       └── StoneEngine.Editor/  # ImGui 编辑器 + Play/ 构建服务
 ├── templates/
-│   ├── EmptyProject/            # 最小模板（MyGame + GameScene + Program）
-│   └── EngineFunctionTestProject/  # 功能演示工程（GameDemo：含 12+ 个演示场景）
+│   ├── AIDemo/                  # AI 示例工程（.smgproj，编辑器打开；演示/回归，不是创建入口）
+│   ├── 2d-TestProject/          # 渲染实验示例工程（.smgproj，编辑器打开；演示/回归，不是创建入口）
+│   ├── GameWorkExamples/        # 完整玩法示例工程（.smgproj，编辑器打开；演示/回归，不是创建入口）
+│   ├── EmptyProject/            # 最小独立宿主示例（旧 csproj；构建/脚本回归夹具，不是创建入口）
+│   └── EngineFunctionTestProject/ # 全量功能演示（旧 csproj；演示/回归，不是创建入口）
 ├── tools/
-│   ├── StoneEngine.Scaffold/    # 脚手架 + 无图形设备回归自检
+│   ├── StoneEngine.Scaffold/    # 无图形设备验证/维护自检（项目创建已统一到编辑器向导）
 │   ├── StoneEngine.ScriptPackager/  # 脚本打包/加密分发
 │   ├── ScriptApiDocGen/         # 脚本 API 文档生成
 │   ├── StoneEngine.ConsoleVerify/   # 无窗口控制台等价回归
@@ -169,35 +172,46 @@ dotnet build StoneEngine.Editor.sln -c Debug
 ├─ MyGame.smgproj
 ├─ Data/{Scenes,Content}          # Content/Saves 存档也在这里
 ├─ CSharpProject-NET8.0/{Scripts,bin,obj,*.csproj,*.slnx}
-└─ Builds/{Debug,Release}/{.staging,MyGame,MyGame-packages}
+└─ Builds/{Debug,Release}/{.staging,MyGame}     # MyGame 内只有三个受保护包
 ```
 
 旧工程（根下 Content/Scenes/Scripts/Saves）打开时自动迁移；资源扫描只走 Content。
 
 ### 2.2 运行游戏（编辑器 Play）
 
-- **F5**：落盘当前工程 → 构建独立输出 → 启动 `StoneEngine.Player.exe` 独立窗口。
-  输出目录：`<项目根>/Builds/<Debug|Release>/<项目名>/`
-  （含 `game.json`、`Content/`、`Scenes/`、`Scripts/`、全部引擎 DLL 与 Player 宿主，可整目录拷走/双击运行）。
+- **F5**：落盘当前工程 → 构建三包输出 → 启动 `<项目名>.exe`（自解压引擎包/Launcher）独立窗口。
+  输出目录：`<项目根>/Builds/<Debug|Release>/<项目名>/`，**只含三个受保护文件**：
+  `<项目名>.exe`（自解压引擎包 + 启动器）、`<项目名>.gpkg`（加密游戏资产包）、
+  `<项目名>.spak`（加密脚本包）。不再生成 `Content/`、`Scenes/`、`Scripts/`、`game.json`、
+  `Player.exe` 等明文文件；双击 `<项目名>.exe` 即可独立运行（详见 [22-secure-packaging.md](docs/CodeWiki/22-secure-packaging.md)）。
+  启动器将引擎/资产解密到 `%LOCALAPPDATA%\StoneEngine\Packages`，存档与日志在
+  `%LOCALAPPDATA%\StoneEngine\Games\<项目名>\{Saves,Logs}`；脚本仍在内存解密、不落盘。
 - **Shift+F5**：停止独立游戏进程。
 - **F6 / Shift+F6**：进程内视口预览（快速调试；存档测试面板也在这里使用）。
 - **运行 → 引擎设置...**：调整物理/音频/场景管理器/粒子总系统/输入/脚本等 EngineGame 级组件；
   配置仅 F6/F5 运行期生效，F6 停止后恢复编辑态。
 - **运行设置 → 构建配置**：可选 profile 并编辑版本/产品名；F5 前会做场景/资产引用/脚本编译预检，
   失败时不破坏上一次可运行输出，并显示 `BUILD_PASS/FAIL` 报告摘要。M1b 支持可选的
-  “裁剪未引用资源”（保守闭包）、win-x64 自包含/单文件发布、脚本加密包（需自包含）。
+  “裁剪未引用资源”（保守闭包）、win-x64 自包含/单文件发布；**所有构建统一输出受保护三包**，
+  不再提供明文脚本或普通文件夹输出选项（旧工程的旧模式字段自动按安全三包执行）。
+- **运行 → 引擎设置 → 渲染 → 渲染分辨率**：可调世界层渲染分辨率（原生/比例缩放/固定高度）；
+  虚拟分辨率与后备缓冲始终等于实际窗口大小，随拖拽/全屏同步（详见 [23-render-resolution.md](docs/CodeWiki/23-render-resolution.md)）。
 - F5 前会自动保存场景、脏 `.setmx`、`Content/assets.json` 与 `.smgproj`；若场景没有磁盘路径或瓦片地图无法落盘，会明确阻止并提示原因。
 
 ### 3. 新建游戏工程
 
-```bash
-dotnet run --project tools/StoneEngine.Scaffold -- new MyGame --out ./
-```
+游戏项目**统一通过 StoneEngine Editor 的「新建项目」向导创建**（唯一入口）：
 
-生成的新工程会自动写入 `Directory.Build.props`（记录当前引擎源码根目录），后续 `dotnet run` / IDE 打开脚本工程无需手工配置 `STONE_ENGINE_ROOT`。
+1. 启动编辑器，在启动主页点「新建项目」，或使用菜单「文件 → 新建 → 工程…」/ 快捷键 `Ctrl+Shift+N`；
+2. 向导第 1 步填写项目名称与工程根目录；
+3. 第 2 步选择引擎功能模块：渲染/脚本/资源管理为必要模块（锁定），其余 9 个可选模块按需勾选，依赖自动补齐；
+4. 第 3 步确认后创建：生成 `.smgproj`、`Data/{Content,Scenes}`、`CSharpProject-NET8.0/`（脚本 csproj/slnx）、
+   `Directory.Build.props`（记录引擎源码根，脚本 IDE 工程无需手工配置 `STONE_ENGINE_ROOT`）与默认场景，并直接进入编辑器。
 
-或用模板 `templates/EmptyProject`（最小）与 `templates/EngineFunctionTestProject`
-（功能全量演示，右键 F5 运行）。AI 模块演示见 `templates/AIDemo`（打开即显示 AI 工作台与 AI 调试叠加层）。
+> `StoneEngine.Scaffold` **不再提供 `new`/`create`/`init`/`all`** 手动创建项目（调用会提示请用编辑器并返回非 0）。
+> `templates/` 下的工程仅作演示/回归用途，**不是项目创建入口**：`AIDemo`、`2d-TestProject`、
+> `GameWorkExamples/` 是 `.smgproj` 编辑器示例（编辑器「打开项目…」→ F5）；`EmptyProject`、
+> `EngineFunctionTestProject` 是历史独立宿主示例（仍可用 `dotnet build`/`run` 做回归演示）。
 
 ### 4. 回归自检（CI 可用）
 
@@ -244,6 +258,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-all.ps1 -Projec
 | 19 | AI 系统（寻路 / 追击 / 感知 / AI 状态机 / 行为树）| [docs/CodeWiki/19-ai.md](docs/CodeWiki/19-ai.md) |
 | 20 | 启动主页、最近项目与纹理拖拽 | [docs/CodeWiki/20-startup-and-dragdrop.md](docs/CodeWiki/20-startup-and-dragdrop.md) |
 | 21 | 引擎功能模块接入配置与项目创建向导 | [docs/CodeWiki/21-engine-module-config.md](docs/CodeWiki/21-engine-module-config.md) |
+| 22 | 受保护三包发布架构（游戏资产包 / 脚本包 / 引擎包）| [docs/CodeWiki/22-secure-packaging.md](docs/CodeWiki/22-secure-packaging.md) |
+| 23 | 渲染分辨率与窗口等值虚拟分辨率 | [docs/CodeWiki/23-render-resolution.md](docs/CodeWiki/23-render-resolution.md) |
 
 ---
 

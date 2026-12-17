@@ -149,14 +149,15 @@ namespace StoneEngine.GUI
         }
 
         /// <summary>
-        /// 每帧把 UI 的排版表面/指针映射对齐到"设计分辨率 + 呈现矩形"（与编辑器同一套口径）。
+        /// 每帧把 UI 的布局设计画布/呈现表面/指针映射对齐（与编辑器同一套口径）。
         /// <remarks>
-        /// ★ 2026-12-12 晚：UI 由 <c>UIRenderer</c> 按<b>设计分辨率</b>原生排版、再按呈现矩形缩放叠到窗口上。
-        /// 因此这里必须保证：
-        /// <list type="bullet">
-        /// <item>排版表面 = VirtualResolution（不是窗口尺寸）⇒ 同一份 .gui 在编辑器/Player 布局逐项相同；</item>
-        /// <item>指针 = 窗口像素 → 减呈现矩形原点、除呈现缩放 → 设计坐标（与绘制同源，不靠两套公式）。</item>
-        /// </list>
+        /// ★ 2026-12-12 晚：UI 由 <c>UIRenderer</c> 按<b>GUI 资产设计画布</b>原生排版、再由 Desktop 呈现变换缩放到窗口。
+        /// <para>★ task-20：Player 的 <c>VirtualResolution</c> 跟随实际窗口（AutoVirtualResolution）；但 GUI 的
+        /// 布局画布仍是 GUI 资产自己的设计尺寸（<see cref="UIDesktop.RefitToTargetSize"/> 按
+        /// <c>_guiAsset.DesignWidth/Height</c> 重排根面板；锚定以设计画布为基准）。因此这里用
+        /// <see cref="UIDesktop.DesignWidth"/> / <see cref="UIDesktop.DesignHeight"/> 作为 Desktop 的设计画布，
+        /// 实际 BackBuffer 作为呈现表面 —— 窗口变化只改呈现缩放，不破坏 .gui 的设计坐标；
+        /// 世界层虚拟分辨率仍随窗口变化（由 EngineGame 自动同步），UI 呈现仍按窗口原生像素后置叠加、不受渲染分辨率影响。</para>
         /// </remarks>
         /// </summary>
         private static void SyncGuiPresentation(EngineGame game)
@@ -168,7 +169,6 @@ namespace StoneEngine.GUI
             StoneEngine.Core.Size2 vr = game.VirtualResolution;
             if (vr.Width <= 0 || vr.Height <= 0) return;
             if (game.Scenes?.Current is not { } scene) return;
-            var design = new Point(vr.Width, vr.Height);
             var surface = new Point(
                 Math.Max(1, game.GraphicsDevice.PresentationParameters.BackBufferWidth),
                 Math.Max(1, game.GraphicsDevice.PresentationParameters.BackBufferHeight));
@@ -179,11 +179,23 @@ namespace StoneEngine.GUI
 
             foreach (Node node in Scene.EnumerateAllNodesRecursive(scene))
             {
-                if (node.GetComponent<UIDesktop>() is not { Desktop: { } desktop }) continue;
+                if (node.GetComponent<UIDesktop>() is not { Desktop: { } desktop } ui) continue;
+                // 设计画布 = GUI 资产设计尺寸（布局根面板基准）；资产尚未加载时才回退 VirtualResolution。
+                var design = new Point(
+                    ui.DesignWidth > 0 ? ui.DesignWidth : vr.Width,
+                    ui.DesignHeight > 0 ? ui.DesignHeight : vr.Height);
                 desktop.ConfigurePresentation(surface, design, mode);
                 desktop.PointerOffset = Point.Zero;
                 desktop.PointerScale = Vector2.One;
             }
+        }
+
+        /// <summary>GUI 布局设计画布：优先 GUI 资产设计尺寸；未加载资产时回退 <see cref="EngineGame.VirtualResolution"/>。</summary>
+        private static Size2 GetGuiDesign(UIDesktop? ui, EngineGame game)
+        {
+            if (ui != null && ui.DesignWidth > 0 && ui.DesignHeight > 0)
+                return new Size2(ui.DesignWidth, ui.DesignHeight);
+            return game.VirtualResolution;
         }
 
         /// <summary>--probe / --shot 的 GUI 诊断段：UIDesktop 状态 + 控件树逐控件几何/外观。</summary>
@@ -237,7 +249,7 @@ namespace StoneEngine.GUI
                                       ?? root?.Controls.FirstOrDefault();
                 Point beforeLoc = probe?.Location ?? Point.Zero;
                 Point beforeSize = probe?.Size ?? Point.Zero;
-                Size2 design = game.VirtualResolution;
+                Size2 design = GetGuiDesign(ui, game);
                 bool surfaceIsDesign = desktop.Width == design.Width && desktop.Height == design.Height;   // = 布局空间在设计画布
                 bool rootIsDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
                 // 直接重适配到别的尺寸必须**同时**改回设计分辨率（宿主每帧都在做这件事），
@@ -245,16 +257,16 @@ namespace StoneEngine.GUI
                 ui.RefitToTargetSize(design.Width, design.Height);
                 bool backToDesign = root != null && root.Size.X == design.Width && root.Size.Y == design.Height;
                 bool childStable = probe != null && probe.Location == beforeLoc && probe.Size == beforeSize;
-                PlayerLogBridge.Info($"[GuiResizeTest] 设计 {design.Width}x{design.Height}：" +
+                PlayerLogBridge.Info($"[GuiResizeTest] GUI 设计画布 {design.Width}x{design.Height}：" +
                                      $"桌面={desktop.Width}x{desktop.Height}（=设计={surfaceIsDesign}） 根={root?.Size}（=设计={rootIsDesign}） " +
                                      $"重适配回设计={backToDesign} 探针={probe?.Location}/{probe?.Size}（设计坐标不变={childStable}）");
                 if (!surfaceIsDesign || !rootIsDesign || !backToDesign || !childStable)
                 {
-                    PlayerLogBridge.Warn("[GuiResizeTest] GUI_RESIZE_LAYOUT_FAIL（排版表面未固定为设计分辨率或子控件被缩放）");
+                    PlayerLogBridge.Warn("[GuiResizeTest] GUI_RESIZE_LAYOUT_FAIL（GUI 设计画布未保持或子控件被缩放）");
                     Environment.Exit(3);
                     return;
                 }
-                PlayerLogBridge.Info("[GuiResizeTest] GUI_RESIZE_LAYOUT_PASS（排版表面恒为设计分辨率 + 子控件保持设计坐标）");
+                PlayerLogBridge.Info("[GuiResizeTest] GUI_RESIZE_LAYOUT_PASS（GUI 设计画布恒定 + 子控件保持设计坐标）");
 
                 // —— ② 真窗口缩放：改后备缓冲（用户拖大/最大化的同一条路径），
                 //       断言布局仍按设计分辨率、且呈现矩形（世界/UI 共用的缩放）跟随新窗口。
@@ -286,16 +298,17 @@ namespace StoneEngine.GUI
         private void VerifyLiveResize(EngineGame game)
         {
             Desktop? desktop = null;
+            UIDesktop? uiDesktop = null;
             if (game.Scenes?.Current is { } scene)
             {
                 foreach (Node node in Scene.EnumerateAllNodesRecursive(scene))
                 {
-                    if (node.GetComponent<UIDesktop>() is { Desktop: { } d }) { desktop = d; break; }
+                    if (node.GetComponent<UIDesktop>() is { Desktop: { } d } ui) { desktop = d; uiDesktop = ui; break; }
                 }
             }
             if (desktop == null) { PlayerLogBridge.Warn("[GuiResizeTest] 真缩放阶段找不到 Desktop"); Environment.Exit(2); return; }
             Control? root = desktop.Controls.FirstOrDefault();
-            Size2 design = game.VirtualResolution;
+            Size2 design = GetGuiDesign(uiDesktop, game);
             var rm = game.RenderManager as RenderManager;
             Rectangle pr = rm?.RefreshPresentRect() ?? Rectangle.Empty;
             bool surfaceStaysDesign = desktop.Width == design.Width && desktop.Height == design.Height;

@@ -43,6 +43,8 @@ namespace StoneEngine.Player
             int shotFrame = 30;
             string? shotPath = null;
             string? inputScriptPath = null;
+            string? logDirectory = null;
+            string? saveRoot = null;
             ScriptedInputScript? inputScript = null;
 
             for (int i = 0; i < args.Length; i++)
@@ -71,6 +73,22 @@ namespace StoneEngine.Player
                 else if (arg.StartsWith("--manifest=", StringComparison.OrdinalIgnoreCase))
                 {
                     manifestPath = Path.GetFullPath(arg["--manifest=".Length..]);
+                }
+                else if (string.Equals(arg, "--log-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    logDirectory = Path.GetFullPath(args[++i]);
+                }
+                else if (arg.StartsWith("--log-dir=", StringComparison.OrdinalIgnoreCase))
+                {
+                    logDirectory = Path.GetFullPath(arg["--log-dir=".Length..]);
+                }
+                else if (string.Equals(arg, "--save-root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    saveRoot = Path.GetFullPath(args[++i]);
+                }
+                else if (arg.StartsWith("--save-root=", StringComparison.OrdinalIgnoreCase))
+                {
+                    saveRoot = Path.GetFullPath(arg["--save-root=".Length..]);
                 }
                 else if (arg.StartsWith("--smoke=", StringComparison.OrdinalIgnoreCase) &&
                          int.TryParse(arg["--smoke=".Length..], out int frames) && frames > 0)
@@ -105,7 +123,10 @@ namespace StoneEngine.Player
             }
 
             string outputRoot = Path.GetDirectoryName(Path.GetFullPath(manifestPath)) ?? AppContext.BaseDirectory;
-            PlayerLog.Initialize(outputRoot);
+            // 日志/校验输出目录：安全包模式下由 Launcher 传 --log-dir 指向 userData\Logs；
+            // 缺省仍写 manifest 所在目录（旧明文输出/独立调试兼容）。
+            string logDir = string.IsNullOrWhiteSpace(logDirectory) ? outputRoot : logDirectory!;
+            PlayerLog.Initialize(logDir);
             if (!string.IsNullOrWhiteSpace(inputScriptPath))
             {
                 try
@@ -138,7 +159,7 @@ namespace StoneEngine.Player
                 PlayerLog.WriteValidation(result);
                 try
                 {
-                    File.WriteAllText(Path.Combine(outputRoot, "validation.log"),
+                    File.WriteAllText(Path.Combine(logDir, "validation.log"),
                         result.Summary() + Environment.NewLine +
                         string.Join(Environment.NewLine, result.Errors.ConvertAll(e => "ERROR " + e)) +
                         Environment.NewLine +
@@ -150,6 +171,14 @@ namespace StoneEngine.Player
                     PlayerLog.Warn("validation.log 写入失败：" + ex.Message);
                 }
                 return result.Ok ? 0 : 2;
+            }
+
+            // ★ 运行时脚本包密钥（安全三包模式）：Launcher 通过环境变量传 K_scripts（standard base64 32B）。
+            //   必须在构造 SceneProjectGame / 首次脚本编译之前写入 PackageKeyOverride；未设置时保持旧反射内置 key 路径（legacy）。
+            if (!TryApplyRuntimeScriptKey(out string keyError))
+            {
+                PlayerLog.Error("[Script] " + keyError);
+                return 2;
             }
 
             var manifest = GameProjectManifest.Load(manifestPath);
@@ -193,7 +222,7 @@ namespace StoneEngine.Player
             }
 
             var game = new SceneProjectGame(manifest, smokeFrames, inputProbe, outputRoot, inputScript,
-                shotPath, shotFrame, renderProbe);
+                shotPath, shotFrame, renderProbe, saveRoot);
 
             // 引擎初始化开始前的模块钩子（GUI 在此解析 --no-ui/--gui-resize-test/--probe/--shot，Audio 在此安装
             // 按名解析器等）；随后才 Run → Initialize（服务初始化 → 场景装配 → OnSceneInitialized 模块钩子）。
@@ -201,6 +230,41 @@ namespace StoneEngine.Player
             game.Run();
             PlayerLog.Info("Player 正常退出。");
             return 0;
+        }
+
+        /// <summary>Launcher 传给 Player 的脚本包密钥环境变量（standard base64，32 字节）。</summary>
+        private const string RuntimeScriptKeyEnvironmentVariable = "STONE_SCRIPT_PACKAGE_KEY_RUNTIME";
+
+        /// <summary>
+        /// 读取并应用运行时脚本包密钥。仅在环境变量存在时生效；为空 = legacy（继续走
+        /// <c>ScriptPackageKeyLocator</c> 的反射内置 key）。格式非法返回 false 并给出明确原因。
+        /// </summary>
+        private static bool TryApplyRuntimeScriptKey(out string error)
+        {
+            error = string.Empty;
+            string? raw = null;
+            try { raw = Environment.GetEnvironmentVariable(RuntimeScriptKeyEnvironmentVariable); }
+            catch { /* 环境变量不可读时按未设置处理 */ }
+            if (string.IsNullOrWhiteSpace(raw)) return true;
+
+            byte[] key;
+            try
+            {
+                key = Convert.FromBase64String(raw.Trim());
+            }
+            catch (FormatException)
+            {
+                error = $"{RuntimeScriptKeyEnvironmentVariable} 不是合法的 base64 密钥（期望 32 字节）。";
+                return false;
+            }
+            if (key.Length != StoneEngine.Script.Packaging.ScriptPackageCrypto.KeySize)
+            {
+                error = $"{RuntimeScriptKeyEnvironmentVariable} 密钥长度错误：{key.Length} 字节（期望 {StoneEngine.Script.Packaging.ScriptPackageCrypto.KeySize}）。";
+                return false;
+            }
+            StoneEngine.Script.ScriptOptions.Instance.PackageKeyOverride = key;
+            PlayerLog.Info("[Script] 已接收运行时脚本包密钥（STONE_SCRIPT_PACKAGE_KEY_RUNTIME）。");
+            return true;
         }
     }
 }

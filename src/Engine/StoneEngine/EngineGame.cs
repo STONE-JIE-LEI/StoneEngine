@@ -176,57 +176,75 @@ namespace StoneEngine
         public Size2? CameraBoundsOverride { get; set; }
 
         /// <summary>
-        /// 虚拟分辨率（设计分辨率）：<b>相机能看到多大世界</b>，也是视口适配/信箱比例的基准。默认 1920×1080。
+        /// 虚拟分辨率（设计分辨率）：<b>相机能看到多大世界</b>，也是 UI 设计画布/视口适配比例的基准。
         /// <para>
-        /// ★ 本属性只决定"世界坐标系尺寸"，<b>不</b>决定渲染精度。改它等于改游戏视野（玩家会看到更多/更少的
-        /// 世界），因此编辑器/VCS 之间必须恒定一致，不要在运行时按窗口或面板尺寸改写。
-        /// 渲染精度请用 <see cref="RenderScale"/>。
+        /// ★ task-20 口径：<see cref="AutoVirtualResolution"/>=true（默认，Player/独立运行）时，本值**始终等于
+        /// 实际窗口/后备缓冲尺寸**，并在窗口 resize / 全屏 / 程序化改 BackBuffer 后自动同步 —— "虚拟/缓冲=实际窗口"。
+        /// 编辑器构造后把 AutoVirtualResolution 设为 false，保持「设计分辨率 = 工程初始窗口大小」的既有编辑视口/F6 口径。
+        /// </para>
+        /// <para>
+        /// 本属性只决定世界坐标系尺寸与 UI 设计画布，<b>不</b>决定渲染精度。渲染精度/清晰度请用
+        /// <see cref="RenderingSettings.RenderResolutionMode"/>（渲染分辨率；<see cref="RenderScale"/> 仍为兼容入口）。
         /// </para>
         /// </summary>
         public Size2 VirtualResolution { get; set; }
 
         /// <summary>
-        /// 渲染缩放：世界离屏渲染目标 = <see cref="VirtualResolution"/> × 本值，即<b>渲染精度</b>。
+        /// 是否把 <see cref="VirtualResolution"/> 自动同步为<b>实际 BackBuffer 尺寸</b>（默认 true）。
         /// <para>
-        /// <c>1.0</c>（默认）= 1:1，与历史行为完全一致；<c>1.5/2.0</c> = 超采样（矢量/文字/光照边缘更干净，
-        /// 代价是显存与填充率）；<c>0.5</c> = 降采样（像素风/低配性能档）。
+        /// Player/独立运行：Update/Draw 开头、窗口 resize（ClientSizeChanged）与 LoadContent 后，把 VirtualResolution
+        /// 同步为实际窗口客户区/BackBuffer 尺寸（窗口变大 = 看到更多世界，UI 设计画布 = 窗口）。
+        /// 编辑器构造后设为 false（保持既有设计分辨率/编辑视口/F6 口径，由工程初始窗口大小决定）。
         /// </para>
+        /// </summary>
+        public bool AutoVirtualResolution { get; set; } = true;
+
+        /// <summary>
+        /// 渲染缩放<b>兼容入口</b>（task-20 起映射到 <see cref="RenderingSettings.RenderResolutionMode"/>=Scale + Scale 字段）。
         /// <para>
-        /// ★ 本值<b>不影响</b>相机视野与呈现矩形：世界 RT 变大后，投影矩阵仍把设计空间铺满 RT 视口
-        /// （<c>CreateOrthographicOffCenter(0, Bounds.Width, Bounds.Height, 0)</c>），等效于整体超采样；
-        /// 最后的 blit 仍按 <see cref="VirtualResolution"/> 的宽高比缩放进呈现矩形。
-        /// 因此调它不可能破坏"编辑器所见 = 运行时所示"。
+        /// getter：Scale 模式返回配置比例；其它模式返回当前实际比例（RenderResolution / VirtualResolution）。
+        /// setter：切到 Scale 模式并写 <see cref="RenderingSettings.RenderResolutionScale"/>（clamp 0.25–4.0；≤0/NaN→1）。
+        /// 新代码/UI 请直接用 <see cref="RenderingSettings.RenderResolutionMode"/> 等字段；旧的 1.0 原生 / 0.5 降采样 /
+        /// 1.5~2.0 超采样语义保持。
         /// </para>
-        /// <para>非法值（≤0 / NaN）按 1.0 处理；上限 4.0（避免误设导致 RT 分配失败）。</para>
         /// </summary>
         public float RenderScale
         {
-            get => _renderScale;
+            get
+            {
+                RenderingSettings current = RenderingSettings.Current;
+                if (string.Equals(RenderResolutionMath.NormalizeMode(current.RenderResolutionMode),
+                        RenderResolutionMath.ModeScale, StringComparison.Ordinal))
+                    return RenderResolutionMath.NormalizeScale(current.RenderResolutionScale);
+                var vr = VirtualResolution;
+                var rr = RenderResolution;
+                return vr.Height > 0 ? rr.Height / (float)vr.Height : 1f;
+            }
             set
             {
-                float v = float.IsNaN(value) || float.IsInfinity(value) ? 1f : value;
-                if (v <= 0f) v = 1f;
-                if (v > 4f) v = 4f;
-                _renderScale = v;
+                RenderingSettings current = RenderingSettings.Current;
+                float v = float.IsNaN(value) || float.IsInfinity(value) || value <= 0f ? 1f : value;
+                current.RenderResolutionMode = RenderResolutionMath.ModeScale;
+                current.RenderResolutionScale = RenderResolutionMath.NormalizeScale(v);
             }
         }
 
-        private float _renderScale = 1f;
+        /// <summary>
+        /// 世界离屏渲染目标的实际像素尺寸（task-20）：按 <see cref="RenderingSettings"/> 的渲染分辨率配置对
+        /// <see cref="VirtualResolution"/> 计算（Native/Scale/FixedHeight；规则见 <see cref="RenderResolutionMath"/>）。
+        /// <para>★ 这是引擎"渲染分辨率"出口；<see cref="RenderManager"/> 用它创建世界 RT（编辑器自由视口用
+        /// <see cref="GetRenderResolutionFor"/> 传入 PresentTarget 尺寸）。</para>
+        /// </summary>
+        public Size2 RenderResolution => GetRenderResolutionFor(VirtualResolution);
 
         /// <summary>
-        /// 世界离屏渲染目标的实际像素尺寸 = <see cref="VirtualResolution"/> × <see cref="RenderScale"/>。
-        /// <para>★ 这是引擎唯一的"渲染分辨率"出口；<see cref="RenderManager"/> 用它创建世界 RT。</para>
+        /// 按给定表面尺寸（实际窗口 / 编辑器 PresentTarget / 设计分辨率）计算世界层渲染分辨率。
+        /// RenderManager 自由视口分支与自检/诊断共用；规则见 <see cref="RenderResolutionMath.Compute"/>。
         /// </summary>
-        public Size2 RenderResolution
+        public Size2 GetRenderResolutionFor(Size2 surface)
         {
-            get
-            {
-                var vr = VirtualResolution;
-                float s = _renderScale;
-                int w = Math.Max(1, (int)Math.Round(vr.Width * s));
-                int h = Math.Max(1, (int)Math.Round(vr.Height * s));
-                return new Size2(w, h);
-            }
+            RenderingSettings s = RenderingSettings.Current;
+            return RenderResolutionMath.Compute(surface, s.RenderResolutionMode, s.RenderResolutionScale, s.RenderResolutionHeight);
         }
 
         /// <summary>
@@ -647,6 +665,9 @@ namespace StoneEngine
                 EngineBottomCategory.UpdateLoop,
                 "核心更新循环本体（sealed override），脚本调用即伪造帧驱动。脚本请用 Script.OnUpdate。");
             _updateSW.Restart();
+            // ★ task-20：「虚拟/缓冲 = 实际窗口」——每帧开头把 VirtualResolution 对齐实际 BackBuffer
+            //   （覆盖程序化 ApplyChanges / 全屏 / --gui-resize-test 等不触发 ClientSizeChanged 的路径）。
+            SyncVirtualResolutionToBackBuffer();
             long workingSet = Process.GetCurrentProcess().WorkingSet64;
             RefreshInputFocus();                 // ★ 输入门控判据（本帧缓存）
             _input?.Update(gameTime);
@@ -741,6 +762,8 @@ namespace StoneEngine
 
         private void RenderFrameBody(GameTime gameTime)
         {
+            // ★ task-20：绘制前再对齐一次实际 BackBuffer（Update 后若宿主又改了窗口尺寸，本帧画面也正确）。
+            SyncVirtualResolutionToBackBuffer();
             RenderedFrameCount++;
             // 运行期守卫：脚本主动回调上来时记录上报（观测层，不阻断）
             ScriptBoundaryGuard.CheckEntry(
@@ -814,11 +837,36 @@ namespace StoneEngine
             if (!_deviceReady) return;
             int w = Window.ClientBounds.Width;
             int h = Window.ClientBounds.Height;
+            if (w > 0 && h > 0 && (w != Graphics.PreferredBackBufferWidth || h != Graphics.PreferredBackBufferHeight))
+            {
+                Graphics.PreferredBackBufferWidth = w;
+                Graphics.PreferredBackBufferHeight = h;
+                Graphics.ApplyChanges();
+            }
+            // ★ task-20：即使本次没有改后备缓冲，也把 VirtualResolution 对齐实际 BackBuffer。
+            SyncVirtualResolutionToBackBuffer();
+        }
+
+        /// <summary>
+        /// 把 <see cref="VirtualResolution"/> 同步为<b>实际 BackBuffer 尺寸</b>（task-20）。
+        /// <para>
+        /// 仅在 <see cref="AutoVirtualResolution"/>=true 且图形设备就绪时生效：Player/独立运行中窗口 resize、
+        /// 全屏切换、程序化改 BackBuffer 后，虚拟分辨率=实际窗口（UI 设计画布同样跟随；世界 1 单位=1 像素）。
+        /// Editor 构造后设 AutoVirtualResolution=false，由工程初始窗口大小控制设计分辨率（保持既有编辑/F6 口径）。
+        /// </para>
+        /// <para>Update/Draw 开头、ClientSizeChanged（SyncBackBufferToWindow）与 LoadContent 均会调用；也可供自检/宿主显式调用。</para>
+        /// </summary>
+        public void SyncVirtualResolutionToBackBuffer()
+        {
+            if (!AutoVirtualResolution || !_deviceReady) return;
+            GraphicsDevice? device = GraphicsDevice;
+            if (device == null) return;
+            Microsoft.Xna.Framework.Graphics.PresentationParameters pp = device.PresentationParameters;
+            int w = pp.BackBufferWidth;
+            int h = pp.BackBufferHeight;
             if (w <= 0 || h <= 0) return;
-            if (w == Graphics.PreferredBackBufferWidth && h == Graphics.PreferredBackBufferHeight) return;
-            Graphics.PreferredBackBufferWidth = w;
-            Graphics.PreferredBackBufferHeight = h;
-            Graphics.ApplyChanges();
+            if (VirtualResolution.Width == w && VirtualResolution.Height == h) return;
+            VirtualResolution = new Size2(w, h);
         }
 
         private Viewport CalculateViewport()

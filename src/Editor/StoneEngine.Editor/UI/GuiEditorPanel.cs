@@ -282,8 +282,9 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.DragInt("##asset_step", ref step, 1f, 1, 256))
                 _app.Flags.GuiSnapStep = Math.Max(1, step);
 
-            // 设计尺寸：**跟随项目设置的运行时虚拟分辨率**，只读 ——
+            // 设计尺寸：跟随项目初始窗口大小（task-20 起 VirtualWidth/Height 为只读派生 = WindowWidth/Height），只读 ——
             // 可编辑会让"编辑期设计框"和"运行时窗口"漂移，视口预览与构建结果对不上（实测反馈）。
+            // （Player 运行期 VirtualResolution 随实际窗口 resize 自动跟随；此处取工程初始窗口口径用于编辑画布。）
             var playWindow = _app.Project?.PlayWindow;
             int runtimeW = playWindow?.VirtualWidth ?? 1280;
             int runtimeH = playWindow?.VirtualHeight ?? 720;
@@ -298,7 +299,7 @@ namespace StoneEngine.Editor.UI
             }
 
             FieldLabel("设计尺寸（编辑画布，只读）",
-                "等于 项目设置 → 窗口 → 虚拟分辨率（编辑期画布口径）。运行时 UI 按「呈现表面像素」1:1 绘制、永不缩放，根面板铺满整个表面。");
+                "等于工程初始窗口大小（WindowWidth/Height；虚拟分辨率=窗口，只读派生）。运行时 UI 按「呈现表面像素」1:1 绘制、永不缩放，根面板铺满整个表面。");
             ImGuiNET.ImGui.TextDisabled($"{runtimeW} × {runtimeH}");
 
             // —— 外观：主题 / 字体资产 / 默认字号 ——

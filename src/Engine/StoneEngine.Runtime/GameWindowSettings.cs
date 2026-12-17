@@ -1,15 +1,23 @@
 using System;
+using System.Text.Json.Serialization;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Core;
 
 namespace StoneEngine.Runtime
 {
     /// <summary>
-    /// 独立运行游戏的窗口/虚拟分辨率设置。
+    /// 独立运行游戏的窗口设置（初始窗口大小 + 窗口行为）。
     /// <para>
     /// 保存在编辑器 <c>.smgproj</c> 的 <c>PlayWindow</c> 字段中，构建独立运行时写入
     /// <c>game.json</c> 的 <c>window</c> 节点。字段与 <see cref="GameStartConfig"/> 一一对应，
     /// 但用简单可序列化的 int/string 表达，便于手编与跨版本兼容。
+    /// </para>
+    /// <para>
+    /// ★ task-20 口径：<b>虚拟分辨率 = 后备缓冲 = 实际窗口大小</b>（Player 运行期随窗口 resize 自动跟随），
+    /// 不再有独立配置；`VirtualWidth/Height` 仅为兼容旧代码保留的**只读派生属性**（= WindowWidth/Height），
+    /// 不参与 JSON 序列化，旧工程里的旧值读取时忽略。`WindowWidth/Height` 仍作为**初始窗口大小**配置
+    /// （启动时窗口大小；运行中可拖拽缩放/全屏）。画面清晰度/性能改由
+    /// <see cref="RenderingSettings.RenderResolutionMode"/>（渲染分辨率）控制。
     /// </para>
     /// </summary>
     public sealed class GameWindowSettings
@@ -17,16 +25,22 @@ namespace StoneEngine.Runtime
         /// <summary>窗口标题；空表示回退到工程名。</summary>
         public string Title { get; set; } = string.Empty;
 
-        /// <summary>虚拟（设计）分辨率宽。默认 1280。</summary>
-        public int VirtualWidth { get; set; } = 1280;
+        /// <summary>
+        /// 兼容只读派生：虚拟（设计）分辨率宽恒等于 <see cref="WindowWidth"/>。
+        /// <para>★ 真实运行期的虚拟分辨率 = 实际窗口客户区（由 <see cref="EngineGame.AutoVirtualResolution"/> 同步，
+        /// 可被拖拽/全屏改变）；本属性仅供尚未迁移的旧调用点/编辑器设计口径读取，不再写入 JSON（旧值忽略）。</para>
+        /// </summary>
+        [JsonIgnore]
+        public int VirtualWidth => WindowWidth;
 
-        /// <summary>虚拟（设计）分辨率高。默认 720。</summary>
-        public int VirtualHeight { get; set; } = 720;
+        /// <summary>兼容只读派生：虚拟（设计）分辨率高恒等于 <see cref="WindowHeight"/>；不写入 JSON。</summary>
+        [JsonIgnore]
+        public int VirtualHeight => WindowHeight;
 
-        /// <summary>启动窗口/后备缓冲宽。默认 1024。</summary>
+        /// <summary>初始窗口宽（启动时客户区/后备缓冲大小；运行中随实际窗口 resize 变化）。默认 1024。</summary>
         public int WindowWidth { get; set; } = 1024;
 
-        /// <summary>启动窗口/后备缓冲高。默认 768。</summary>
+        /// <summary>初始窗口高（启动时客户区/后备缓冲大小；运行中随实际窗口 resize 变化）。默认 768。</summary>
         public int WindowHeight { get; set; } = 768;
 
         /// <summary>视口适配模式：<c>LetterBox</c>（默认）或 <c>Stretch</c>。</summary>
@@ -55,11 +69,8 @@ namespace StoneEngine.Runtime
         {
             WindowWidth = ClampDimension(WindowWidth, 1280);
             WindowHeight = ClampDimension(WindowHeight, 720);
-            // ★ 2026-12-13：虚拟分辨率不再有独立来源 —— 它就是窗口尺寸（设计画布 = Play 窗口）。
-            //   手改 .smgproj / 旧工程里 1280×720 vs 1600×900 这种不一致，在 Normalize 时统一收敛，
-            //   避免"编辑器设计画布与 Player 窗口两个口径"的经典错位。
-            VirtualWidth = WindowWidth;
-            VirtualHeight = WindowHeight;
+            // ★ task-20：VirtualWidth/Height 为只读派生（= WindowWidth/Height），不再需要（也不能）单独赋值。
+            //   Player 运行期 VirtualResolution 会由 EngineGame.AutoVirtualResolution 同步为实际 BackBuffer。
             if (TargetFrameRate < 0) TargetFrameRate = 0;
             if (string.IsNullOrWhiteSpace(AdapterMode)) AdapterMode = nameof(ViewportAdapterMode.LetterBox);
             if (!Enum.TryParse<ViewportAdapterMode>(AdapterMode.Trim(), ignoreCase: true, out var mode))
@@ -114,8 +125,6 @@ namespace StoneEngine.Runtime
         public GameWindowSettings Clone() => new()
         {
             Title = Title,
-            VirtualWidth = VirtualWidth,
-            VirtualHeight = VirtualHeight,
             WindowWidth = WindowWidth,
             WindowHeight = WindowHeight,
             AdapterMode = AdapterMode,

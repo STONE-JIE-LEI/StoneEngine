@@ -41,3 +41,4 @@ src.Play();   // 按需播放
 - 音频通道等瞬态状态不入档。
 
 参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/` 各场景的音频接入。
+示例工程仅供演示/回归，不是项目创建入口（创建统一走编辑器「新建项目」向导）。

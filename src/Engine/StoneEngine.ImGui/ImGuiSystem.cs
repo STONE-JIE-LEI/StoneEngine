@@ -922,6 +922,40 @@ namespace StoneEngine.ImGui
         /// <inheritdoc />
         /// <summary>imgui.ini 的绝对路径（布局持久化）。由宿主经 <see cref="UseIniFile"/> 指定。</summary>
         private string? _iniFilePath;
+        private int _layoutLoadSerial;
+        private bool _lastIniFileExisted;
+        private bool _lastIniHadUserLayout;
+
+        /// <summary>
+        /// 布局加载序号：每次 <see cref="UseIniFile"/> 递增。宿主（编辑器）据此识别"工程布局切换"，
+        /// 仅在切换到一个没有用户布局的工程时建立一次默认停靠布局（不会每帧重建、不会覆盖已有用户布局）。
+        /// </summary>
+        public int LayoutLoadSerial => _layoutLoadSerial;
+
+        /// <summary>最近一次 <see cref="UseIniFile"/> 时目标 ini 文件是否存在。</summary>
+        public bool LastIniFileExisted => _lastIniFileExisted;
+
+        /// <summary>
+        /// 最近一次加载的 ini 是否包含真实用户布局：存在 <c>[Docking][Data]</c> 段，
+        /// 或存在除 <c>Debug##Default</c> 之外的真实 <c>[Window][…]</c> 段。
+        /// 仅有空文件/只剩 ImGui 默认 Debug 窗口壳的 ini 视为"尚无布局"（例如首帧前保存产生的占位）。
+        /// </summary>
+        public bool LastIniHadUserLayout => _lastIniHadUserLayout;
+
+        /// <summary>判断 ini 文本是否承载真实布局（Docking 数据或非 Debug 的窗口段）。</summary>
+        public static bool IniTextHasUserLayout(string? iniText)
+        {
+            if (string.IsNullOrWhiteSpace(iniText)) return false;
+            if (iniText.Contains("[Docking][Data]", StringComparison.Ordinal)) return true;
+            foreach (string rawLine in iniText.Split('\n'))
+            {
+                string line = rawLine.Trim();
+                if (!line.StartsWith("[Window][", StringComparison.Ordinal)) continue;
+                if (string.Equals(line, "[Window][Debug##Default]", StringComparison.Ordinal)) continue;
+                return true;
+            }
+            return false;
+        }
 
         /// <summary>
         /// 指定布局文件路径并<b>立即读取</b>（存在时）。供宿主把布局切到工程目录等位置。
@@ -937,12 +971,20 @@ namespace StoneEngine.ImGui
         {
             if (string.IsNullOrWhiteSpace(path)) return;
             _iniFilePath = path;
+            _layoutLoadSerial++;
+            _lastIniFileExisted = System.IO.File.Exists(path);
+            _lastIniHadUserLayout = false;
             try
             {
-                if (System.IO.File.Exists(path))
+                if (_lastIniFileExisted)
+                {
                     ImGuiNET.ImGui.LoadIniSettingsFromDisk(path);
+                    _lastIniHadUserLayout = IniTextHasUserLayout(System.IO.File.ReadAllText(path));
+                }
                 else
+                {
                     ImGuiNET.ImGui.LoadIniSettingsFromMemory(string.Empty, 0); // 空串 = 清空全部布局设置
+                }
             }
             catch (Exception ex)
             {

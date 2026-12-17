@@ -227,6 +227,12 @@ namespace StoneEngine.Rendering
         public Rectangle PresentRectInTarget { get; private set; }
 
         /// <summary>
+        /// 最近一次 Draw 使用的<b>世界层离屏 RT 尺寸</b>（task-20 渲染分辨率诊断/自检；与 A/B/CameraComposite 实际宽高一致）。
+        /// 由 <see cref="EngineGame.GetRenderResolutionFor"/> 按 Native/Scale/FixedHeight 配置计算；UI 表面尺寸不受影响。
+        /// </summary>
+        public Size2 LastWorldRenderResolution { get; private set; }
+
+        /// <summary>
         /// 本帧刚刚 blit 到呈现表面的世界纹理（<c>null</c> = 本帧没有世界内容）。
         /// <para>
         /// 呈现后叠加层（UI）以它为 <see cref="IRenderInfo.InputTexture"/>：Player 路径下
@@ -481,20 +487,20 @@ namespace StoneEngine.Rendering
                                   $"VR={_engineGame.VirtualResolution.Width}x{_engineGame.VirtualResolution.Height} adapter={_engineGame.AdapterMode}");
             }
 
-            // 渲染目标尺寸 = 渲染分辨率（= 设计分辨率 × RenderScale）：窗口缩放只改变最后的 blit 缩放，
-            // 不改变世界坐标系尺寸——保证世界内容（物体大小）随窗口比例统一缩放，且 RT 不会随窗口反复重建。
-            // ★ 设计分辨率与渲染分辨率已解耦：RenderScale=2 时 RT 变大一倍，投影矩阵仍把「设计空间」铺满
-            //   RT 视口 ⇒ 等效超采样，相机视野（Bounds/设计分辨率）完全不动。
+            // 渲染目标尺寸 = 渲染分辨率（task-20）：按 RenderingSettings 的 Native/Scale/FixedHeight 配置，
+            // 由 EngineGame.GetRenderResolutionFor 计算（规则见 RenderResolutionMath）。
+            // ★ 渲染分辨率只改世界层 RT 的采样密度：投影矩阵仍把设计空间铺满 RT 视口，相机视野/UI 布局不动；
+            //   Native=表面尺寸；Scale=表面×比例；FixedHeight=固定高度（宽度按表面宽高比推导）。
             var renderRes = _engineGame.RenderResolution;
             if (PresentTarget != null && _engineGame.CameraBoundsOverride is Size2 freeSpace
                 && freeSpace.Width > 0 && freeSpace.Height > 0)
             {
-                // 编辑器自由比例视口：世界 RT = 呈现目标 × RenderScale（与视口同比例、无信箱拉伸）。
-                float freeScale = _engineGame.RenderScale;
-                renderRes = new Size2(
-                    Math.Max(1, (int)Math.Round(PresentTarget.Width * freeScale)),
-                    Math.Max(1, (int)Math.Round(PresentTarget.Height * freeScale)));
+                // 编辑器自由比例视口：世界 RT 以 PresentTarget 表面尺寸套用同一套渲染分辨率配置
+                // （Native=视口 RT 尺寸；Scale=视口×比例；FixedHeight=固定高、宽按视口比例推导）。
+                renderRes = _engineGame.GetRenderResolutionFor(
+                    new Size2(PresentTarget.Width, PresentTarget.Height));
             }
+            LastWorldRenderResolution = renderRes;
             int width = renderRes.Width;
             int height = renderRes.Height;
 

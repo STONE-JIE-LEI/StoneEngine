@@ -31,6 +31,7 @@ gui_build.txt
 *.exe
 
 # ---- 本地临时归档（不进入版本库）----
+.temp/
 _temp/
 *.tmp
 *.bak

@@ -11,9 +11,9 @@ namespace StoneEngine.Editor
         public GameStartConfig Config { get; set; } = new()
         {
             WindowTitle = "StoneEngine Editor",
-            VirtualResolution = new Size2(1600, 900),
-            BackBufferWidth = 1600,
-            BackBufferHeight = 900,
+            VirtualResolution = new Size2(1463, 818),
+            BackBufferWidth = 1463,
+            BackBufferHeight = 818,
             AdapterMode = ViewportAdapterMode.LetterBox,
             AllowUserResizing = true,
             SynchronizeWithVerticalRetrace = true,

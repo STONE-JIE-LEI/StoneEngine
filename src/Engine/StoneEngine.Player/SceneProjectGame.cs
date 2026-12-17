@@ -42,6 +42,8 @@ namespace StoneEngine.Player
         private readonly string? _shotPath;
         private readonly int _shotFrame;
         private readonly bool _renderProbe;
+        /// <summary>--save-root：安全三包模式的用户数据存档根（null = 旧行为：RunningDirectory/Content/Saves）。</summary>
+        private readonly string? _saveRoot;
         private int _shotTick;
         /// <summary>--shot：等到 Draw 末尾（Present 之前）再回读后缓冲。</summary>
         private bool _shotRequested;
@@ -50,7 +52,7 @@ namespace StoneEngine.Player
 
         public SceneProjectGame(GameProjectManifest manifest, int smokeFrames = 0, bool inputProbe = false,
             string? dataRoot = null, ScriptedInputScript? inputScript = null,
-            string? shotPath = null, int shotFrame = 30, bool renderProbe = false)
+            string? shotPath = null, int shotFrame = 30, bool renderProbe = false, string? saveRoot = null)
             : base((manifest ?? throw new ArgumentNullException(nameof(manifest)))
                 .Window.ToStartConfig(manifest.ProjectName))
         {
@@ -69,6 +71,7 @@ namespace StoneEngine.Player
             _shotPath = shotPath;
             _shotFrame = Math.Max(1, shotFrame);
             _renderProbe = renderProbe;
+            _saveRoot = string.IsNullOrWhiteSpace(saveRoot) ? null : Path.GetFullPath(saveRoot);
             if (shotPath != null || renderProbe)
                 StoneEngine.Rendering.RenderManager.GeometryDebugFrames = renderProbe ? 200 : 0;
             if (inputScript != null)
@@ -382,6 +385,25 @@ namespace StoneEngine.Player
         protected internal override void OnInitialize()
         {
             base.OnInitialize();
+
+            // ★ --save-root（安全三包模式）：SaveSystem 在 InitializeComponents 阶段构造，彼时
+            //   EngineGame.Instance 尚未赋值（BeginRun 才赋值），SaveSystem.ResolveDataRoot() 会回退
+            //   AppContext.BaseDirectory（= 引擎缓存目录），而不是 RunningDirectory（= 资产缓存）。
+            //   因此在场景/脚本初始化之前立即用 Core 的 ISaveSystem.SaveRoot 覆盖到 userData\Saves；
+            //   这里只引用 Core 接口，不依赖可选 Save 模块（未启用 Save 时 GetService 返回 null）。
+            if (_saveRoot != null)
+            {
+                if (GetService<ISaveSystem>() is { } saveSystem)
+                {
+                    saveSystem.SaveRoot = _saveRoot;
+                    PlayerLog.Info($"[Save] 存档根（--save-root）：{_saveRoot}");
+                }
+                else
+                {
+                    PlayerLog.Warn("[Save] 未安装存档系统（未启用 save 模块），--save-root 未生效。");
+                }
+            }
+
             IsMouseVisible = true;
             ApplyWindowIcon();
 
@@ -598,7 +620,9 @@ namespace StoneEngine.Player
     {
         StoneEngine.SceneAssets.SceneDocument? rootDoc = graph.Root?.Document;
         if (rootDoc?.LevelSlotCatalog is not { Length: > 0 } catalogName) return;
-        string contentDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Content");
+        // ★ 关卡目录属于游戏资产，必须相对 RunningDirectory（资产根）；安全三包/旧 Launcher 分离模式下
+        //   AppContext.BaseDirectory 是引擎缓存目录，不含 Content，原先会找不到 .lvlset（旧分离包潜伏 bug）。
+        string contentDir = System.IO.Path.Combine(RunningDirectory, "Content");
         string catalogPath = System.IO.Path.Combine(contentDir, catalogName + ".lvlset");
         if (!System.IO.File.Exists(catalogPath))
         {

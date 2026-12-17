@@ -769,6 +769,9 @@ public sealed partial class EditorApp : EngineGame
 		: base(options?.Config ?? new GameStartConfig())
 	{
 		_options = options;
+		// ★ task-20：编辑器保持既有「设计分辨率 = 工程初始窗口大小」口径（编辑视口/F6 的呈现/断言不变）。
+		//   Player/独立运行才随实际窗口 resize 自动把 VirtualResolution 同步为实际 BackBuffer。
+		AutoVirtualResolution = false;
 		Window.Title = options?.Config.WindowTitle ?? "StoneEngine Editor";
 		ConsoleLogBridge.Install();
 		Services.AddService(typeof(IRenderManagerInitializer), new RenderManagerInitializer());

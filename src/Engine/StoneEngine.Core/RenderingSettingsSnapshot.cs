@@ -29,6 +29,15 @@ namespace StoneEngine.Core
         /// <summary>曝光倍数（tonemap 之前乘上去）。</summary>
         public float Exposure { get; set; } = 1f;
 
+        /// <summary>渲染分辨率模式：<c>Native</c> / <c>Scale</c> / <c>FixedHeight</c>（旧文件缺字段 → Native）。</summary>
+        public string RenderResolutionMode { get; set; } = RenderResolutionMath.ModeNative;
+
+        /// <summary>Scale 模式渲染比例（0.25–4.0，默认 1.0）。</summary>
+        public float RenderResolutionScale { get; set; } = 1f;
+
+        /// <summary>FixedHeight 模式渲染高度（≥180，默认 720）；宽度按窗口宽高比推导。</summary>
+        public int RenderResolutionHeight { get; set; } = 720;
+
         /// <summary>是否启用模板缓冲（阶段 4）。</summary>
         public bool StencilEnabled { get; set; }
 
@@ -53,12 +62,15 @@ namespace StoneEngine.Core
         public static RenderingSettingsSnapshot From(RenderingSettings settings)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
-            return new RenderingSettingsSnapshot
+            var snapshot = new RenderingSettingsSnapshot
             {
                 ColorSpace = settings.ColorSpace.ToString(),
                 HdrEnabled = settings.HdrEnabled,
                 Tonemap = settings.Tonemap.ToString(),
                 Exposure = settings.Exposure,
+                RenderResolutionMode = settings.RenderResolutionMode,
+                RenderResolutionScale = settings.RenderResolutionScale,
+                RenderResolutionHeight = settings.RenderResolutionHeight,
                 StencilEnabled = settings.StencilEnabled,
                 DirectionalShadowDistance = settings.DirectionalShadowDistance,
                 AmbientLightEnabled = settings.AmbientLightEnabled,
@@ -66,6 +78,8 @@ namespace StoneEngine.Core
                 PseudoNormalStrength = settings.PseudoNormalStrength,
                 ShadowQuality = string.IsNullOrWhiteSpace(settings.ShadowQuality) ? "Soft" : settings.ShadowQuality,
             };
+            snapshot.NormalizeRenderResolution();
+            return snapshot;
         }
 
         /// <summary>深拷贝（工程 / 清单各自持有独立实例）。</summary>
@@ -79,12 +93,29 @@ namespace StoneEngine.Core
             settings.HdrEnabled = HdrEnabled;
             settings.Tonemap = ParseEnum(Tonemap, TonemapMode.Reinhard);
             settings.Exposure = Exposure > 0f ? Exposure : 1f;
+            settings.RenderResolutionMode = RenderResolutionMode;
+            settings.RenderResolutionScale = RenderResolutionScale;
+            settings.RenderResolutionHeight = RenderResolutionHeight;
+            settings.NormalizeRenderResolution();
             settings.StencilEnabled = StencilEnabled;
             settings.DirectionalShadowDistance = DirectionalShadowDistance >= 4 ? DirectionalShadowDistance : 512;
             settings.AmbientLightEnabled = AmbientLightEnabled;
             settings.AmbientLightColor = ParseColor(AmbientLightColor, new Color(25, 25, 25));
             settings.PseudoNormalStrength = PseudoNormalStrength >= 0f ? PseudoNormalStrength : 0f;
             settings.ShadowQuality = NormalizeShadowQuality(ShadowQuality);
+        }
+
+        /// <summary>归一化渲染分辨率三字段（与 <see cref="RenderingSettings.NormalizeRenderResolution"/> 同规则）。</summary>
+        public void NormalizeRenderResolution()
+        {
+            string mode = RenderResolutionMath.NormalizeMode(RenderResolutionMode);
+            float scale = RenderResolutionMath.NormalizeScale(RenderResolutionScale);
+            int height = RenderResolutionMath.NormalizeFixedHeight(RenderResolutionHeight);
+            if (mode == RenderResolutionMath.ModeFixedHeight && height <= 0)
+                mode = RenderResolutionMath.ModeNative;
+            RenderResolutionMode = mode;
+            RenderResolutionScale = scale;
+            RenderResolutionHeight = height > 0 ? height : 720;
         }
 
         /// <summary>阴影质量档位名归一化：未知/缺失值回退 Soft（避免旧工程写入非法字符串）。</summary>

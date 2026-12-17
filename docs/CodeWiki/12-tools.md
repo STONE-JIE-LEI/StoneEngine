@@ -38,20 +38,27 @@ dotnet run --project tools/StoneEngine.SelfCheck -- --engine --editor --configur
 - `--player` 自动选 `bin/<Config>/Play` 下最新的 `StoneEngine.Player.exe`；没有 Play
   输出时只跳过 Player 检查，不误判为失败。
 
-## StoneEngine.Scaffold
+## StoneEngine.Scaffold（验证/维护工具）
 
-`tools/StoneEngine.Scaffold`（`dotnet run --project ... -- <命令>`）：
+`tools/StoneEngine.Scaffold`（`dotnet run --project ... -- <命令>`）当前只承担**无图形设备回归/维护**能力。
+**游戏项目创建的唯一入口是 StoneEngine Editor 的「新建项目」向导**（见
+[21-engine-module-config.md](21-engine-module-config.md) 与 [20-startup-and-dragdrop.md](20-startup-and-dragdrop.md)）：
+`Scaffold` 已移除 `new`/`create`/`init`/`all`；误调用会打印「请通过 StoneEngine Editor 新建项目」并以退出码 `2` 结束，不会写盘。
 
 | 命令 | 功能 |
 |---|---|
-| `setup` | 为当前进程设置 STONE_ENGINE_ROOT（可选；Directory.Build.props 已自动推导）|
+| `setup` | 打印当前引擎仓库根并为当前进程设置 STONE_ENGINE_ROOT（诊断用；Directory.Build.props 已自动推导，日常无需运行）|
 | `smoke` / `verify` | 冒烟：探测全部引擎模块公共 API 可用 |
 | `verify-save` | 存档系统端到端自检（13 阶段，**无需图形设备**，CI 回归）|
 | `verify-scene` | 场景清屏色解析自检（子场景覆盖/继承/暂停，10 断言）|
 | `verify-component-timing` | 组件初始化时序自检（延迟队列 8 断言）|
 | `verify-shaders` | 着色器产物自检（构建期 `.fx → .mgfxo`：存在/非空/MGFX Magic，无需图形设备）|
-| `new <名称>` | 基于 EmptyProject 模板生成新游戏工程并自动 restore |
-| `all <名称>` | setup → smoke → new |
+| 其余 `verify-*`（如 `verify-sceneassets`、`verify-scene-graph`、`verify-scene-workspace`、`verify-node-types`、`verify-sprite-pivot`、`verify-scene-property-kinds`、`verify-scene-frozen` 等）| 其余无图形设备回归项（完整命令以 `Scaffold help` 输出为准）|
+
+> **已移除的项目创建命令**：`new`、`create`、`init`、`all`。原 `new` 的模板复制/改名、`Directory.Build.props`、
+> `dotnet restore` 等后台能力已并入编辑器创建流程（`EditorProject.Create` + `ProjectBuildProps.Ensure` +
+> `EnsureScriptProjectFile` + 默认场景；编辑器内运行不依赖 `dotnet restore`，IDE/独立构建时按 SDK 自动还原）。
+> 需要新建项目请用编辑器：启动主页「新建项目」/ 菜单「文件 → 新建 → 工程…」/ `Ctrl+Shift+N`。
 
 **verify-save 阶段一览**（12+1）：宿主接线（枚举 Core 全部 `I*Initializer` 核对
 InitializeComponents 消费 + 反射调用真实接线）→ 结构/Guid/Transform 往返 →
@@ -93,14 +100,23 @@ Tilemap 自包含（删覆盖块目录仍恢复）→ 跨进程骨架匹配 → 
   （配合 [11-script.md](11-script.md) 的 ScriptPackage 系列）。
 - `tools/ScriptApiDocGen`：为脚本门面 API 生成文档。
 
-## 模板工程
+## 示例工程（仅演示/回归，不是创建入口）
 
-| 模板 | 内容 | 用法 |
+> 游戏项目**只通过 StoneEngine Editor 新建项目向导创建**。`templates/` 下保留的工程是已经创建好的
+> 示例工程（或历史独立宿主示例），只用于演示/回归与编辑器使用参考；它们不能再作为“手动创建项目”的模板、
+> `Scaffold new` 的输入或脚手架复制源。`Scaffold` 已移除 `new`/`create`/`init`/`all`。
+
+| 路径 | 内容 | 用法 |
 |---|---|---|
-| `templates/EmptyProject` | 最小：Program.cs（GameStartConfig + RuntimeHost）+ MyGame.cs（注册渲染/相机/音频/输入/资源/脚本/物理/触发器 8 项服务）+ GameScene.cs + EmptyProject.Scripts 示例 | `Scaffold new` 的底子；`dotnet run` |
-| `templates/EngineFunctionTestProject` | GameDemo：连接 15 个引擎项目，12+ 个演示场景（见下）| VS 打开或 `dotnet run` |
+| `templates/AIDemo` | AI 示例工程（`.smgproj`，含 AI 工作台/调试叠加层、`.ainav` / `.aifsm` 资产与 `GuardBrain` 等脚本；旧 v1 工程，模块语义=全量）| 编辑器「打开项目…」→ F5 |
+| `templates/2d-TestProject` | 渲染实验示例工程（`.smgproj`，`RenderLab.scene.json`）| 编辑器「打开项目…」→ F5 |
+| `templates/GameWorkExamples/Fruit Ninja` | 完整玩法示例工程（`.smgproj`，显式 `EnabledModules`：渲染/脚本/资源 + 音频/粒子/触发器/GUI）| 编辑器「打开项目…」→ F5 |
+| `templates/EmptyProject` | 最小独立宿主示例（历史 `.csproj`：`Program.cs` + `GameEntry.cs` + `GameScene.cs` + `.Scripts` 示例）| `dotnet build`/`dotnet run`；仅演示/回归夹具，**不是编辑器工程格式、不是创建入口** |
+| `templates/EngineFunctionTestProject` | GameDemo：全量功能演示（历史 `.csproj`，12+ 个演示场景，见下表）| VS 打开或 `dotnet run`；仅演示/回归，**不是创建入口** |
 
-⚠️ 模板项目**不在** `StoneEngine.sln` 内：改引擎公共 API 后必须单独 build 模板验证订阅方。
+⚠️ `.smgproj` 示例（AIDemo / 2d-TestProject / Fruit Ninja）由编辑器打开并用 F5 构建运行（`PlayBuildService` → `StoneEngine.Player`），
+不走 `dotnet build` 主 csproj；`EmptyProject` / `EngineFunctionTestProject` 是历史独立宿主工程，保留作构建/演示/回归夹具。
+两者都**不是**创建新项目的途径：新项目只由编辑器向导生成。
 
 ### EngineFunctionTestProject / GameDemo 演示场景
 
@@ -118,3 +134,6 @@ Tilemap 自包含（删覆盖块目录仍恢复）→ 跨进程骨架匹配 → 
 | `PostProcessingDemoScene` | 后处理链 |
 | `GUITemplateDemoScene` | 控件图库 + 主题热切换 |
 | `UIScene` | TabControl/滚动/锚定/绑定 |
+
+⚠️ 这些历史模板工程不在 `StoneEngine.sln` 内：改引擎公共 API 后要单独 build 它们验证订阅方（CI 会构建
+`EmptyProject.csproj` 与 `EngineFunctionTestProject.csproj`）。

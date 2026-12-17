@@ -169,6 +169,8 @@ Services.AddService(typeof(IScriptSystemInitializer), new ScriptManagerInitializ
 ## 示例
 
 - `templates/EmptyProject/EmptyProject.Scripts/Scripts/Example.cs`：最小脚本。
+  `templates/AIDemo/CSharpProject-NET8.0/Scripts/` 另提供 `GuardBrain.cs`、`PlayerController.cs` 的 AI 示例脚本
+  （示例工程仅供演示/回归，不是项目创建入口）。
 - `tools/ScriptApiDocGen`：为脚本门面 API 生成文档。
 
 > 与存档：Script 模块当前无 Component 子类 → 存档参与者 N/A（脚本状态不含持久化责任，

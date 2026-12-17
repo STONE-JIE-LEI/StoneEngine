@@ -62,8 +62,15 @@ function Invoke-Step {
     Write-Host "`n=== $Name ===" -ForegroundColor Cyan
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $output = & $Action 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $raw = & $Action 2>&1
+        if ($raw -and $raw.PSObject.Properties['Output'] -and $raw.PSObject.Properties['ExitCode']) {
+            # WinExe 编辑器（OutputType=WinExe）不能靠 & 等待；动作用 Start-Process 捕获 stdout/stderr 并返回此对象。
+            $output = [string]$raw.Output
+            $code = [int]$raw.ExitCode
+        } else {
+            $output = $raw | Out-String
+            $code = $LASTEXITCODE
+        }
         $ok = $false
         $detail = ''
         if ($Check) {
@@ -85,6 +92,30 @@ function Invoke-Step {
             Step = $Name; Pass = $false; Detail = "异常: $($_.Exception.Message)"; Seconds = 0
         })
         Write-Host "  FAIL (异常: $($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+
+# WinExe 编辑器命令行（--build / --repaint-test）同步执行并捕获 stdout/stderr。
+# PowerShell 5.1 对 GUI 子系统 exe 使用 & 会立即返回且拿不到输出，必须 Start-Process -Wait + 重定向。
+function Invoke-EditorCli {
+    param([string[]]$Arguments)
+    $stdout = [System.IO.Path]::GetTempFileName()
+    $stderr = [System.IO.Path]::GetTempFileName()
+    try {
+        $quoted = @($Arguments | ForEach-Object {
+            if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+        })
+        $p = Start-Process -FilePath $editorExe -ArgumentList $quoted -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Hidden
+        $outText = ''
+        $errText = ''
+        try { $outText = [System.IO.File]::ReadAllText($stdout, [System.Text.Encoding]::UTF8) } catch { }
+        try { $errText = [System.IO.File]::ReadAllText($stderr, [System.Text.Encoding]::UTF8) } catch { }
+        $merged = ($outText + $(if ($errText.Trim().Length -gt 0) { "`n[stderr]`n" + $errText } else { '' })).Trim()
+        return [pscustomobject]@{ Output = $merged; ExitCode = $p.ExitCode }
+    }
+    finally {
+        try { Remove-Item $stdout, $stderr -Force -ErrorAction SilentlyContinue } catch { }
     }
 }
 
@@ -138,7 +169,7 @@ Invoke-Step -Name '编辑器 --selfcheck' -Action {
 # ---------- 4. 失焦续帧 ----------
 if ($projectFile) {
     Invoke-Step -Name '编辑器 --repaint-test' -Action {
-        & $editorExe "--project=$projectFile" --repaint-test=60 2>&1
+        Invoke-EditorCli -Arguments @("--project=$projectFile", '--repaint-test=60')
     } -Check {
         param($out, $code)
         $hit = $out | Select-String -Pattern 'REPAINT_(PASS|FAIL)'
@@ -153,32 +184,74 @@ else {
 $playerDir = $null
 if ($projectFile) {
     Invoke-Step -Name '构建 Player 包（编辑器 --build）' -Action {
-        & $editorExe --build $projectFile --config $Configuration 2>&1
+        Invoke-EditorCli -Arguments @('--build', $projectFile, '--config', $Configuration)
     } -Check {
         param($out, $code)
         $buildOk = "$out" -match 'BUILD_PASS'
         [pscustomobject]@{ Ok = ($code -eq 0 -and $buildOk); Detail = (("$out" -split "`n" | Select-String 'BUILD_PASS|BUILD_FAIL') -join '') }
     }
 
-    $playerExeItem = Get-ChildItem (Join-Path $projectDir "Builds\$Configuration") -Recurse -Filter 'StoneEngine.Player.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-    $playerExe = if ($playerExeItem) { $playerExeItem.FullName } else { '' }
-    $playerDir = if ($playerExeItem) { $playerExeItem.DirectoryName } else { '' }
-    $playerLog = if ($playerDir) { Join-Path $playerDir 'player.log' } else { '' }
+    $buildRoot = Join-Path $projectDir "Builds\$Configuration"
+    $playerExe = ''
+    $playerDir = ''
+    $playerLog = ''
+    $playerMode = 'none'
+    $launcherBaseArgs = @()
+
+    # 新三包输出：<SafeName>/<SafeName>.exe + <SafeName>.gpkg + <SafeName>.spak（exe 是自解压引擎包 + Launcher）。
+    $packageExeItem = $null
+    if (Test-Path $buildRoot) {
+        $packageCandidates = @(Get-ChildItem $buildRoot -Filter '*.exe' -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -notin @('StoneEngine.Player.exe', 'StoneEngine.Launcher.exe') -and
+            $_.FullName -notmatch '\\\.staging\\' -and
+            (Test-Path (Join-Path $_.DirectoryName ($_.BaseName + '.gpkg'))) -and
+            (Test-Path (Join-Path $_.DirectoryName ($_.BaseName + '.spak')))
+        })
+        if ($packageCandidates.Count -gt 0) {
+            $packageExeItem = $packageCandidates | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        }
+    }
+    if ($packageExeItem) {
+        $playerMode = 'packages'
+        $playerExe = $packageExeItem.FullName
+        $playerDir = $packageExeItem.DirectoryName
+        $safeName = $packageExeItem.BaseName
+        $verifyRuntimeRoot = Join-Path $Root "_temp\verify-runtime\$safeName"
+        $playerLogDir = Join-Path $verifyRuntimeRoot 'Logs'
+        $playerSaveDir = Join-Path $verifyRuntimeRoot 'Saves'
+        $playerLog = Join-Path $playerLogDir 'player.log'
+        $verifyPackagesCache = Join-Path $Root '_temp\verify-packages'
+        New-Item -ItemType Directory -Force -Path $verifyRuntimeRoot, $verifyPackagesCache | Out-Null
+        # 自解压 exe 自动发现同目录 .gpkg/.spak；--cache/--log-dir/--save-root 隔离验证数据（不写输出三包目录、不污染用户存档）。
+        $launcherBaseArgs = @('--cache', $verifyPackagesCache, '--log-dir', $playerLogDir, '--save-root', $playerSaveDir)
+        Write-Host "`n[验证] 检测到安全三包输出：$playerExe（gpkg+spak 同目录；运行数据：$verifyRuntimeRoot）" -ForegroundColor DarkGray
+    } else {
+        # 兼容旧明文输出（隐藏 legacy 模式 / 旧构建）：直接找 StoneEngine.Player.exe。
+        $playerExeItem = Get-ChildItem $buildRoot -Recurse -Filter 'StoneEngine.Player.exe' -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\.staging\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $playerExe = if ($playerExeItem) { $playerExeItem.FullName } else { '' }
+        $playerDir = if ($playerExeItem) { $playerExeItem.DirectoryName } else { '' }
+        $playerLog = if ($playerDir) { Join-Path $playerDir 'player.log' } else { '' }
+        if ($playerExe) { $playerMode = 'legacy' }
+    }
 
     if ($playerExe -and (Test-Path $playerExe)) {
-        # Player 是 WinExe：stdout 不进 PowerShell 管道，全部证据从 player.log 的"新增段"读取。
+        # Player 是 WinExe：stdout 不进 PowerShell 管道，全部证据从 player.log 读取（Launcher 的 stdout 也合并检查）。
         function Invoke-PlayerStep {
             param([string]$Name, [string[]]$PlayerArgs, [scriptblock]$Check)
             Write-Host "`n=== $Name ===" -ForegroundColor Cyan
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            # Player 是 WinExe：在**自己的工作目录**启动，且 stdout 与 player.log 都要看
-            # （PLAYER_SMOKE_PASS 走 stdout，GUI_RESIZE_* 走 player.log）。
+            if ($playerMode -eq 'packages') {
+                # 包模式：每次启动前清掉 player.log（Launcher/Player 追加写），--log-dir 已知位置。
+                if (Test-Path $playerLog) { Remove-Item $playerLog -Force -ErrorAction SilentlyContinue }
+                $launchArgs = @($launcherBaseArgs) + @($PlayerArgs)
+            } else {
+                $launchArgs = @($PlayerArgs)
+            }
             Push-Location $playerDir
-            try { $outText = & $playerExe @PlayerArgs 2>&1 | Out-String }
+            try { $outText = & $playerExe @launchArgs 2>&1 | Out-String }
             finally { Pop-Location }
-            # Player 每次启动会重建 player.log，因此直接读全文即为本次运行的日志。
             $newText = ''
-            for ($attempt = 0; $attempt -lt 10 -and $newText.Length -eq 0; $attempt++) {
+            for ($attempt = 0; $attempt -lt 15 -and $newText.Length -eq 0; $attempt++) {
                 Start-Sleep -Milliseconds 200
                 if (Test-Path $playerLog) {
                     try { $newText = [System.IO.File]::ReadAllText($playerLog, [System.Text.Encoding]::UTF8) } catch { }
@@ -187,6 +260,7 @@ if ($projectFile) {
             $combined = $outText + "`n" + $newText
             $eval = & $Check $combined
             Write-Step $Name $newText
+            if ($outText.Trim().Length -gt 0) { Write-Step "$Name (launcher/stdout)" $outText }
             $results.Add([pscustomobject]@{
                 Step = $Name; Pass = [bool]$eval.Ok; Detail = [string]$eval.Detail
                 Seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
@@ -218,10 +292,13 @@ if ($projectFile) {
             [pscustomobject]@{ Ok = ($text.Length -gt 0); Detail = "logChars=$($text.Length)" }
         }
     } else {
-        $results.Add([pscustomobject]@{ Step = 'Player 运行验证'; Pass = $false; Detail = "找不到 StoneEngine.Player.exe（工程：$projectDir）"; Seconds = 0 })
+        $results.Add([pscustomobject]@{
+            Step = 'Player 运行验证'; Pass = $false
+            Detail = "找不到 Player 可执行文件：新三包应存在 <SafeName>.exe（+同名 .gpkg/.spak），或旧明文 StoneEngine.Player.exe。构建目录：$buildRoot"
+            Seconds = 0
+        })
     }
 }
-
 # ---------- 汇总 ----------
 try { [System.IO.File]::WriteAllText($logPath, $log.ToString(), (New-Object System.Text.UTF8Encoding($false))) } catch { }
 

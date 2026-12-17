@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -82,22 +82,24 @@
     <Message Importance="High" Text="[Editor] PlayerHost → $(_PlayerHostTarget)" />
   </Target>
 
-  <!-- 引擎包分发用的 Launcher（框架依赖，体积极小）复制到 LauncherHost/。 -->
-  <Target Name="CopyLauncherHostToOutput" AfterTargets="Build">
+  <!--
+    单文件 Launcher 存根：安全三包输出 <SafeName>.exe = 本存根 + 加密引擎载荷 + footer。
+    必须用 PublishSingleFile 发布成单个 StoneEngine.Launcher.exe（不能带 StoneEngine.Packaging.dll
+    等伴随文件，否则 PlayBuildService 追加 payload 后输出目录有多余文件/启动缺依赖）。
+    框架依赖单文件（self-contained=false）依赖本机 .NET 8；自包含引擎包由 PlayerHost 的 publish 负责。
+    GenerateDocumentationFile=false 与 DebugType=None：避免 xml/pdb 等伴随文件进入 LauncherHost。
+  -->
+  <Target Name="PublishLauncherHostToOutput" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
-      <_LauncherHostSource>$(MSBuildThisFileDirectory)..\..\Engine\StoneEngine.Launcher\bin\$(Configuration)\net8.0-windows\</_LauncherHostSource>
-      <_LauncherHostTarget>$(OutDir)LauncherHost\</_LauncherHostTarget>
+      <_LauncherProject>$(MSBuildThisFileDirectory)..\..\Engine\StoneEngine.Launcher\StoneEngine.Launcher.csproj</_LauncherProject>
+      <_LauncherHostTarget>$(OutDir)LauncherHost</_LauncherHostTarget>
     </PropertyGroup>
-    <Error Condition="!Exists('$(_LauncherHostSource)StoneEngine.Launcher.exe')"
-           Text="[Editor] 找不到 Launcher：$(_LauncherHostSource)StoneEngine.Launcher.exe。请先构建 StoneEngine.Launcher。" />
     <RemoveDir Directories="$(_LauncherHostTarget)" />
-    <ItemGroup>
-      <_LauncherHostFiles Include="$(_LauncherHostSource)**\*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_LauncherHostFiles)"
-          DestinationFiles="@(_LauncherHostFiles->'$(_LauncherHostTarget)%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
-    <Message Importance="High" Text="[Editor] LauncherHost → $(_LauncherHostTarget)" />
+    <Exec Command="dotnet publish &quot;$(_LauncherProject)&quot; -c $(Configuration) -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:GenerateDocumentationFile=false -o &quot;$(_LauncherHostTarget)&quot; --nologo -nodeReuse:false"
+          ContinueOnError="false" />
+    <Error Condition="!Exists('$(_LauncherHostTarget)\StoneEngine.Launcher.exe')"
+           Text="[Editor] 单文件 Launcher 存根发布失败：$(_LauncherHostTarget)\StoneEngine.Launcher.exe（安全三包构建需要它）。" />
+    <Message Importance="High" Text="[Editor] LauncherHost（单文件存根）→ $(_LauncherHostTarget)" />
   </Target>
 
 </Project>

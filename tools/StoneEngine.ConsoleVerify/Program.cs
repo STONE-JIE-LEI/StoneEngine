@@ -7872,22 +7872,29 @@ catch (Exception ex)
 }
 Console.WriteLine(fail == imguiKeyBase ? "IMGUIKEY_ALL_PASS" : $"IMGUIKEY_FAILED={fail - imguiKeyBase}");
 
-// ===== Play 独立运行构建（PLAYBUILD）=====
+// ===== Play 独立运行构建（PLAYBUILD：安全三包模式）=====
 Console.WriteLine("--- play build (PLAYBUILD) ---");
 int playBase = fail;
 string? playTmp = null;
+string playProjectName = "PlayBuildProbe_" + Guid.NewGuid().ToString("N")[..8];
+string playUserDataDir = SecurePackagePaths.GetUserDataDirectory(playProjectName);
 try
 {
     playTmp = Path.Combine(Path.GetTempPath(), "stone_playverify_" + Guid.NewGuid().ToString("N"));
     string projectRoot = Path.Combine(playTmp, "Project");
     string hostDir = Path.Combine(playTmp, "Host");
+    string launcherHost = Path.Combine(playTmp, "LauncherHost");
     Directory.CreateDirectory(Path.Combine(projectRoot, "Content"));
     Directory.CreateDirectory(Path.Combine(projectRoot, "Scenes"));
     Directory.CreateDirectory(Path.Combine(projectRoot, "Scripts"));
     Directory.CreateDirectory(hostDir);
+    Directory.CreateDirectory(launcherHost);
+    File.WriteAllBytes(Path.Combine(launcherHost, "StoneEngine.Launcher.exe"),
+        System.Text.Encoding.ASCII.GetBytes("PLAYBUILD-FAKE-LAUNCHER-STUB-0123456789"));
 
     File.WriteAllText(Path.Combine(projectRoot, "Content", "assets.json"),
         """{"basePath":"","assets":[]}""");
+    File.WriteAllText(Path.Combine(projectRoot, "Content", "marker.txt"), "PLAYBUILD_ASSET_SECRET_7f3a");
     File.WriteAllText(Path.Combine(projectRoot, "Scenes", "Main.scene.json"),
         """
         {
@@ -7907,7 +7914,7 @@ try
         }
         """);
     File.WriteAllText(Path.Combine(projectRoot, "Scripts", "Player.cs"),
-        "public sealed class PlayerProbe { }");
+        "public sealed class PlayerProbe { public string Secret = \"PLAYBUILD_SCRIPT_SECRET_91c2\"; }");
     File.WriteAllBytes(Path.Combine(projectRoot, "myicon.ico"),
         new byte[] { 0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0 });
 
@@ -7918,16 +7925,17 @@ try
                  "StoneEngine.Rendering.dll", "MonoGame.Framework.dll",
              })
         File.WriteAllText(Path.Combine(hostDir, file), string.Empty);
+    Directory.CreateDirectory(Path.Combine(hostDir, "StoneEngineBuildTools", "mgfxc"));
+    File.WriteAllText(Path.Combine(hostDir, "StoneEngineBuildTools", "mgfxc", "mgfxc.dll"), "fake-mgfxc");
 
     var project = new EditorProject
     {
-        Name = "PlayTest",
+        Name = playProjectName,
         RootPath = projectRoot,
         Scenes = new List<string> { "Main.scene.json" },
         EntryScene = "Main.scene.json",
         PlayWindow = new GameWindowSettings
         {
-            VirtualWidth = 640, VirtualHeight = 360,
             WindowWidth = 800, WindowHeight = 450,
         },
     };
@@ -7940,13 +7948,14 @@ try
         "PLAYBUILD game.json 生成（入口 + 窗口设置）", $"{manifest.EntryScene} {manifest.Window.WindowWidth}x{manifest.Window.WindowHeight}");
 
     string playRoot = Path.Combine(playTmp, "bin", "Debug", "Play");
-    string launcherHost = Path.Combine(playTmp, "LauncherHost");
-    Directory.CreateDirectory(launcherHost);
-    File.WriteAllText(Path.Combine(launcherHost, "StoneEngine.Launcher.exe"), "launcher-probe");
+    string outputDir = Path.Combine(playRoot, playProjectName);
+    // 旧明文输出的存档：构建前放在旧输出 Content/Saves，新构建应迁移到 userData 且不出现在三包目录。
+    Directory.CreateDirectory(Path.Combine(outputDir, "Content", "Saves"));
+    File.WriteAllText(Path.Combine(outputDir, "Content", "Saves", "legacy-slot.dat"), "legacy-save");
     var request = new PlayBuildRequest
     {
         ProjectName = project.Name,
-        SourceProjectPath = Path.Combine(projectRoot, "PlayTest.smgproj"),
+        SourceProjectPath = Path.Combine(projectRoot, playProjectName + ".smgproj"),
         ContentDirectory = Path.Combine(projectRoot, "Content"),
         ScenesDirectory = Path.Combine(projectRoot, "Scenes"),
         ScriptsDirectory = Path.Combine(projectRoot, "Scripts"),
@@ -7955,60 +7964,194 @@ try
         PlayerHostDirectory = hostDir,
         ConfigurationName = "Debug",
         LauncherHostDirectory = launcherHost,
+        // 旧 profile 的 Distribution=EngineGamePackages / ScriptMode=PlainFiles 仍应产出安全三包：
+        // 不再有明文脚本/旧 engine.sepkg+game.segpk 分发包。
         Profile = new BuildProfile
         {
             IconPath = "myicon.ico",
             PackageAsZip = true,
             Distribution = DistributionMode.EngineGamePackages,
+            Version = "1.0.0",
+            ProductName = "Play Probe",
         },
     };
 
-    var built = PlayBuildService.Build(request);
-    string outputDir = Path.Combine(playRoot, "PlayTest");
-    Check(built.Success && Directory.Exists(outputDir),
-        "PLAYBUILD 首次构建成功", $"err={string.Join(" | ", built.Errors)}");
-    Check(File.Exists(Path.Combine(outputDir, "game.json")),
-        "PLAYBUILD 输出包含 game.json", "-");
-    Check(File.Exists(Path.Combine(outputDir, "Content", "assets.json")),
-        "PLAYBUILD 输出包含 Content/assets.json", "-");
-    Check(File.Exists(Path.Combine(outputDir, "Scenes", "Main.scene.json")),
-        "PLAYBUILD 输出包含 Scenes/Main.scene.json", "-");
-    Check(File.Exists(Path.Combine(outputDir, "Scripts", "Player.cs")),
-        "PLAYBUILD 输出包含 Scripts/Player.cs", "-");
-    Check(built.Report != null && built.Report.SceneCount == 1 && built.Report.ScriptCount == 1
-          && built.Report.Summary().StartsWith("BUILD_PASS", StringComparison.Ordinal),
-        "PLAYBUILD 构建报告（场景/脚本/统计）", built.Report?.Summary() ?? "null");
-    Check(File.Exists(Path.Combine(outputDir, "build-info.json"))
-          && File.ReadAllText(Path.Combine(outputDir, "build-info.json")).Contains("\"version\""),
-        "PLAYBUILD build-info 含 M1 构建配置字段", "build-info.json");
-
-    Check(File.Exists(Path.Combine(outputDir, "game.ico"))
-          && File.ReadAllText(Path.Combine(outputDir, "game.json")).Contains("\"IconFile\""),
-        "PLAYBUILD 图标复制到输出并写入 game.json", "game.ico");
-    Check(!string.IsNullOrEmpty(built.PackagePath) && File.Exists(built.PackagePath),
-        "PLAYBUILD 同时生成 ZIP 包", built.PackagePath);
-    if (!string.IsNullOrEmpty(built.PackagePath) && File.Exists(built.PackagePath))
+    string ExtractPlayGame(PlayBuildResult r, string tag)
     {
-        using var zip = ZipFile.OpenRead(built.PackagePath);
-        Check(zip.Entries.Any(e => e.FullName == "PlayTest/game.json")
-              && zip.Entries.All(e => !e.FullName.StartsWith("PlayTest/Saves/", StringComparison.OrdinalIgnoreCase)),
-            "PLAYBUILD ZIP 结构含游戏文件且排除 Saves",
-            string.Join(",", zip.Entries.Take(4).Select(e => e.FullName)));
+        string dir = Path.Combine(playTmp!, tag + "-assets");
+        SecureGamePackage.ExtractTo(r.GamePackagePath, dir);
+        File.Copy(r.ScriptPackagePath, Path.Combine(dir, "scripts.spak"), overwrite: true);
+        return dir;
     }
-
-    Check(Directory.Exists(built.DistributionDirectory)
-          && File.Exists(built.EnginePackagePath)
-          && File.Exists(built.GamePackagePath),
-        "PLAYBUILD 引擎包/游戏包分发包产出",
-        built.DistributionDirectory);
-    if (File.Exists(built.EnginePackagePath) && File.Exists(built.GamePackagePath))
+    string ExtractPlayEngine(PlayBuildResult r, string tag)
     {
-        var enginePkg = PackageArchive.Verify(built.EnginePackagePath, PackageKind.Engine);
-        var gamePkg = PackageArchive.Verify(built.GamePackagePath, PackageKind.Game);
-        Check(enginePkg.Entry == "StoneEngine.Player.exe" && gamePkg.Entry == "game.json"
-              && enginePkg.FileCount > 0 && gamePkg.FileCount > 0,
-            "PLAYBUILD 引擎包/游戏包元数据与入口",
-            $"engine={enginePkg.FileCount} game={gamePkg.FileCount}");
+        string dir = Path.Combine(playTmp!, tag + "-engine");
+        SecureEngineBundle.ExtractTo(r.ExecutablePath, dir);
+        return dir;
+    }
+    string HashFile(string path)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+
+    var built = PlayBuildService.Build(request);
+    Check(built.Success, "PLAYBUILD 首次安全三包构建成功", $"err={string.Join(" | ", built.Errors)}");
+    if (built.Success)
+    {
+        Check(built.OutputDirectory == outputDir
+              && built.ExecutablePath == Path.Combine(outputDir, playProjectName + ".exe")
+              && built.EnginePackagePath == built.ExecutablePath
+              && built.EngineBundlePath == built.ExecutablePath
+              && built.GamePackagePath == Path.Combine(outputDir, playProjectName + ".gpkg")
+              && built.GameAssetPackagePath == built.GamePackagePath
+              && built.ScriptPackagePath == Path.Combine(outputDir, playProjectName + ".spak"),
+            "PLAYBUILD PlayBuildResult 三包路径字段", built.ExecutablePath);
+
+        var outputFiles = Directory.EnumerateFiles(outputDir, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(outputDir, f)).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+        Check(outputFiles.SequenceEqual(new[]
+                {
+                    playProjectName + ".exe", playProjectName + ".gpkg", playProjectName + ".spak",
+                }),
+            "PLAYBUILD 输出目录恰为三个安全包文件", string.Join(",", outputFiles));
+        Check(!Directory.Exists(Path.Combine(outputDir, "Content"))
+              && !Directory.Exists(Path.Combine(outputDir, "Scenes"))
+              && !Directory.Exists(Path.Combine(outputDir, "Scripts"))
+              && !File.Exists(Path.Combine(outputDir, "game.json"))
+              && !File.Exists(Path.Combine(outputDir, "StoneEngine.Player.exe")),
+            "PLAYBUILD 输出无 Content/Scenes/Scripts/game.json/Player.exe 明文", "-");
+
+        var gameInfo = SecureGamePackage.Open(built.GamePackagePath);
+        Check(gameInfo.Name == playProjectName && gameInfo.Version == "1.0.0"
+              && gameInfo.DataKey.Length == 32 && gameInfo.EntryCount > 0,
+            "PLAYBUILD .gpkg 可打开（name/version/K_game）",
+            $"name={gameInfo.Name} entries={gameInfo.EntryCount}");
+        Check(gameInfo.EntryPaths.Contains("game.json")
+              && gameInfo.EntryPaths.Contains("build-info.json")
+              && gameInfo.EntryPaths.Contains("game.ico")
+              && gameInfo.EntryPaths.Contains("Content/assets.json")
+              && gameInfo.EntryPaths.Contains("Content/marker.txt")
+              && gameInfo.EntryPaths.Contains("Scenes/Main.scene.json")
+              && !gameInfo.EntryPaths.Any(p => p.StartsWith("Scripts/", StringComparison.OrdinalIgnoreCase)
+                  || p.StartsWith("Saves/", StringComparison.OrdinalIgnoreCase)
+                  || p.Equals("Content/Saves", StringComparison.OrdinalIgnoreCase)
+                  || p.StartsWith("Content/Saves/", StringComparison.OrdinalIgnoreCase)
+                  || p.Equals("scripts.spak", StringComparison.OrdinalIgnoreCase)),
+            "PLAYBUILD .gpkg 条目 = 清单/图标/Content/Scenes，无 Saves/Scripts/spak",
+            string.Join(",", gameInfo.EntryPaths));
+
+        byte[] gpkgRaw = File.ReadAllBytes(built.GamePackagePath);
+        byte[] spakRaw = File.ReadAllBytes(built.ScriptPackagePath);
+        byte[] exeRaw = File.ReadAllBytes(built.ExecutablePath);
+        string GpkgText = System.Text.Encoding.UTF8.GetString(gpkgRaw);
+        string SpakText = System.Text.Encoding.UTF8.GetString(spakRaw);
+        string ExeText = System.Text.Encoding.UTF8.GetString(exeRaw);
+        byte[] stubBytes = File.ReadAllBytes(Path.Combine(launcherHost, "StoneEngine.Launcher.exe"));
+        Check(!GpkgText.Contains("PLAYBUILD_ASSET_SECRET_7f3a") && !GpkgText.Contains("PLAYBUILD_SCRIPT_SECRET_91c2")
+              && !SpakText.Contains("PLAYBUILD_SCRIPT_SECRET_91c2") && !SpakText.Contains("PlayerProbe")
+              && !ExeText.Contains("PLAYBUILD_ASSET_SECRET_7f3a") && !ExeText.Contains("PLAYBUILD_SCRIPT_SECRET_91c2"),
+            "PLAYBUILD 三包均为密文（无明文资产/脚本串）", "-");
+
+        Check(StoneEngine.Script.Packaging.ScriptPackageReader.TryRead(spakRaw, gameInfo.DataKey, out var playUnits, out string playSpakError)
+              && playUnits.Count == 1 && playUnits[0].VirtualPath == "Player.cs"
+              && playUnits[0].Text.Contains("PLAYBUILD_SCRIPT_SECRET_91c2"),
+            "PLAYBUILD .spak 用 K_game 解密得到脚本源", playSpakError);
+        Check(exeRaw.AsSpan(0, stubBytes.Length).SequenceEqual(stubBytes),
+            "PLAYBUILD .exe 以 Launcher 单文件存根开头", $"stub={stubBytes.Length}");
+        var engineInfo = SecureEngineBundle.ReadInfo(built.ExecutablePath);
+        Check(engineInfo.Name == "StoneEngine" && engineInfo.Version == "1.0.0" && engineInfo.EntryCount > 0
+              && engineInfo.EntryPaths.Contains("StoneEngine.Player.exe")
+              && engineInfo.EntryPaths.Contains("StoneEngine.Rendering.dll")
+              && engineInfo.EntryPaths.Contains("MonoGame.Framework.dll")
+              && !engineInfo.EntryPaths.Any(p => p.Equals("game.json", StringComparison.OrdinalIgnoreCase)
+                  || p.StartsWith("Content/", StringComparison.OrdinalIgnoreCase)
+                  || p.StartsWith("Scenes/", StringComparison.OrdinalIgnoreCase)
+                  || p.Equals("scripts.spak", StringComparison.OrdinalIgnoreCase)),
+            "PLAYBUILD .exe 引擎载荷只含引擎文件（无游戏数据/脚本包）",
+            $"entries={engineInfo.EntryCount} hash={engineInfo.PayloadHash[..16]}");
+
+        string playAssets = ExtractPlayGame(built, "main");
+        string playEngine = ExtractPlayEngine(built, "main");
+        Check(File.Exists(Path.Combine(playAssets, "game.json"))
+              && File.Exists(Path.Combine(playAssets, "build-info.json"))
+              && File.Exists(Path.Combine(playAssets, "game.ico"))
+              && File.Exists(Path.Combine(playAssets, "Content", "assets.json"))
+              && File.Exists(Path.Combine(playAssets, "Content", "marker.txt"))
+              && File.Exists(Path.Combine(playAssets, "Scenes", "Main.scene.json"))
+              && !File.Exists(Path.Combine(playAssets, "Content", "Saves", "legacy-slot.dat")),
+            "PLAYBUILD .gpkg 解包内容齐全且不含 Saves", playAssets);
+        var loadedManifest = GameProjectManifest.Load(Path.Combine(playAssets, "game.json"));
+        Check(loadedManifest.EntryScene == "Scenes/Main.scene.json"
+              && loadedManifest.ScriptMode == "EncryptedPackage"
+              && loadedManifest.ScriptPackageFile == "scripts.spak"
+              && loadedManifest.IconFile == "game.ico",
+            "PLAYBUILD game.json：EncryptedPackage + scripts.spak + game.ico",
+            $"{loadedManifest.ScriptMode}/{loadedManifest.ScriptPackageFile}");
+        string playBuildInfo = File.ReadAllText(Path.Combine(playAssets, "build-info.json"));
+        Check(playBuildInfo.Contains("\"version\": \"1.0.0\"") && playBuildInfo.Contains("\"packagingMode\": \"secure-three\"")
+              && playBuildInfo.Contains("\"enabledModules\""),
+            "PLAYBUILD build-info 含版本/安全模式/模块清单", "-");
+        var playValidation = GameProjectValidator.Validate(playAssets, Path.Combine(playAssets, "game.json"), playEngine);
+        Check(playValidation.Ok, "PLAYBUILD 解包后按 hostDirectory 校验通过", string.Join(" | ", playValidation.Errors));
+
+        Check(built.Report != null && built.Report.SceneCount == 1 && built.Report.ScriptCount == 1
+              && built.Report.Summary().StartsWith("BUILD_PASS", StringComparison.Ordinal),
+            "PLAYBUILD 构建报告（场景/脚本/统计）", built.Report?.Summary() ?? "null");
+        Check(built.PackagePath == outputDir + ".zip" && File.Exists(built.PackagePath),
+            "PLAYBUILD 同时生成 ZIP（仅三包）", built.PackagePath);
+        if (!string.IsNullOrEmpty(built.PackagePath) && File.Exists(built.PackagePath))
+        {
+            using var zip = ZipFile.OpenRead(built.PackagePath);
+            var zipNames = zip.Entries.Select(e => e.FullName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            Check(zipNames.SequenceEqual(new[]
+                    {
+                        playProjectName + "/" + playProjectName + ".exe",
+                        playProjectName + "/" + playProjectName + ".gpkg",
+                        playProjectName + "/" + playProjectName + ".spak",
+                    }),
+                "PLAYBUILD ZIP 结构仅含三包且排除 Saves", string.Join(",", zipNames));
+        }
+        Check(File.Exists(Path.Combine(playUserDataDir, "Saves", "legacy-slot.dat"))
+              && File.ReadAllText(Path.Combine(playUserDataDir, "Saves", "legacy-slot.dat")) == "legacy-save",
+            "PLAYBUILD 旧明文输出存档迁移到 userData Saves", playUserDataDir);
+        Check(!File.Exists(Path.Combine(outputDir, "Content", "Saves", "legacy-slot.dat")),
+            "PLAYBUILD 三包目录不包含 Saves 明文", "-");
+
+        string exeHash1 = HashFile(built.ExecutablePath);
+        string gpkgHash1 = HashFile(built.GamePackagePath);
+        string spakHash1 = HashFile(built.ScriptPackagePath);
+        var rebuilt = PlayBuildService.Build(request);
+        Check(rebuilt.Success
+              && rebuilt.Log.Any(l => l.Contains("已复用游戏资产包缓存"))
+              && rebuilt.Log.Any(l => l.Contains("已复用脚本包缓存"))
+              && rebuilt.Log.Any(l => l.Contains("已复用引擎载荷缓存")),
+            "PLAYBUILD 二次构建复用 Engine/Asset/Script 三缓存",
+            string.Join(" | ", rebuilt.Log.Where(l => l.Contains("复用"))));
+        Check(HashFile(rebuilt.ExecutablePath) == exeHash1 && HashFile(rebuilt.GamePackagePath) == gpkgHash1
+              && HashFile(rebuilt.ScriptPackagePath) == spakHash1
+              && File.Exists(Path.Combine(playUserDataDir, "Saves", "legacy-slot.dat")),
+            "PLAYBUILD 缓存命中输出字节一致且保留 userData 存档", "-");
+        Check(Directory.EnumerateFiles(outputDir, "*", SearchOption.TopDirectoryOnly).Count() == 3,
+            "PLAYBUILD 二次构建后仍恰为三个文件", "-");
+
+        var badRequest = new PlayBuildRequest
+        {
+            ProjectName = project.Name,
+            SourceProjectPath = request.SourceProjectPath,
+            ContentDirectory = request.ContentDirectory,
+            ScenesDirectory = Path.Combine(playTmp, "MissingScenes"),
+            ScriptsDirectory = request.ScriptsDirectory,
+            Manifest = manifest,
+            PlayRoot = playRoot,
+            PlayerHostDirectory = hostDir,
+            ConfigurationName = "Debug",
+            LauncherHostDirectory = launcherHost,
+            Profile = request.Profile,
+        };
+        var bad = PlayBuildService.Build(badRequest);
+        Check(!bad.Success && Directory.Exists(outputDir)
+              && HashFile(built.ExecutablePath) == exeHash1
+              && HashFile(built.GamePackagePath) == gpkgHash1
+              && HashFile(built.ScriptPackagePath) == spakHash1,
+            "PLAYBUILD 构建失败不破坏旧三包输出", string.Join(" | ", bad.Errors.Take(2)));
     }
 
     // M1 预检：场景里的 Texture 引用不在 assets.json ⇒ 构建前 Error（不进入 staging）。
@@ -8073,7 +8216,7 @@ try
             "PLAYBUILD 预检拦截缺失纹理引用", string.Join(" | ", preflightProbe.Errors));
     }
 
-    // M1b 裁剪：只保留场景引用 + 保守依赖（atlas 同目录），未引用纹理不进入输出。
+    // M1b 裁剪：只保留场景引用 + 保守依赖（atlas 同目录），未引用纹理不进入 .gpkg。
     {
         string pruneRoot = Path.Combine(playTmp, "PruneProbe");
         string content = Path.Combine(pruneRoot, "Content");
@@ -8130,11 +8273,13 @@ try
             PlayRoot = Path.Combine(pruneRoot, "Play"),
             PlayerHostDirectory = hostDir,
             ConfigurationName = "Debug",
+            LauncherHostDirectory = launcherHost,
             Registry = pruneRegistry,
             Profile = new BuildProfile { PruneUnusedAssets = true },
         };
         var pruned = PlayBuildService.Build(pruneRequest);
-        string prunedContent = Path.Combine(pruneRoot, "Play", "PruneProbe", "Content");
+        string prunedAssetsDir = pruned.Success ? ExtractPlayGame(pruned, "prune") : string.Empty;
+        string prunedContent = Path.Combine(prunedAssetsDir, "Content");
         string prunedAssets = File.Exists(Path.Combine(prunedContent, "assets.json"))
             ? File.ReadAllText(Path.Combine(prunedContent, "assets.json")) : "";
         Check(pruned.Success
@@ -8142,42 +8287,10 @@ try
               && !File.Exists(Path.Combine(prunedContent, "b.png"))
               && File.Exists(Path.Combine(prunedContent, "atlas", "foo.png"))
               && prunedAssets.Contains("tex_a") && !prunedAssets.Contains("tex_b"),
-            "PLAYBUILD M1b 资源裁剪闭包", pruned.Success
+            "PLAYBUILD M1b 资源裁剪闭包（.gpkg 解包）", pruned.Success
                 ? $"assets={pruned.Report?.AssetCount} refs={pruned.Report?.AssetReferenceCount}"
                 : string.Join(" | ", pruned.Errors));
     }
-
-    var loadedManifest = GameProjectManifest.Load(Path.Combine(outputDir, "game.json"));
-    Check(loadedManifest.EntryScene == "Scenes/Main.scene.json",
-        "PLAYBUILD game.json 往返（入口场景）", loadedManifest.EntryScene);
-
-    var validation = GameProjectValidator.Validate(outputDir, Path.Combine(outputDir, "game.json"));
-    Check(validation.Ok, "PLAYBUILD 输出目录校验通过", string.Join(" | ", validation.Errors));
-
-    Directory.CreateDirectory(Path.Combine(outputDir, "Content", "Saves"));
-    File.WriteAllText(Path.Combine(outputDir, "Content", "Saves", "slot.dat"), "save");
-    var rebuilt = PlayBuildService.Build(request);
-    Check(rebuilt.Success && File.Exists(Path.Combine(outputDir, "Content", "Saves", "slot.dat")),
-        "PLAYBUILD 二次构建保留 Content/Saves/", $"err={string.Join(" | ", rebuilt.Errors)}");
-    Check(rebuilt.Log.Any(l => l.Contains("硬链接") && !l.Contains("硬链接 0")),
-        "PLAYBUILD 二次构建对未变文件使用硬链接增量",
-        string.Join(" | ", rebuilt.Log.Where(l => l.Contains("增量"))));
-
-    var badRequest = new PlayBuildRequest
-    {
-        ProjectName = project.Name,
-        SourceProjectPath = request.SourceProjectPath,
-        ContentDirectory = request.ContentDirectory,
-        ScenesDirectory = Path.Combine(playTmp, "MissingScenes"),
-        ScriptsDirectory = request.ScriptsDirectory,
-        Manifest = manifest,
-        PlayRoot = playRoot,
-        PlayerHostDirectory = hostDir,
-        ConfigurationName = "Debug",
-    };
-    var bad = PlayBuildService.Build(badRequest);
-    Check(!bad.Success && Directory.Exists(outputDir),
-        "PLAYBUILD 构建失败不破坏旧输出", $"{string.Join(" | ", bad.Errors)}");
 
     string pathProjectRoot = Path.Combine(playTmp, "PathProject");
     string resolved = PlayBuildPaths.ResolveOutputDirectory(pathProjectRoot, "My Game", "Release");
@@ -8192,13 +8305,13 @@ try
 
     var cfg = new GameWindowSettings
     {
-        VirtualWidth = 320, VirtualHeight = 180, WindowWidth = 640, WindowHeight = 360,
+        WindowWidth = 640, WindowHeight = 360,
         AdapterMode = "Stretch", TargetFrameRate = 30,
     }.ToStartConfig("Probe");
     Check(cfg.BackBufferWidth == 640 && cfg.BackBufferHeight == 360
           && cfg.VirtualResolution.Width == 640 && cfg.VirtualResolution.Height == 360 && cfg.AdapterMode == StoneEngine.ViewportAdapterMode.Stretch
           && cfg.TargetFrameRate == 30 && cfg.WindowTitle == "Probe",
-        "PLAYBUILD 窗口设置 → GameStartConfig 映射（虚拟分辨率随窗口 640x360；2026-12-13 统一口径后的既有陈旧断言修正，非 AI 回归）", $"{cfg.BackBufferWidth}x{cfg.BackBufferHeight} vr={cfg.VirtualResolution.Width}x{cfg.VirtualResolution.Height}");
+        "PLAYBUILD 窗口设置 → GameStartConfig 映射（VirtualWidth/Height 只读派生=Window，虚拟分辨率随窗口 640x360）", $"{cfg.BackBufferWidth}x{cfg.BackBufferHeight} vr={cfg.VirtualResolution.Width}x{cfg.VirtualResolution.Height}");
 }
 catch (Exception ex)
 {
@@ -8210,6 +8323,7 @@ finally
     {
         try { Directory.Delete(playTmp, recursive: true); } catch { }
     }
+    try { if (Directory.Exists(playUserDataDir)) Directory.Delete(playUserDataDir, recursive: true); } catch { }
 }
 Console.WriteLine(fail == playBase ? "PLAYBUILD_ALL_PASS" : $"PLAYBUILD_FAILED={fail - playBase}");
 
@@ -9639,6 +9753,9 @@ try
         ProjectName = "SingleFileProbe", EntryScene = "Scenes/Main.scene.json",
         Window = new GameWindowSettings(),
     };
+    string sfLauncher = Path.Combine(m1Root, "LauncherHost");
+    Directory.CreateDirectory(sfLauncher);
+    File.WriteAllText(Path.Combine(sfLauncher, "StoneEngine.Launcher.exe"), "launcher-probe");
     var sfRequest = new PlayBuildRequest
     {
         ProjectName = "SingleFileProbe",
@@ -9650,6 +9767,7 @@ try
         PlayerHostDirectory = Path.Combine(m1Root, "Host"),
         PlayerProjectPath = Path.Combine(m1Root, "StoneEngine.Player.csproj"),
         ConfigurationName = "Debug",
+        LauncherHostDirectory = sfLauncher,
         Profile = new BuildProfile { SelfContained = true, SingleFile = true },
     };
     Directory.CreateDirectory(sfRequest.PlayerHostDirectory);
@@ -9657,23 +9775,6 @@ try
     var sfResult = PlayBuildService.Build(sfRequest);
     Check(!sfResult.Success && sfResult.Errors.Any(e => e.Contains("单文件发布暂不支持运行时脚本")),
         "M1ACCEPT 单文件脚本组合被拦截", string.Join(" | ", sfResult.Errors));
-
-    var encryptedPlain = new PlayBuildRequest
-    {
-        ProjectName = "EncryptedProbe",
-        ContentDirectory = Path.Combine(sfRoot, "Content"),
-        ScenesDirectory = Path.Combine(sfRoot, "Scenes"),
-        ScriptsDirectory = Path.Combine(sfRoot, "Scripts"),
-        Manifest = sfManifest,
-        PlayRoot = Path.Combine(sfRoot, "Play2"),
-        PlayerHostDirectory = sfRequest.PlayerHostDirectory,
-        ConfigurationName = "Debug",
-        Profile = new BuildProfile { ScriptMode = ScriptPackagingMode.EncryptedPackage },
-    };
-    var encryptedPlainResult = PlayBuildService.Build(encryptedPlain);
-    Check(!encryptedPlainResult.Success
-          && encryptedPlainResult.Errors.Any(e => e.Contains("自包含发布")),
-        "M1ACCEPT 加密包要求自包含", string.Join(" | ", encryptedPlainResult.Errors));
 
     // 包格式纯逻辑：创建/校验/安全解压/种类错配拒绝（launcher 与构建共用 Packaging）。
     string pkgRoot = Path.Combine(Path.GetTempPath(), "stone_pkg_" + Guid.NewGuid().ToString("N"));
@@ -15995,14 +16096,15 @@ catch (Exception ex)
 }
 Console.WriteLine(fail == moduleBase ? "ENGINEMODULES_ALL_PASS" : $"ENGINEMODULES_FAILED={fail - moduleBase}");
 
-// ===== 模块配置构建裁剪 / 校验 / 缓存签名回归（task-11）=====
+// ===== 模块配置构建裁剪 / 校验 / 安全三包缓存回归（task-18 更新）=====
 int moduleBuildBase = fail;
-Console.WriteLine("--- module build trim & validation ---");
+Console.WriteLine("--- module build trim & validation (secure three packages) ---");
 string? moduleBuildTmp = null;
 try
 {
     moduleBuildTmp = Path.Combine(Path.GetTempPath(), "stone-modulebuild-verify-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(moduleBuildTmp);
+    string mbSuffix = Guid.NewGuid().ToString("N")[..6];
 
     string MbSceneJson(string? componentType = null)
     {
@@ -16020,6 +16122,8 @@ try
         Directory.CreateDirectory(Path.Combine(data, "Scenes"));
         Directory.CreateDirectory(Path.Combine(projectRoot, "CSharpProject-NET8.0", "Scripts"));
         File.WriteAllText(Path.Combine(data, "Content", "assets.json"), "{\"basePath\":\"\",\"assets\":[]}");
+        // 每个工程一个唯一明文标记：用于断言安全包内没有明文资产串。
+        File.WriteAllText(Path.Combine(data, "Content", "asset-marker-" + name + ".txt"), "MB_ASSET_SECRET_" + name);
         File.WriteAllText(Path.Combine(data, "Scenes", "Main.scene.json"), MbSceneJson(componentType));
         if (script != null)
             File.WriteAllText(Path.Combine(projectRoot, "CSharpProject-NET8.0", "Scripts", "Probe.cs"), script);
@@ -16035,7 +16139,6 @@ try
 
     string MbCreateHost(string baseDir)
     {
-        // 假宿主：真实构建的缩略替身（Player 宿主 + 全部模块 DLL，用于验证 staging 裁剪与校验）。
         string host = Path.Combine(baseDir, "Host");
         Directory.CreateDirectory(host);
         string[] libs =
@@ -16060,8 +16163,9 @@ try
         }
         File.WriteAllText(Path.Combine(host, "NVorbis.pdb"), "NVorbis-pdb");
         Directory.CreateDirectory(Path.Combine(host, "StoneEngineBuildTools", "mgfxc"));
-        File.WriteAllText(Path.Combine(host, "StoneEngineBuildTools", "mgfxc", "readme.txt"), "build-tools");
+        File.WriteAllText(Path.Combine(host, "StoneEngineBuildTools", "mgfxc", "mgfxc.dll"), "fake-mgfxc");
 
+        // 伪造完整 deps.json：task-9 的模块裁剪必须移除禁用模块库并保留启用模块。
         var target = new System.Text.Json.Nodes.JsonObject();
         var playerDeps = new System.Text.Json.Nodes.JsonObject();
         var libraries = new System.Text.Json.Nodes.JsonObject();
@@ -16095,11 +16199,16 @@ try
         };
         File.WriteAllText(Path.Combine(host, "StoneEngine.Player.deps.json"),
             doc.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+
+        string launcherDir = Path.Combine(baseDir, "LauncherHost");
+        Directory.CreateDirectory(launcherDir);
+        File.WriteAllBytes(Path.Combine(launcherDir, "StoneEngine.Launcher.exe"),
+            System.Text.Encoding.ASCII.GetBytes("MB-LAUNCHER-STUB-" + mbSuffix + "-0123456789"));
         return host;
     }
 
     PlayBuildRequest MbRequest(EditorProject project, string playRoot, string host, BuildProfile? profile = null,
-        SceneComponentRegistry? registry = null, string? launcherHost = null)
+        SceneComponentRegistry? registry = null)
     {
         return new PlayBuildRequest
         {
@@ -16112,254 +16221,340 @@ try
             PlayRoot = playRoot,
             PlayerHostDirectory = host,
             ConfigurationName = "Debug",
+            LauncherHostDirectory = Path.Combine(Path.GetDirectoryName(host)!, "LauncherHost"),
             Profile = profile ?? new BuildProfile(),
             Registry = registry,
-            LauncherHostDirectory = launcherHost ?? string.Empty,
         };
     }
 
-    // ---------- 1) 显式模块构建：裁剪 / deps / 清单 / 校验 / 二次构建 ----------
+    string MbExtractAssets(PlayBuildResult r, string tag)
     {
-        string t = Path.Combine(moduleBuildTmp, "trim");
-        string host = MbCreateHost(t);
-        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildTrim",
+        string dir = Path.Combine(moduleBuildTmp!, tag + "-assets");
+        SecureGamePackage.ExtractTo(r.GamePackagePath, dir);
+        File.Copy(r.ScriptPackagePath, Path.Combine(dir, "scripts.spak"), overwrite: true);
+        return dir;
+    }
+    string MbExtractEngine(PlayBuildResult r, string tag)
+    {
+        string dir = Path.Combine(moduleBuildTmp!, tag + "-engine");
+        SecureEngineBundle.ExtractTo(r.ExecutablePath, dir);
+        return dir;
+    }
+    string MbHash(string path)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    string MbNames(string dir)
+        => string.Join(",", Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly)
+            .Select(f => Path.GetFileName(f)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+
+    string host = MbCreateHost(Path.Combine(moduleBuildTmp, "HostBase"));
+    string[] expectedPhysics = { "rendering", "script", "resources", "physics" };
+
+    // ---------- 1) 显式模块：[rendering,script,resources,physics] ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "physics");
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbPhysics" + mbSuffix,
             new List<string> { "rendering", "script", "resources", "physics" });
         var previewManifest = PlayBuildPlanner.CreateManifest(project, "Main.scene.json");
-        Check(previewManifest.EnabledModules != null
-              && previewManifest.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "physics" }),
+        Check(previewManifest.EnabledModules != null && previewManifest.EnabledModules.SequenceEqual(expectedPhysics),
             "MB01 CreateManifest 保留工程显式 EnabledModules",
             string.Join(",", previewManifest.EnabledModules ?? new List<string>()));
-
         var request = MbRequest(project, Path.Combine(t, "Play"), host);
         var built = PlayBuildService.Build(request);
-        Check(built.Success, "MB02 显式模块 F5 构建成功", string.Join(" | ", built.Errors));
+        Check(built.Success, "MB02 显式模块安全三包构建成功", string.Join(" | ", built.Errors));
         if (built.Success)
         {
             string outDir = built.OutputDirectory;
-            Check(File.Exists(Path.Combine(outDir, "StoneEngine.Physics.dll"))
-                  && File.Exists(Path.Combine(outDir, "Aether.Physics2D.dll")),
-                "MB03 启用模块 Physics 与其独占第三方 Aether.Physics2D 保留", "-");
+            string safe = PlayBuildPaths.SafeProjectName(project.Name);
+            Check(MbNames(outDir) == string.Join(",", new[] { safe + ".exe", safe + ".gpkg", safe + ".spak" }.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                  && !Directory.Exists(Path.Combine(outDir, "Content"))
+                  && !Directory.Exists(Path.Combine(outDir, "Scenes"))
+                  && !Directory.Exists(Path.Combine(outDir, "Scripts"))
+                  && !File.Exists(Path.Combine(outDir, "game.json")),
+                "MB03 输出恰为三个安全包文件且无明文目录", MbNames(outDir));
 
-            bool excludedRemoved = true;
-            foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio" })
+            var info = SecureGamePackage.Open(built.GamePackagePath);
+            string[] forbidden = { "AI", "Save", "Audio" };
+            byte[] gpkgRaw = File.ReadAllBytes(built.GamePackagePath);
+            byte[] exeRaw = File.ReadAllBytes(built.ExecutablePath);
+            string gpkgText = System.Text.Encoding.UTF8.GetString(gpkgRaw);
+            string exeText = System.Text.Encoding.UTF8.GetString(exeRaw);
+            Check(!gpkgText.Contains("MB_ASSET_SECRET_" + project.Name) && !exeText.Contains("MB_ASSET_SECRET_" + project.Name),
+                "MB04 .gpkg/.exe 无明文资产串（AES-GCM 加密）", "-");
+            Check(info.EntryCount > 0 && File.ReadAllBytes(built.ScriptPackagePath).Length == 12
+                  && StoneEngine.Script.Packaging.ScriptPackageReader.TryRead(File.ReadAllBytes(built.ScriptPackagePath), info.DataKey, out var emptyUnits, out _)
+                  && emptyUnits.Count == 0,
+                "MB05 空脚本仍产出合法 .spak（EntryCount=0，K_game 可读）", "len=" + new FileInfo(built.ScriptPackagePath).Length);
+            Check(info.EntryPaths.Contains("game.json") && info.EntryPaths.Contains("build-info.json")
+                  && info.EntryPaths.Contains("Content/assets.json")
+                  && info.EntryPaths.Contains("Content/asset-marker-" + project.Name + ".txt")
+                  && info.EntryPaths.Contains("Scenes/Main.scene.json")
+                  && !info.EntryPaths.Any(p => p.StartsWith("Scripts/", StringComparison.OrdinalIgnoreCase)
+                      || p.StartsWith("Saves/", StringComparison.OrdinalIgnoreCase)
+                      || p.EndsWith(".spak", StringComparison.OrdinalIgnoreCase)
+                      || p.StartsWith("StoneEngine", StringComparison.OrdinalIgnoreCase)),
+                "MB06 .gpkg 条目 = 清单/Content/Scenes；无脚本/存档/引擎文件", string.Join(",", info.EntryPaths));
+
+            var engine = SecureEngineBundle.ReadInfo(built.ExecutablePath);
+            Check(engine.EntryPaths.Contains("StoneEngine.Physics.dll") && engine.EntryPaths.Contains("Aether.Physics2D.dll")
+                  && engine.EntryPaths.Contains("StoneEngine.Script.dll") && engine.EntryPaths.Contains("StoneEngine.Resources.dll")
+                  && engine.EntryPaths.Contains("StoneEngine.Rendering.dll") && engine.EntryPaths.Contains("StoneEngine.Player.exe"),
+                "MB07 引擎包保留启用模块 Physics/Aether 与必要模块", "-");
+            bool excludedModulesGone = true;
+            foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio", "StoneEngine.Animation", "StoneEngine.Particles", "StoneEngine.Triggers", "StoneEngine.Tilemap", "StoneEngine.GUI" })
             {
-                foreach (string ext in new[] { ".dll", ".pdb", ".xml" })
-                    if (File.Exists(Path.Combine(outDir, stem + ext))) excludedRemoved = false;
+                if (engine.EntryPaths.Any(p => p.Equals(stem + ".dll", StringComparison.OrdinalIgnoreCase)
+                        || p.Equals(stem + ".pdb", StringComparison.OrdinalIgnoreCase)
+                        || p.Equals(stem + ".xml", StringComparison.OrdinalIgnoreCase)))
+                    excludedModulesGone = false;
             }
-            Check(excludedRemoved, "MB04 未启用模块 AI/Save/Audio 的 DLL/PDB/XML 均已移除", "-");
-            Check(!File.Exists(Path.Combine(outDir, "NVorbis.dll")) && !File.Exists(Path.Combine(outDir, "NVorbis.pdb")),
-                "MB05 Audio 独占第三方 NVorbis 已移除", "-");
-            Check(File.Exists(Path.Combine(outDir, "StoneEngine.dll"))
-                  && File.Exists(Path.Combine(outDir, "StoneEngine.SceneAssets.dll"))
-                  && File.Exists(Path.Combine(outDir, "StoneEngineBuildTools", "mgfxc", "readme.txt")),
-                "MB06 基础设施与 BuildTools 未被误删", "-");
+            Check(excludedModulesGone && !engine.EntryPaths.Contains("NVorbis.dll"),
+                "MB08 引擎包不含未启用模块 DLL/PDB/XML 与独占第三方 NVorbis", "-");
+            Check(!engine.EntryPaths.Any(p => p.Equals("game.json", StringComparison.OrdinalIgnoreCase)
+                  || p.Equals("build-info.json", StringComparison.OrdinalIgnoreCase)
+                  || p.StartsWith("Content/", StringComparison.OrdinalIgnoreCase)
+                  || p.StartsWith("Scenes/", StringComparison.OrdinalIgnoreCase)
+                  || p.Equals("scripts.spak", StringComparison.OrdinalIgnoreCase)),
+                "MB09 引擎包不含游戏数据/脚本包", "-");
 
-            string deps = File.ReadAllText(Path.Combine(outDir, "StoneEngine.Player.deps.json"));
-            Check(!deps.Contains("StoneEngine.AI") && !deps.Contains("StoneEngine.Save")
-                  && !deps.Contains("StoneEngine.Audio") && !deps.Contains("NVorbis"),
-                "MB07 deps.json 移除未启用模块与独占第三方条目", "-");
-            Check(deps.Contains("StoneEngine.Physics") && deps.Contains("Aether.Physics2D"),
-                "MB08 deps.json 保留启用模块 Physics/Aether 条目", "-");
-            Check(built.EnabledModules != null
-                  && built.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "physics" })
-                  && built.ExcludedModules.Contains("ai") && built.ExcludedModules.Contains("save"),
-                "MB09 PlayBuildResult 暴露有效 EnabledModules/ExcludedModules",
-                string.Join(",", built.EnabledModules ?? new List<string>()));
+            Check(built.ExecutablePath == Path.Combine(outDir, safe + ".exe")
+                  && built.EnginePackagePath == built.ExecutablePath && built.EngineBundlePath == built.ExecutablePath
+                  && built.GamePackagePath == Path.Combine(outDir, safe + ".gpkg") && built.GameAssetPackagePath == built.GamePackagePath
+                  && built.ScriptPackagePath == Path.Combine(outDir, safe + ".spak"),
+                "MB10 PlayBuildResult 三包路径字段与别名", built.ExecutablePath);
 
-            var savedManifest = GameProjectManifest.Load(Path.Combine(outDir, "game.json"));
-            Check(savedManifest.EnabledModules != null
-                  && savedManifest.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "physics" }),
-                "MB10 game.json EnabledModules = 有效闭包",
+            string assets = MbExtractAssets(built, "physics");
+            string engineDir = MbExtractEngine(built, "physics");
+            var savedManifest = GameProjectManifest.Load(Path.Combine(assets, "game.json"));
+            Check(savedManifest.EnabledModules != null && savedManifest.EnabledModules.SequenceEqual(expectedPhysics)
+                  && savedManifest.ScriptMode == "EncryptedPackage"
+                  && savedManifest.ScriptPackageFile == "scripts.spak",
+                "MB11 game.json EnabledModules/加密包字段正确",
                 string.Join(",", savedManifest.EnabledModules ?? new List<string>()));
-
-            string buildInfo = File.ReadAllText(Path.Combine(outDir, "build-info.json"));
-            using (var biDoc = System.Text.Json.JsonDocument.Parse(buildInfo))
+            string bi = File.ReadAllText(Path.Combine(assets, "build-info.json"));
+            using (var biDoc = System.Text.Json.JsonDocument.Parse(bi))
             {
-                var biEnabled = biDoc.RootElement.GetProperty("enabledModules").EnumerateArray()
-                    .Select(x => x.GetString()).ToList();
-                var biExcluded = biDoc.RootElement.GetProperty("excludedModules").EnumerateArray()
-                    .Select(x => x.GetString()).ToList();
-                Check(biEnabled.SequenceEqual(new[] { "rendering", "script", "resources", "physics" })
-                      && biExcluded.Contains("ai") && biExcluded.Contains("save") && biExcluded.Count == 8
-                      && biDoc.RootElement.GetProperty("moduleCatalogVersion").GetInt32() == EngineModuleCatalog.CatalogVersion,
-                    "MB11 build-info 的 enabledModules/excludedModules/moduleCatalogVersion 正确",
+                var biEnabled = biDoc.RootElement.GetProperty("enabledModules").EnumerateArray().Select(x => x.GetString()).ToList();
+                var biExcluded = biDoc.RootElement.GetProperty("excludedModules").EnumerateArray().Select(x => x.GetString()).ToList();
+                Check(biEnabled.SequenceEqual(expectedPhysics) && biExcluded.Contains("ai") && biExcluded.Contains("save")
+                      && biExcluded.Count == 8
+                      && biDoc.RootElement.GetProperty("moduleCatalogVersion").GetInt32() == EngineModuleCatalog.CatalogVersion
+                      && biDoc.RootElement.GetProperty("packagingMode").GetString() == "secure-three",
+                    "MB12 build-info 含模块清单/安全模式字段",
                     $"enabled={string.Join(",", biEnabled)} excluded={string.Join(",", biExcluded)}");
             }
+            var validation = GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir);
+            Check(validation.Ok, "MB13 解包后 hostDirectory 校验通过", string.Join(" | ", validation.Errors));
 
-            var validation = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
-            Check(validation.Ok, "MB12 显式模块输出校验通过", string.Join(" | ", validation.Errors));
+            File.Copy(Path.Combine(host, "StoneEngine.AI.dll"), Path.Combine(engineDir, "StoneEngine.AI.dll"));
+            var badPresent = GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir);
+            Check(badPresent.Errors.Any(e => e.Contains("未启用模块")), "MB14 校验器拦截未启用模块 DLL 残留",
+                string.Join(" | ", badPresent.Errors.Take(2)));
+            File.Delete(Path.Combine(engineDir, "StoneEngine.AI.dll"));
+            File.Delete(Path.Combine(engineDir, "StoneEngine.Physics.dll"));
+            var badMissing = GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir);
+            Check(badMissing.Errors.Any(e => e.Contains("缺少已启用模块")), "MB15 校验器拦截已启用模块 DLL 缺失",
+                string.Join(" | ", badMissing.Errors.Take(2)));
+            File.Copy(Path.Combine(host, "StoneEngine.Physics.dll"), Path.Combine(engineDir, "StoneEngine.Physics.dll"));
+            string deps = File.ReadAllText(Path.Combine(engineDir, "StoneEngine.Player.deps.json"));
+            Check(!deps.Contains("StoneEngine.AI") && !deps.Contains("StoneEngine.Save") && !deps.Contains("StoneEngine.Audio")
+                  && !deps.Contains("NVorbis") && deps.Contains("StoneEngine.Physics") && deps.Contains("Aether.Physics2D"),
+                "MB16 引擎包内 deps.json 已清理未启用模块并保留启用项", "-");
 
-            File.Copy(Path.Combine(host, "StoneEngine.AI.dll"), Path.Combine(outDir, "StoneEngine.AI.dll"));
-            var badPresent = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
-            Check(badPresent.Errors.Any(e => e.Contains("未启用模块")),
-                "MB13 校验器拦截未启用模块 DLL 残留", string.Join(" | ", badPresent.Errors.Take(2)));
-            File.Delete(Path.Combine(outDir, "StoneEngine.AI.dll"));
-            File.Delete(Path.Combine(outDir, "StoneEngine.Physics.dll"));
-            var badMissing = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
-            Check(badMissing.Errors.Any(e => e.Contains("缺少已启用模块")),
-                "MB14 校验器拦截已启用模块 DLL 缺失", string.Join(" | ", badMissing.Errors.Take(2)));
-            File.Copy(Path.Combine(host, "StoneEngine.Physics.dll"), Path.Combine(outDir, "StoneEngine.Physics.dll"));
-
-            Directory.CreateDirectory(Path.Combine(outDir, "Content", "Saves"));
-            File.WriteAllText(Path.Combine(outDir, "Content", "Saves", "slot.dat"), "save");
+            string exeH = MbHash(built.ExecutablePath), gpkgH = MbHash(built.GamePackagePath), spakH = MbHash(built.ScriptPackagePath);
             var rebuilt = PlayBuildService.Build(request);
-            Check(rebuilt.Success && File.Exists(Path.Combine(outDir, "Content", "Saves", "slot.dat")),
-                "MB15 二次构建保留 Content/Saves/", string.Join(" | ", rebuilt.Errors));
-            Check(rebuilt.Log.Any(l => l.Contains("硬链接") && !l.Contains("硬链接 0")),
-                "MB16 二次构建未变文件仍走硬链接增量",
-                string.Join(" | ", rebuilt.Log.Where(l => l.Contains("增量"))));
-            var rebuiltValidation = GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json"));
-            Check(rebuiltValidation.Ok, "MB17 二次构建输出校验通过", string.Join(" | ", rebuiltValidation.Errors));
+            Check(rebuilt.Success && rebuilt.Log.Any(l => l.Contains("已复用游戏资产包缓存"))
+                  && rebuilt.Log.Any(l => l.Contains("已复用脚本包缓存"))
+                  && rebuilt.Log.Any(l => l.Contains("已复用引擎载荷缓存"))
+                  && MbHash(rebuilt.ExecutablePath) == exeH && MbHash(rebuilt.GamePackagePath) == gpkgH
+                  && MbHash(rebuilt.ScriptPackagePath) == spakH,
+                "MB17 二次构建复用 Engine/Asset/Script 三缓存且输出字节一致",
+                string.Join(" | ", rebuilt.Log.Where(l => l.Contains("复用"))));
+
+            var badReq = new PlayBuildRequest
+            {
+                ProjectName = project.Name,
+                SourceProjectPath = Path.Combine(project.RootPath, project.Name + ".smgproj"),
+                ContentDirectory = project.ContentDir,
+                ScenesDirectory = Path.Combine(t, "MissingScenes"),
+                ScriptsDirectory = project.ScriptsDir,
+                Manifest = PlayBuildPlanner.CreateManifest(project, "Main.scene.json"),
+                PlayRoot = Path.Combine(t, "Play"),
+                PlayerHostDirectory = host,
+                ConfigurationName = "Debug",
+                LauncherHostDirectory = Path.Combine(Path.GetDirectoryName(host)!, "LauncherHost"),
+                Profile = new BuildProfile(),
+            };
+            var bad = PlayBuildService.Build(badReq);
+            Check(!bad.Success && MbHash(built.ExecutablePath) == exeH && MbHash(built.GamePackagePath) == gpkgH
+                  && MbHash(built.ScriptPackagePath) == spakH,
+                "MB18 构建失败不破坏旧三包输出", string.Join(" | ", bad.Errors.Take(2)));
         }
     }
 
-    // ---------- 2) 依赖闭包自动补齐 + 闭包外模块仍排除 ----------
+    // ---------- 2) 依赖闭包自动补齐 ----------
     {
         string t = Path.Combine(moduleBuildTmp, "closure");
-        string host = MbCreateHost(t);
-        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildClosure",
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbClosure" + mbSuffix,
             new List<string> { "rendering", "script", "resources", "physics", "ai" });
         var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
         string[] expectedClosure = { "rendering", "script", "resources", "physics", "triggers", "tilemap", "ai" };
         Check(built.Success && built.EnabledModules != null && built.EnabledModules.SequenceEqual(expectedClosure)
               && built.Log.Any(l => l.Contains("自动补齐依赖")),
-            "MB18 依赖闭包自动补齐 triggers/tilemap 并写回有效列表",
+            "MB19 依赖闭包自动补齐 triggers/tilemap 并写回有效列表",
             string.Join(" | ", built.Errors) + " / " + string.Join(",", built.EnabledModules ?? new List<string>()));
         if (built.Success)
         {
-            string outDir = built.OutputDirectory;
-            Check(File.Exists(Path.Combine(outDir, "StoneEngine.AI.dll"))
-                  && File.Exists(Path.Combine(outDir, "StoneEngine.Tilemap.dll"))
-                  && File.Exists(Path.Combine(outDir, "StoneEngine.Triggers.dll")),
-                "MB19 闭包模块 AI/Tilemap/Triggers DLL 保留", "-");
-            Check(!File.Exists(Path.Combine(outDir, "StoneEngine.Audio.dll"))
-                  && !File.Exists(Path.Combine(outDir, "StoneEngine.GUI.dll"))
-                  && !File.Exists(Path.Combine(outDir, "StoneEngine.Save.dll")),
-                "MB20 闭包外模块 Audio/GUI/Save 仍被排除", "-");
-            Check(GameProjectValidator.Validate(outDir, Path.Combine(outDir, "game.json")).Ok,
-                "MB21 闭包输出校验通过", "-");
+            var engine = SecureEngineBundle.ReadInfo(built.ExecutablePath);
+            Check(engine.EntryPaths.Contains("StoneEngine.AI.dll") && engine.EntryPaths.Contains("StoneEngine.Tilemap.dll")
+                  && engine.EntryPaths.Contains("StoneEngine.Triggers.dll") && engine.EntryPaths.Contains("Aether.Physics2D.dll"),
+                "MB20 闭包模块 AI/Tilemap/Triggers 及其依赖进入引擎包", "-");
+            Check(!engine.EntryPaths.Contains("StoneEngine.Audio.dll") && !engine.EntryPaths.Contains("StoneEngine.GUI.dll")
+                  && !engine.EntryPaths.Contains("StoneEngine.Save.dll"),
+                "MB21 闭包外模块 Audio/GUI/Save 仍被排除", "-");
+            string assets = MbExtractAssets(built, "closure");
+            string engineDir = MbExtractEngine(built, "closure");
+            var validation = GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir);
+            Check(validation.Ok, "MB22 闭包输出解包校验通过", string.Join(" | ", validation.Errors));
         }
     }
 
     // ---------- 3) 非法模块配置 / 单文件 + 子集 ----------
     {
         string t = Path.Combine(moduleBuildTmp, "errors");
-        string host = MbCreateHost(t);
-        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildErrors",
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbErrors" + mbSuffix,
             new List<string> { "rendering", "script", "resources" });
 
         var unknownReq = MbRequest(project, Path.Combine(t, "PlayUnknown"), host);
         unknownReq.Manifest.EnabledModules = new List<string> { "rendering", "script", "resources", "bogus" };
         var unknown = PlayBuildService.Build(unknownReq);
         Check(!unknown.Success && unknown.Errors.Any(e => e.Contains("未知引擎模块") && e.Contains("bogus")),
-            "MB22 显式列表含未知模块 → 构建报错", string.Join(" | ", unknown.Errors.Take(2)));
+            "MB23 显式列表含未知模块 → 构建报错", string.Join(" | ", unknown.Errors.Take(2)));
 
         var missingReq = MbRequest(project, Path.Combine(t, "PlayMissing"), host);
         missingReq.Manifest.EnabledModules = new List<string> { "physics" };
         var missing = PlayBuildService.Build(missingReq);
         Check(!missing.Success && missing.Errors.Any(e => e.Contains("缺少必要模块")),
-            "MB23 显式列表缺必要模块 → 构建报错", string.Join(" | ", missing.Errors.Take(2)));
+            "MB24 显式列表缺必要模块 → 构建报错", string.Join(" | ", missing.Errors.Take(2)));
 
         var sfReq = MbRequest(project, Path.Combine(t, "PlaySingleFile"), host,
             profile: new BuildProfile { SelfContained = true, SingleFile = true });
         var sf = PlayBuildService.Build(sfReq);
         Check(!sf.Success && sf.Errors.Any(e => e.Contains("单文件发布无法按模块配置裁剪")),
-            "MB24 单文件 + 显式模块子集 → 明确报错", string.Join(" | ", sf.Errors.Take(2)));
+            "MB25 单文件 + 显式模块子集 → 明确报错", string.Join(" | ", sf.Errors.Take(2)));
     }
 
     // ---------- 4) BuildPreflight：禁用模块的组件 / 脚本阻断 ----------
     {
         string t = Path.Combine(moduleBuildTmp, "component");
-        string host = MbCreateHost(t);
         var registry = new SceneComponentRegistry();
         registry.Register(typeof(StoneEngine.Physics.RigidBody2D));
         string rbType = typeof(StoneEngine.Physics.RigidBody2D).FullName!;
 
-        var offProject = MbNewProject(Path.Combine(t, "ProjectOff"), "ModBuildCompOff",
+        var offProject = MbNewProject(Path.Combine(t, "ProjectOff"), "MbCompOff" + mbSuffix,
             new List<string> { "rendering", "script", "resources" }, componentType: rbType);
         var off = PlayBuildService.Build(MbRequest(offProject, Path.Combine(t, "PlayOff"), host, registry: registry));
         Check(!off.Success && off.Errors.Any(e => e.Contains("未启用") && e.Contains("physics")),
-            "MB25 场景组件来自未启用模块 → 预检 Error", string.Join(" | ", off.Errors.Take(2)));
+            "MB26 场景组件来自未启用模块 → 预检 Error", string.Join(" | ", off.Errors.Take(2)));
 
-        var onProject = MbNewProject(Path.Combine(t, "ProjectOn"), "ModBuildCompOn",
+        var onProject = MbNewProject(Path.Combine(t, "ProjectOn"), "MbCompOn" + mbSuffix,
             new List<string> { "rendering", "script", "resources", "physics" }, componentType: rbType);
         var on = PlayBuildService.Build(MbRequest(onProject, Path.Combine(t, "PlayOn"), host, registry: registry));
-        Check(on.Success, "MB26 启用 Physics 后同一组件预检通过", string.Join(" | ", on.Errors.Take(2)));
+        Check(on.Success, "MB27 启用 Physics 后同一组件预检通过", string.Join(" | ", on.Errors.Take(2)));
     }
-
-    const string mbPhysicsScript =
-        "using StoneEngine.Physics;\npublic sealed class MbPhysicsScriptProbe { }\n";
+    const string mbPhysicsScript = "using StoneEngine.Physics;\npublic sealed class MbPhysicsScriptProbe { public string Secret = \"MB_SCRIPT_SECRET_5c1d\"; }\n";
     {
         string t = Path.Combine(moduleBuildTmp, "script");
-        string host = MbCreateHost(t);
-        var offProject = MbNewProject(Path.Combine(t, "ProjectOff"), "ModBuildScriptOff",
+        var offProject = MbNewProject(Path.Combine(t, "ProjectOff"), "MbScriptOff" + mbSuffix,
             new List<string> { "rendering", "script", "resources" }, script: mbPhysicsScript);
         var off = PlayBuildService.Build(MbRequest(offProject, Path.Combine(t, "PlayOff"), host));
         Check(!off.Success && off.Errors.Any(e => e.Contains("脚本编译失败")),
-            "MB27 脚本引用未启用模块 Physics → 预检失败", string.Join(" | ", off.Errors.Take(2)));
+            "MB28 脚本引用未启用模块 Physics → 预检失败", string.Join(" | ", off.Errors.Take(2)));
 
-        var onProject = MbNewProject(Path.Combine(t, "ProjectOn"), "ModBuildScriptOn",
+        var onProject = MbNewProject(Path.Combine(t, "ProjectOn"), "MbScriptOn" + mbSuffix,
             new List<string> { "rendering", "script", "resources", "physics" }, script: mbPhysicsScript);
         var on = PlayBuildService.Build(MbRequest(onProject, Path.Combine(t, "PlayOn"), host));
-        Check(on.Success, "MB28 启用 Physics 后脚本预检通过", string.Join(" | ", on.Errors.Take(2)));
-    }
-
-    // ---------- 5) EngineGamePackages：engine 包只含启用模块，game 包无 DLL ----------
-    {
-        string t = Path.Combine(moduleBuildTmp, "packages");
-        string host = MbCreateHost(t);
-        string launcherHost = Path.Combine(t, "LauncherHost");
-        Directory.CreateDirectory(launcherHost);
-        File.WriteAllText(Path.Combine(launcherHost, "StoneEngine.Launcher.exe"), "launcher");
-        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildPkg",
-            new List<string> { "rendering", "script", "resources", "physics" });
-        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host,
-            profile: new BuildProfile { Distribution = DistributionMode.EngineGamePackages },
-            launcherHost: launcherHost));
-        Check(built.Success && !string.IsNullOrEmpty(built.EnginePackagePath) && !string.IsNullOrEmpty(built.GamePackagePath),
-            "MB29 EngineGamePackages 构建成功", string.Join(" | ", built.Errors));
-        if (built.Success)
+        Check(on.Success, "MB29 启用 Physics 后脚本预检通过", string.Join(" | ", on.Errors.Take(2)));
+        if (on.Success)
         {
-            string engineExtract = Path.Combine(t, "engine-extract");
-            var engineManifest = PackageArchive.Verify(built.EnginePackagePath, PackageKind.Engine);
-            PackageArchive.Extract(built.EnginePackagePath, engineExtract, engineManifest);
-            Check(File.Exists(Path.Combine(engineExtract, "StoneEngine.Physics.dll"))
-                  && File.Exists(Path.Combine(engineExtract, "Aether.Physics2D.dll"))
-                  && !File.Exists(Path.Combine(engineExtract, "StoneEngine.AI.dll"))
-                  && !File.Exists(Path.Combine(engineExtract, "StoneEngine.Save.dll"))
-                  && !File.Exists(Path.Combine(engineExtract, "NVorbis.dll")),
-                "MB30 engine.sepkg 仅含启用模块（不再打包未过滤 PlayerHost）", "-");
-            string gameExtract = Path.Combine(t, "game-extract");
-            var gameManifest = PackageArchive.Verify(built.GamePackagePath, PackageKind.Game);
-            PackageArchive.Extract(built.GamePackagePath, gameExtract, gameManifest);
-            Check(File.Exists(Path.Combine(gameExtract, "game.json"))
-                  && File.Exists(Path.Combine(gameExtract, "build-info.json"))
-                  && !File.Exists(Path.Combine(gameExtract, "StoneEngine.Physics.dll")),
-                "MB31 game.segpkg 只含游戏数据（无模块 DLL）", "-");
-            var splitValidation = GameProjectValidator.Validate(gameExtract, Path.Combine(gameExtract, "game.json"), engineExtract);
-            Check(splitValidation.Ok, "MB32 分离包按 hostDirectory 校验通过",
-                string.Join(" | ", splitValidation.Errors.Take(3)));
+            byte[] spakRaw = File.ReadAllBytes(on.ScriptPackagePath);
+            string spakText = System.Text.Encoding.UTF8.GetString(spakRaw);
+            var info = SecureGamePackage.Open(on.GamePackagePath);
+            Check(!spakText.Contains("MB_SCRIPT_SECRET_5c1d") && !spakText.Contains("MbPhysicsScriptProbe")
+                  && StoneEngine.Script.Packaging.ScriptPackageReader.TryRead(spakRaw, info.DataKey, out var units, out _)
+                  && units.Count == 1 && units[0].Text.Contains("MB_SCRIPT_SECRET_5c1d"),
+                "MB30 非空 .spak 密文（无明文脚本串）且用 K_game 可解出脚本", "-");
         }
     }
 
-    // ---------- 6) legacy 回归：null 不裁剪、game.json 不写 EnabledModules ----------
+    // ---------- 5) 篡改检测（三包） ----------
     {
-        string t = Path.Combine(moduleBuildTmp, "legacy");
-        string host = MbCreateHost(t);
-        var project = MbNewProject(Path.Combine(t, "Project"), "ModBuildLegacy", null);
+        string t = Path.Combine(moduleBuildTmp, "tamper");
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbTamper" + mbSuffix,
+            new List<string> { "rendering", "script", "resources", "physics" });
         var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
-        Check(built.Success && built.EnabledModules == null && built.ExcludedModules.Count == 0,
-            "MB33 legacy(null) 构建成功且不裁剪", string.Join(" | ", built.Errors));
+        Check(built.Success, "MB31 篡改测试基线构建成功", string.Join(" | ", built.Errors));
         if (built.Success)
         {
-            Check(File.Exists(Path.Combine(built.OutputDirectory, "StoneEngine.AI.dll"))
-                  && File.Exists(Path.Combine(built.OutputDirectory, "StoneEngine.Save.dll")),
-                "MB34 legacy 输出保留全量模块 DLL", "-");
-            string legacyGameJson = File.ReadAllText(Path.Combine(built.OutputDirectory, "game.json"));
-            Check(!legacyGameJson.Contains("EnabledModules"),
-                "MB35 legacy game.json 不写 EnabledModules", "-");
-            Check(GameProjectValidator.Validate(built.OutputDirectory, Path.Combine(built.OutputDirectory, "game.json")).Ok,
-                "MB36 legacy 旧基线校验仍通过", "-");
+            byte[] exe = File.ReadAllBytes(built.ExecutablePath);
+            exe[exe.Length - 80] ^= 0x5A;
+            string badExe = Path.Combine(t, "tampered.exe");
+            File.WriteAllBytes(badExe, exe);
+            bool exeTamper = false;
+            try { SecureEngineBundle.ReadInfo(badExe); } catch (InvalidDataException) { exeTamper = true; }
+            Check(exeTamper, "MB32 篡改引擎包 exe → 读取/解包报错", "-");
+
+            byte[] gpkg = File.ReadAllBytes(built.GamePackagePath);
+            gpkg[gpkg.Length / 2] ^= 0x5A;
+            string badGpkg = Path.Combine(t, "tampered.gpkg");
+            File.WriteAllBytes(badGpkg, gpkg);
+            bool gameTamper = false;
+            try
+            {
+                SecureGamePackage.Open(badGpkg);
+                SecureGamePackage.ExtractTo(badGpkg, Path.Combine(t, "tamper-out"));
+            }
+            catch (InvalidDataException) { gameTamper = true; }
+            Check(gameTamper, "MB33 篡改游戏资产包 → 读取/解包报错", "-");
+
+            byte[] spak = File.ReadAllBytes(built.ScriptPackagePath);
+            spak[0] ^= 0x5A; // 篡改 SPK1 magic（空包与非空包都必须能被检出）
+            bool scriptTamper = false;
+            try
+            {
+                var info = SecureGamePackage.Open(built.GamePackagePath);
+                if (!StoneEngine.Script.Packaging.ScriptPackageReader.TryRead(spak, info.DataKey, out _, out _))
+                    scriptTamper = true;
+            }
+            catch (InvalidDataException) { scriptTamper = true; }
+            Check(scriptTamper, "MB34 篡改脚本包（或错误 key）→ 解密校验失败", "-");
+        }
+    }
+
+    // ---------- 6) legacy(null) 全量模块：仍走安全三包，且不裁剪 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "legacy");
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbLegacy" + mbSuffix, null);
+        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
+        Check(built.Success && built.EnabledModules == null && built.ExcludedModules.Count == 0
+              && MbNames(built.OutputDirectory) == string.Join(",", new[]
+                  {
+                      PlayBuildPaths.SafeProjectName(project.Name) + ".exe",
+                      PlayBuildPaths.SafeProjectName(project.Name) + ".gpkg",
+                      PlayBuildPaths.SafeProjectName(project.Name) + ".spak",
+                  }.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)),
+            "MB35 legacy(null) 仍输出安全三包且不裁剪", string.Join(" | ", built.Errors));
+        if (built.Success)
+        {
+            var engine = SecureEngineBundle.ReadInfo(built.ExecutablePath);
+            Check(engine.EntryPaths.Contains("StoneEngine.AI.dll") && engine.EntryPaths.Contains("StoneEngine.Save.dll")
+                  && engine.EntryPaths.Contains("StoneEngine.Audio.dll") && engine.EntryPaths.Contains("StoneEngine.GUI.dll"),
+                "MB36 legacy 引擎包保留全量模块", "-");
+            string assets = MbExtractAssets(built, "legacy");
+            string engineDir = MbExtractEngine(built, "legacy");
+            var manifest = GameProjectManifest.Load(Path.Combine(assets, "game.json"));
+            Check(manifest.EnabledModules == null, "MB37 legacy game.json 不写 EnabledModules", "-");
+            Check(GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir).Ok,
+                "MB38 legacy 解包旧基线校验通过", "-");
         }
     }
 }
@@ -16372,6 +16567,126 @@ finally
     try { if (moduleBuildTmp != null && Directory.Exists(moduleBuildTmp)) Directory.Delete(moduleBuildTmp, true); } catch { }
 }
 Console.WriteLine(fail == moduleBuildBase ? "MODULEBUILD_ALL_PASS" : $"MODULEBUILD_FAILED={fail - moduleBuildBase}");
+
+// ===== 渲染分辨率 / 虚拟分辨率=实际窗口（task-20）=====
+int renderResBase = fail;
+Console.WriteLine("--- render resolution ---");
+try
+{
+    void RrExpect(Size2 actual, int w, int h, string label)
+        => Check(actual.Width == w && actual.Height == h, "RR " + label, $"{actual.Width}x{actual.Height} (期望 {w}x{h})");
+
+    var rrSurface = new Size2(1280, 720);
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Native", 0.5f, 360), 1280, 720, "Native=表面（忽略 scale/height）");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Scale", 0.5f, 0), 640, 360, "Scale 50%");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Scale", 0.75f, 0), 960, 540, "Scale 75%");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Scale", 1.5f, 0), 1920, 1080, "Scale 150%");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "FixedHeight", 1f, 360), 640, 360, "FixedHeight 360p");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "FixedHeight", 1f, 540), 960, 540, "FixedHeight 540p");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "FixedHeight", 1f, 720), 1280, 720, "FixedHeight 720p");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "FixedHeight", 1f, 1080), 1920, 1080, "FixedHeight 1080p");
+    RrExpect(RenderResolutionMath.Compute(new Size2(1600, 1000), "FixedHeight", 1f, 540), 864, 540,
+        "FixedHeight 非16:9 宽度按表面宽高比推导");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Bogus", 0.5f, 360), 1280, 720, "未知模式回退 Native");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "FixedHeight", 1f, 100), 1280, 720, "FixedHeight 高度<180 回退 Native");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "FixedHeight", 1f, 0), 1280, 720, "FixedHeight 高度=0 回退 Native");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Scale", 0f, 0), 1280, 720, "Scale=0 回退 1");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Scale", 10f, 0), 5120, 2880, "Scale 超上限夹到 4.0");
+    RrExpect(RenderResolutionMath.Compute(rrSurface, "Scale", 0.1f, 0), 320, 180, "Scale 低于下限夹到 0.25");
+    Check(RenderResolutionMath.NormalizeMode(null) == "Native" && RenderResolutionMath.NormalizeMode("fixedheight") == "FixedHeight",
+        "RR 模式归一化（未知→Native/大小写不敏感）", "-");
+
+    // 窗口配置：VirtualWidth/Height 只读派生=WindowWidth/Height；不落盘；旧 JSON 旧值忽略。
+    var rrWindow = new GameWindowSettings { WindowWidth = 800, WindowHeight = 450 };
+    Check(rrWindow.VirtualWidth == 800 && rrWindow.VirtualHeight == 450,
+        "RR GameWindowSettings.Virtual* 只读派生=Window", $"{rrWindow.VirtualWidth}x{rrWindow.VirtualHeight}");
+    string rrWindowJson = System.Text.Json.JsonSerializer.Serialize(rrWindow);
+    Check(!rrWindowJson.Contains("VirtualWidth") && !rrWindowJson.Contains("VirtualHeight"),
+        "RR VirtualWidth/Height JsonIgnore 不落盘", rrWindowJson.Replace("\n", " ").Substring(0, Math.Min(120, rrWindowJson.Length)));
+    var rrLegacyWindow = System.Text.Json.JsonSerializer.Deserialize<GameWindowSettings>(
+        "{\"VirtualWidth\":320,\"VirtualHeight\":180,\"WindowWidth\":800,\"WindowHeight\":450}")!;
+    rrLegacyWindow.Normalize();
+    Check(rrLegacyWindow.VirtualWidth == 800 && rrLegacyWindow.VirtualHeight == 450 && rrLegacyWindow.WindowWidth == 800,
+        "RR 旧工程 VirtualWidth/Height 读取忽略，派生=Window", $"{rrLegacyWindow.VirtualWidth}x{rrLegacyWindow.VirtualHeight}");
+    var rrClamped = new GameWindowSettings { WindowWidth = 10, WindowHeight = 20 };
+    rrClamped.Normalize();
+    Check(rrClamped.WindowWidth == 1280 && rrClamped.WindowHeight == 720
+          && rrClamped.VirtualWidth == 1280 && rrClamped.VirtualHeight == 720,
+        "RR Normalize 窗口夹取 + 虚拟派生", $"{rrClamped.WindowWidth}x{rrClamped.WindowHeight}");
+
+    // RenderingSettings / Snapshot 持久化往返与旧 JSON 兼容。
+    var rrBackup = RenderingSettingsSnapshot.From(RenderingSettings.Current);
+    try
+    {
+        var rrDefault = new RenderingSettingsSnapshot();
+        Check(rrDefault.RenderResolutionMode == "Native" && Math.Abs(rrDefault.RenderResolutionScale - 1f) < 1e-6f
+              && rrDefault.RenderResolutionHeight == 720,
+            "RR Snapshot 默认 = Native/1.0/720", $"{rrDefault.RenderResolutionMode}/{rrDefault.RenderResolutionScale}/{rrDefault.RenderResolutionHeight}");
+        var rrLegacySnap = System.Text.Json.JsonSerializer.Deserialize<RenderingSettingsSnapshot>(
+            "{\"ColorSpace\":\"SrgbLegacy\",\"HdrEnabled\":true,\"Exposure\":1}")!;
+        Check(rrLegacySnap.RenderResolutionMode == "Native",
+            "RR 旧 JSON 缺渲染分辨率字段 → Native", rrLegacySnap.RenderResolutionMode);
+
+        var rrCurrent = RenderingSettings.Current;
+        rrCurrent.RenderResolutionMode = "Scale";
+        rrCurrent.RenderResolutionScale = 0.75f;
+        rrCurrent.RenderResolutionHeight = 540;
+        var rrSnap = RenderingSettingsSnapshot.From(rrCurrent);
+        Check(rrSnap.RenderResolutionMode == "Scale" && Math.Abs(rrSnap.RenderResolutionScale - 0.75f) < 1e-5f
+              && rrSnap.RenderResolutionHeight == 540,
+            "RR Snapshot.From 往返（Scale/0.75/540）", $"{rrSnap.RenderResolutionMode}/{rrSnap.RenderResolutionScale}/{rrSnap.RenderResolutionHeight}");
+        rrCurrent.RenderResolutionMode = "Native";
+        rrCurrent.RenderResolutionScale = 1f;
+        rrCurrent.RenderResolutionHeight = 720;
+        rrSnap.ApplyTo(rrCurrent);
+        Check(rrCurrent.RenderResolutionMode == "Scale" && Math.Abs(rrCurrent.RenderResolutionScale - 0.75f) < 1e-5f
+              && rrCurrent.RenderResolutionHeight == 540,
+            "RR Snapshot.ApplyTo 往返（Scale/0.75/540）", $"{rrCurrent.RenderResolutionMode}/{rrCurrent.RenderResolutionScale}/{rrCurrent.RenderResolutionHeight}");
+
+        var rrProbe = new RenderingSettings();
+        new RenderingSettingsSnapshot { RenderResolutionMode = "FixedHeight", RenderResolutionHeight = 100 }.ApplyTo(rrProbe);
+        Check(rrProbe.RenderResolutionMode == "Native" && rrProbe.RenderResolutionHeight == 720,
+            "RR FixedHeight 高度<180 经 ApplyTo 回退 Native/720", $"{rrProbe.RenderResolutionMode}/{rrProbe.RenderResolutionHeight}");
+        rrProbe.RenderResolutionMode = "Bogus";
+        rrProbe.RenderResolutionScale = 0f;
+        rrProbe.RenderResolutionHeight = 0;
+        rrProbe.NormalizeRenderResolution();
+        Check(rrProbe.RenderResolutionMode == "Native" && Math.Abs(rrProbe.RenderResolutionScale - 1f) < 1e-6f
+              && rrProbe.RenderResolutionHeight == 720,
+            "RR 非法字段 NormalizeRenderResolution → Native/1.0/720", $"{rrProbe.RenderResolutionMode}/{rrProbe.RenderResolutionScale}/{rrProbe.RenderResolutionHeight}");
+
+        // .smgproj → PlayBuildPlanner → game.json（manifest）自动携带渲染分辨率字段。
+        rrCurrent.RenderResolutionMode = "FixedHeight";
+        rrCurrent.RenderResolutionHeight = 540;
+        rrCurrent.RenderResolutionScale = 0.75f;
+        var rrProject = new EditorProject
+        {
+            Name = "RRProbe",
+            RootPath = Path.GetTempPath(),
+            Scenes = new List<string> { "Main.scene.json" },
+            EntryScene = "Main.scene.json",
+        };
+        var rrManifest = PlayBuildPlanner.CreateManifest(rrProject, "Main.scene.json");
+        Check(rrManifest.Rendering.RenderResolutionMode == "FixedHeight"
+              && rrManifest.Rendering.RenderResolutionHeight == 540
+              && Math.Abs(rrManifest.Rendering.RenderResolutionScale - 0.75f) < 1e-5f,
+            "RR PlayBuildPlanner.CreateManifest 自动带入渲染分辨率字段",
+            $"{rrManifest.Rendering.RenderResolutionMode}/{rrManifest.Rendering.RenderResolutionScale}/{rrManifest.Rendering.RenderResolutionHeight}");
+        Check(rrManifest.Window.VirtualWidth == rrManifest.Window.WindowWidth
+              && rrManifest.Window.VirtualHeight == rrManifest.Window.WindowHeight,
+            "RR manifest.Window 虚拟派生=窗口（旧字段不独立）",
+            $"{rrManifest.Window.VirtualWidth}x{rrManifest.Window.VirtualHeight} vs {rrManifest.Window.WindowWidth}x{rrManifest.Window.WindowHeight}");
+    }
+    finally
+    {
+        rrBackup.ApplyTo(RenderingSettings.Current);
+    }
+}
+catch (Exception ex)
+{
+    Check(false, "RR 渲染分辨率测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == renderResBase ? "RENDERRES_ALL_PASS" : $"RENDERRES_FAILED={fail - renderResBase}");
 
 internal sealed class GuiEventProbeDispatcher : StoneEngine.GUI.IGuiEventDispatcher
 {

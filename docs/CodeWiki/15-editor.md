@@ -82,6 +82,13 @@ src/Editor/StoneEngine.Editor/
 - **编辑态只改草稿，不修改 live 组件**；F6 预览开始时快照编辑态并应用配置，停止后恢复。
 - 预览运行中修改会立即应用到当前预览；停止仍恢复编辑态。
 - 支持“保存到工程 / 应用工程保存值 / 恢复引擎默认”。
+- **渲染管线 → 渲染分辨率（世界层，task-20）**：选择 `原生（跟随窗口，100%）` / `比例缩放（Scale，25%–400%，快捷 50/75/100/150/200%）` /
+  `固定高度（FixedHeight，≥180，快捷 360p/540p/720p/1080p）`；实时显示「窗口表面 W×H → 世界渲染 W2×H2（百分比）」。
+  只影响世界层离屏 RT（含后处理）；**UI 始终后置叠加、不进入世界 RT、不受渲染分辨率影响**（Player 的 GUI 布局画布=GUI 资产设计尺寸、按 Desktop 呈现缩放到窗口，见 `23-render-resolution.md`）。改动写 `RenderingSettings.Current` 即时生效，
+  保存/F5 经 `RenderingSettingsSnapshot.From` 自动写入 `.smgproj.Rendering` / `game.json.rendering`。详见 `23-render-resolution.md`。
+- **运行设置面板**（`UI/ProjectSettingsPanel.cs`）：「窗口（初始窗口大小）」只保留窗口标题、`初始窗口宽/高`、允许缩放、垂直同步、全屏、
+  全屏硬件切换、图形配置、目标帧率；**不再暴露虚拟分辨率/适配模式**（运行期虚拟分辨率/后备缓冲始终=实际窗口；Player 随拖拽/全屏自动跟随）。
+  画面清晰度/性能请到「引擎设置 → 渲染管线 → 渲染分辨率」调整。
 
 详见 `18-engine-settings.md`。
 
@@ -693,6 +700,10 @@ TileMap 的"特殊"不只是属性：它还要**在场景视口里就地编辑�
 | `ViewportPanel` | `RegisterTexture(_viewportTarget)` + `ImGui.Image(...)`；自检截帧前 `SetNextWindowFocus` 保证其在最前 |
 | overlay（网格/Gizmo/拾取框） | 画进 RT，与场景同坐标系，保证像素对齐 |
 
+> task-20 口径：Editor 构造后 `AutoVirtualResolution=false`（保持既有编辑/F6 设计分辨率口径：`PlayWindow.WindowWidth/Height`）；
+> 编辑态世界相机空间仍取 `CameraBoundsOverride=视口 RT`，渲染分辨率按视口 RT 套用（Native=RT 尺寸 / Scale / FixedHeight）；F6 仍按设计分辨率信箱进视口。
+> Player 才是 `AutoVirtualResolution=true`（虚拟=实际窗口）。详见 `23-render-resolution.md`。
+
 ### 输入分流（阶段 B/C，★ 新架构的正确性节点）
 
 不能再用 `WantCaptureMouse` 判断——视口本身也是 ImGui 窗口，鼠标悬停即 `WantCaptureMouse=true`，
@@ -1102,7 +1113,8 @@ StoneEngine.Editor.exe --build <工程目录或 .smgproj> [--config Debug|Releas
 
 - `Editor/Play/HeadlessBuild.cs`：解析工程/入口/构建配置 → 组件注册表（与编辑器同源扫描）→
   `PlayBuildService.Build`；不建窗口；退出码 0/1/2；最后一行 `HEADLESS_BUILD_PASS` / `HEADLESS_BUILD_FAIL`。
-- 输出 `<工程>/Builds/<Config>/<项目名>/`，可直接接 Player `--validate` / `--smoke=N`。
+- 输出 `<工程>/Builds/<Config>/<项目名>/` 的三个受保护包（`.exe`/`.gpkg`/`.spak`）；
+  可直接执行 `<项目名>.exe --validate` / `--smoke=N`（Launcher 透传并解包到受控缓存）。
 
 #### 主题 XML 资产 / 富文本工具栏 / 页条拖拽 / DPI / 脚本化输入（第七轮）
 

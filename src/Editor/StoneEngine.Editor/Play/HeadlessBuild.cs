@@ -106,6 +106,18 @@ namespace StoneEngine.Editor.Play
                     ? PlayBuildPaths.ConfigurationName
                     : string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase) ? "Release" : "Debug";
 
+                // Headless 构建不走 EditorApp.ApplyProjectRenderingSettings：先把工程持久化的渲染分辨率
+                // 同步到运行时，否则 PlayBuildPlanner.CreateManifest 会用 Current 的默认值覆盖 project.Rendering，
+                // 导致 .smgproj 里配置的 Scale/FixedHeight 在 --build 出的 game.json 中丢失。
+                if (project.Rendering != null)
+                {
+                    RenderingSettings runtimeRendering = RenderingSettings.Current;
+                    runtimeRendering.RenderResolutionMode = project.Rendering.RenderResolutionMode;
+                    runtimeRendering.RenderResolutionScale = project.Rendering.RenderResolutionScale;
+                    runtimeRendering.RenderResolutionHeight = project.Rendering.RenderResolutionHeight;
+                    runtimeRendering.NormalizeRenderResolution();
+                }
+
                 BuildProfile profile = ResolveProfile(project, profileName);
                 GameProjectManifest manifest = PlayBuildPlanner.CreateManifest(project, entryRelative);
 
@@ -142,9 +154,13 @@ namespace StoneEngine.Editor.Play
                     Console.WriteLine("HEADLESS_BUILD_FAIL");
                     return 1;
                 }
-                Console.WriteLine($"[构建] 完成：{result.OutputDirectory}");
+                Console.WriteLine($"[构建] 完成（安全三包）：{result.OutputDirectory}");
                 if (!string.IsNullOrEmpty(result.ExecutablePath))
-                    Console.WriteLine($"[构建] 可执行：{result.ExecutablePath}");
+                    Console.WriteLine($"[构建] 引擎包 + 启动器：{result.ExecutablePath}");
+                if (!string.IsNullOrEmpty(result.GamePackagePath))
+                    Console.WriteLine($"[构建] 游戏资产包：{result.GamePackagePath}");
+                if (!string.IsNullOrEmpty(result.ScriptPackagePath))
+                    Console.WriteLine($"[构建] 脚本包：{result.ScriptPackagePath}");
                 Console.WriteLine("HEADLESS_BUILD_PASS");
                 return 0;
             }

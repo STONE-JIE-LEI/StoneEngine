@@ -11,6 +11,12 @@
 - 「最近的项目」：显示最近打开的工程，可单独移除或清空列表。
 - 新建快捷键：`Ctrl+Shift+N`。
 
+> **项目创建的唯一入口就是上述编辑器向导**：`StoneEngine.Scaffold` 已移除 `new`/`create`/`init`/`all`
+> （调用会提示「请通过 StoneEngine Editor 新建项目」并返回非 0）；`templates/` 下的工程仅作演示/回归，
+> **不是创建入口**：`.smgproj` 示例（AIDemo / 2d-TestProject / Fruit Ninja）用编辑器「打开项目…」打开，
+> `EmptyProject` / `EngineFunctionTestProject` 是可用 `dotnet build` 构建的历史独立宿主示例。详见 [12-tools.md](12-tools.md) 与
+> [21-engine-module-config.md](21-engine-module-config.md)。
+
 最近项目由 `RecentProjectsStore` 保存到：
 
 ```text
@@ -63,11 +69,12 @@ Content，再刷新目录并绑定。已位于 Content 内的文件直接按现�
 
 ## 3. 工程文件格式版本
 
-`.smgproj` 包含 `FormatVersion`，当前 `CurrentFormatVersion = 1`：
+`.smgproj` 包含 `FormatVersion`，当前 `CurrentFormatVersion = 2`（v2 新增 `EnabledModules` 引擎功能模块清单）：
 
 - 保存时写入当前版本；
 - 读取旧文件时缺少版本按兼容旧格式处理；
 - 高于当前版本的未来文件被拒绝，避免旧编辑器静默写坏新工程。
+- v1 旧文件没有 `EnabledModules` → 兼容语义为启用全部模块；新工程向导写入显式模块闭包列表。
 
 ## 4. 构建环境
 

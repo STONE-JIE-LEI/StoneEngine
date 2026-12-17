@@ -61,6 +61,20 @@
   ```
   物理重力/像素米、粒子全局参数、输入层开关等因此先于场景生效。
 
+### 渲染分辨率（渲染管线页，task-20）
+
+「引擎设置 → 渲染管线 → 渲染分辨率（世界层）」不写 `EngineSettings.Components`，而是直接改
+`RenderingSettings.Current`（与 Tonemap/曝光/光照同理）：
+
+- `RenderResolutionMode`：`Native`（默认，=窗口/表面尺寸）/ `Scale`（表面 × 0.25–4.0）/ `FixedHeight`（≥180，宽按表面宽高比）；
+  UI 提供原生/比例 50–200%/固定高度 360p/540p/720p/1080p 快捷与实时「窗口表面 → 世界渲染（百分比）」显示。
+- 仅影响世界层离屏 RT（含后处理）；**UI 后置叠加、不进入世界 RT、不受渲染分辨率影响**（Player GUI 以 GUI 资产设计尺寸排版、按 Desktop 呈现缩放到窗口）。
+- 改动即时生效（`EngineGame.GetRenderResolutionFor` 每帧读取；`RenderManager` 下一帧按新尺寸重建世界 RT）。
+- 持久化：保存按钮/Ctrl+Alt+S 经 `SaveRenderingSettingsToProject`、F5 经 `PlayBuildPlanner.CreateManifest`，都走
+  `RenderingSettingsSnapshot.From(RenderingSettings.Current)` → `.smgproj.Rendering` / `game.json.rendering`；
+  打开工程由 `ApplyProjectRenderingSettings` 写回；Player 在 `SceneProjectGame` 构造时 `manifest.Rendering.ApplyTo`（早于 RenderManager 构造）。
+- 旧工程/旧清单缺字段 = `Native`；非法值由 `RenderResolutionMath.Normalize*` / `NormalizeRenderResolution` 安全回退（详见 `23-render-resolution.md`）。
+
 ## 4. 粒子总系统
 
 `StoneEngine.Particles.ParticleWorld` 是新增的全局 GameComponent：
@@ -87,4 +101,6 @@
 - `StoneEngine.ConsoleVerify`：`ENGINESETTINGS_ALL_PASS`（捕获/应用/补默认/JSON/清单/元数据）。
 - 编辑器 `--selfcheck`：断言 `Describe` 包含场景/物理/音频/粒子/输入/脚本组件，默认快照非空；
   第 50 帧打开引擎设置面板冒烟绘制 8 帧。
+- task-20：`RENDERRES_ALL_PASS`（ConsoleVerify：Native/Scale/FixedHeight 计算、Snapshot/旧 JSON、manifest 自动带字段、Virtual 派生/JsonIgnore）；
+  编辑器 `SelfCheckRenderResolutionAndAutoWindow`（`--selfcheck`）：规则/Snapshot/实际世界 RT/UI 不受影响/AutoVirtualResolution。
 - 手工：F6 修改重力/音量/粒子参数观察生效；停止后编辑态恢复；F5 输出 `game.json` 含配置。

@@ -103,12 +103,15 @@ namespace StoneEngine.Editor.UI
                     double ratio = (double)nb / px.Length;
                     var rm2 = _app.RenderManager as StoneEngine.Rendering.RenderManager;
                     var actScene = _app.Scenes?.Current;
+                    StoneEngine.Core.Size2 vpRenderRes = _app.GetRenderResolutionFor(
+                        new StoneEngine.Core.Size2(rt.Width, rt.Height));
                     Console.WriteLine(
                         $"[视口诊断] RT={rt.Width}x{rt.Height} 非黑={ratio:P1} | PresentTarget={(rm2?.PresentTarget != null ? "OK" : "null")} " +
                         $"| 目标尺寸={(rm2?.PresentTarget != null ? $"{rm2.PresentTarget.Width}x{rm2.PresentTarget.Height}" : "-")} " +
                         $"| PresentRectInTarget={(rm2 != null ? rm2.PresentRectInTarget.ToString() : "-")} " +
                         $"| 活动场景={actScene?.GetType().Name ?? "null"} 根节点数={actScene?.Nodes?.Root?.Children?.Count ?? -1} " +
                         $"| 虚拟分辨率={_app.VirtualResolution.Width}x{_app.VirtualResolution.Height} " +
+                        $"| 渲染分辨率={vpRenderRes.Width}x{vpRenderRes.Height} " +
                         $"| 适配={_app.AdapterMode} | 面板内容区={w}x{h}");
                     // ★ 硬断言（2026-12-11 改口径）：设计分辨率<b>不再</b>要求等于视口 RT 尺寸。
                     //   视口面板可以是任意比例，世界 RT 按设计宽高比信箱缩放进它（与 Player 同一条公式）；
@@ -209,9 +212,13 @@ namespace StoneEngine.Editor.UI
                         var rmHud = _app.RenderManager as StoneEngine.Rendering.RenderManager;
                         var liveHud = _app.GuiPreview.Desktop;
                         var designHud = _app.VirtualResolution;
+                        StoneEngine.Core.Size2 hudRender = _app.ViewportTarget is { } hudRt
+                            ? _app.GetRenderResolutionFor(new StoneEngine.Core.Size2(hudRt.Width, hudRt.Height))
+                            : default(StoneEngine.Core.Size2);
                         var hud = new System.Text.StringBuilder();
                         hud.AppendLine($"视口RT={(_app.ViewportTarget == null ? "-" : $"{_app.ViewportTarget.Width}x{_app.ViewportTarget.Height}")} 面板={w}x{h} 窗口={_app.Window.ClientBounds.Width}x{_app.Window.ClientBounds.Height}");
                         hud.AppendLine($"呈现矩形={(rmHud == null ? "-" : rmHud.PresentRectInTarget.ToString())} 设计={designHud.Width}x{designHud.Height}");
+                        hud.AppendLine($"渲染分辨率={(hudRender.Width > 0 ? $"{hudRender.Width}x{hudRender.Height}" : "-")}（世界层；UI 原生 1:1）");
                         if (liveHud != null)
                         {
                             var p = liveHud.Presentation;

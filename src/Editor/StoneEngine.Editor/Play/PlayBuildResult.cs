@@ -61,11 +61,20 @@ namespace StoneEngine.Editor.Play
         /// <summary>引擎包 + 游戏包分发包目录（Distribution=Packages 时）。</summary>
         public string DistributionDirectory { get; init; } = string.Empty;
 
-        /// <summary>引擎包 .sepkg 路径。</summary>
+        /// <summary>引擎包路径（安全三包模式 = &lt;SafeName&gt;.exe 自解压引擎包）。</summary>
         public string EnginePackagePath { get; init; } = string.Empty;
 
-        /// <summary>游戏包 .segpkg 路径。</summary>
+        /// <summary>兼容别名：引擎包 + 启动器 exe（同 <see cref="EnginePackagePath"/>）。</summary>
+        public string EngineBundlePath => EnginePackagePath;
+
+        /// <summary>游戏资产包 .gpkg 路径。</summary>
         public string GamePackagePath { get; init; } = string.Empty;
+
+        /// <summary>兼容别名：游戏资产包（同 <see cref="GamePackagePath"/>）。</summary>
+        public string GameAssetPackagePath => GamePackagePath;
+
+        /// <summary>脚本包 .spak 路径（独立第三包）。</summary>
+        public string ScriptPackagePath { get; init; } = string.Empty;
 
         /// <summary>
         /// 本次构建有效启用的引擎模块 ID（有效闭包，稳定顺序）。

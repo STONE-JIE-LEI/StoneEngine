@@ -165,6 +165,9 @@ namespace StoneEngine.Editor.UI
             StoneEngine.Core.RenderingSettings s = StoneEngine.Core.RenderingSettings.Current;
             var rm = _app.RenderManager as StoneEngine.Rendering.RenderManager;
 
+            // ---------- ⓪ 渲染分辨率（task-20：世界层 RT 内部分辨率；UI 原生 1:1 不受影响） ----------
+            DrawRenderResolutionSection(s);
+
             // ---------- ① 色彩管线（全局） ----------
             if (ImGuiNET.ImGui.CollapsingHeader("色彩管线（全局）###render_pipeline", ImGuiTreeNodeFlags.DefaultOpen))
             {
@@ -354,6 +357,106 @@ namespace StoneEngine.Editor.UI
             }
 
             ImGuiNET.ImGui.TextDisabled("保存后：F5 构建会把当前设置写入 game.json，Player 启动时应用。");
+        }
+
+        /// <summary>
+        /// 渲染分辨率 UI（task-20）：Native / Scale（0.25–4.0）/ FixedHeight（≥180，快捷 360p/540p/720p/1080p）。
+        /// <para>
+        /// 直接写 <see cref="StoneEngine.Core.RenderingSettings.Current"/>（与曝光/色彩设置同一约定）：
+        /// <see cref="StoneEngine.EngineGame.GetRenderResolutionFor"/> 实时读取 ⇒ 下一帧世界 RT 生效；
+        /// 「保存渲染设置到工程」/Ctrl+Alt+S/F5 快照经 <c>RenderingSettingsSnapshot.From</c> 自动带入 .smgproj/game.json。
+        /// 只影响世界层（场景/后处理）；UI 仍按窗口原生像素后置绘制，不受渲染分辨率影响。
+        /// </para>
+        /// </summary>
+        private void DrawRenderResolutionSection(StoneEngine.Core.RenderingSettings s)
+        {
+            if (!ImGuiNET.ImGui.CollapsingHeader("渲染分辨率（世界层）###render_resolution", ImGuiTreeNodeFlags.DefaultOpen))
+                return;
+            ImGuiNET.ImGui.Indent();
+
+            string mode = StoneEngine.Core.RenderResolutionMath.NormalizeMode(s.RenderResolutionMode);
+            string[] modes = { "原生（跟随窗口，100%）", "比例缩放（Scale）", "固定高度（FixedHeight）" };
+            int modeIndex = mode == StoneEngine.Core.RenderResolutionMath.ModeScale ? 1
+                : mode == StoneEngine.Core.RenderResolutionMath.ModeFixedHeight ? 2 : 0;
+            if (ImGuiNET.ImGui.Combo("渲染分辨率模式", ref modeIndex, modes, modes.Length))
+            {
+                s.RenderResolutionMode = modeIndex == 1 ? StoneEngine.Core.RenderResolutionMath.ModeScale
+                    : modeIndex == 2 ? StoneEngine.Core.RenderResolutionMath.ModeFixedHeight
+                    : StoneEngine.Core.RenderResolutionMath.ModeNative;
+                if (s.RenderResolutionMode == StoneEngine.Core.RenderResolutionMath.ModeFixedHeight
+                    && StoneEngine.Core.RenderResolutionMath.NormalizeFixedHeight(s.RenderResolutionHeight) <= 0)
+                    s.RenderResolutionHeight = 720;
+                s.NormalizeRenderResolution();
+                mode = s.RenderResolutionMode;
+            }
+
+            if (mode == StoneEngine.Core.RenderResolutionMath.ModeScale)
+            {
+                float scale = StoneEngine.Core.RenderResolutionMath.NormalizeScale(s.RenderResolutionScale);
+                float percent = scale * 100f;
+                if (ImGuiNET.ImGui.SliderFloat("渲染比例", ref percent,
+                        StoneEngine.Core.RenderResolutionMath.MinScale * 100f,
+                        StoneEngine.Core.RenderResolutionMath.MaxScale * 100f, "%.0f%%"))
+                {
+                    s.RenderResolutionScale = StoneEngine.Core.RenderResolutionMath.NormalizeScale(percent / 100f);
+                    s.NormalizeRenderResolution();
+                }
+                foreach (float preset in new[] { 0.5f, 0.75f, 1f, 1.5f, 2f })
+                {
+                    ImGuiNET.ImGui.SameLine();
+                    if (ImGuiNET.ImGui.SmallButton($"{preset * 100f:0}%##rr_scale_{preset:0.00}"))
+                    {
+                        s.RenderResolutionMode = StoneEngine.Core.RenderResolutionMath.ModeScale;
+                        s.RenderResolutionScale = preset;
+                        s.NormalizeRenderResolution();
+                    }
+                }
+                ImGuiNET.ImGui.TextDisabled("随窗口 resize 跟随（50% = 世界按窗口一半分辨率渲染后放大；>100% 为超采样）。");
+            }
+            else if (mode == StoneEngine.Core.RenderResolutionMath.ModeFixedHeight)
+            {
+                int height = StoneEngine.Core.RenderResolutionMath.NormalizeFixedHeight(s.RenderResolutionHeight);
+                if (height <= 0) height = 720;
+                if (ImGuiNET.ImGui.DragInt("渲染高度(px)", ref height, 4f, 180, 4320))
+                {
+                    s.RenderResolutionHeight = Math.Clamp(height, StoneEngine.Core.RenderResolutionMath.MinFixedHeight, 4320);
+                    s.NormalizeRenderResolution();
+                }
+                foreach (int preset in new[] { 360, 540, 720, 1080 })
+                {
+                    ImGuiNET.ImGui.SameLine();
+                    if (ImGuiNET.ImGui.SmallButton($"{preset}p##rr_h_{preset}"))
+                    {
+                        s.RenderResolutionMode = StoneEngine.Core.RenderResolutionMath.ModeFixedHeight;
+                        s.RenderResolutionHeight = preset;
+                        s.NormalizeRenderResolution();
+                    }
+                }
+                ImGuiNET.ImGui.TextDisabled("固定渲染高度（≥180），宽度按窗口宽高比自动推导；窗口 resize 时渲染目标保持该高度。");
+            }
+            else
+            {
+                ImGuiNET.ImGui.TextDisabled("原生：世界渲染分辨率 = 当前窗口/表面尺寸（100%，默认）。");
+            }
+
+            // 实时显示：工程窗口表面（设计分辨率/初始窗口）→ 世界渲染尺寸/百分比；编辑视口另有实际 PresentTarget 口径。
+            StoneEngine.Core.Size2 surface = new(_app.VirtualResolution.Width, _app.VirtualResolution.Height);
+            if (surface.Width <= 0 || surface.Height <= 0)
+                surface = new StoneEngine.Core.Size2(1280, 720);
+            StoneEngine.Core.Size2 render = _app.GetRenderResolutionFor(surface);
+            float actualPercent = surface.Width > 0 ? render.Width * 100f / surface.Width : 100f;
+            ImGuiNET.ImGui.TextDisabled(
+                $"窗口表面 {surface.Width}×{surface.Height} → 世界渲染 {render.Width}×{render.Height}（{actualPercent:0}%）");
+            if (_app.ViewportTarget is { } vt && vt.Width > 0 && vt.Height > 0
+                && (vt.Width != surface.Width || vt.Height != surface.Height))
+            {
+                StoneEngine.Core.Size2 viewRender = _app.GetRenderResolutionFor(
+                    new StoneEngine.Core.Size2(vt.Width, vt.Height));
+                ImGuiNET.ImGui.TextDisabled($"编辑视口 RT {vt.Width}×{vt.Height} → 世界渲染 {viewRender.Width}×{viewRender.Height}");
+            }
+            ImGuiNET.ImGui.TextDisabled("只影响场景/世界层（含后处理）；UI 始终按窗口原生像素后置绘制（1:1，不缩放、不受影响）。");
+            ImGuiNET.ImGui.TextDisabled("虚拟分辨率/后备缓冲始终 = 实际窗口大小（Player 拖拽/全屏自动跟随），无需配置。");
+            ImGuiNET.ImGui.Unindent();
         }
 
         private void DrawTarget(EngineSettingsTarget target, EngineSettings settings)

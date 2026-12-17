@@ -107,3 +107,4 @@ rb.LinearDamping = 18f;
 
 参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/TilemapChunkStressTestScene.cs`
 （玩家 RigidBody2D + WASD 物理移动）、`2DSideScrollingDemoScene.cs`。
+示例工程仅供演示/回归，不是项目创建入口（创建统一走 StoneEngine Editor 新建项目向导）。

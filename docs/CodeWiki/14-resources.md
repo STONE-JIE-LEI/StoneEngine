@@ -110,8 +110,8 @@ rm.Register<MyConfig>("config", "Data/config.json", new JsonLoader<MyConfig>());
 Texture2D tex = rm.Load<Texture2D>("player");
 ```
 
-模板工程（`templates/EmptyProject/MyGame.cs`、`EngineFunctionTestProject/2d-windows-dx11/Demo.cs`）
-均已注册 `ResourceManagerInitializer`，可直接照上例使用。
+编辑器宿主、Player 宿主与示例工程（`templates/EmptyProject/GameEntry.cs`、`templates/EngineFunctionTestProject/2d-windows-dx11/Demo.cs`）
+均已注册 `ResourceManagerInitializer`，可直接照上例使用（示例工程仅供演示/回归，不是项目创建入口）。
 
 ### 3.3 注册 / 加载 / 卸载完整流程
 
@@ -433,11 +433,13 @@ s.SourceRectangle = new Rectangle(region.X, region.Y, region.Width, region.Heigh
 | **Assets → 输出拷贝** | `<None Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />`（BeastKing 即此模式）| 由 MSBuild 托管拷贝的松散文件 | 相对 uri |
 | **嵌入资源** | `<EmbeddedResource Include="Assets\UIThemes\**\*.xml" />` | 体积小、防篡改、单文件化 | `res://Assembly/Name` / `res:Name` |
 
-> **空模板约定**：`templates/EmptyProject/EmptyProject.csproj` 里
-> `<None Remove="Content\**" />` 把 `Content/` 从嵌入/拷贝中排除 —— 引擎默认 `Content/`
-> 是**运行时松散目录**（便于替换素材/做 Mod），相对 uri 的资产就放在
-> `<exe目录>/Content/...`（`EngineGame.RunningDirectory` = `AppContext.BaseDirectory`）。
-> UIThemes/Scenes 则由 `Directory.Build.targets` 作为嵌入资源编入程序集。
+> **内容目录约定**：游戏工程统一由 StoneEngine Editor「新建项目」向导创建，资源放在
+> `<工程根>/Data/Content`；F5 构建时由 `PlayBuildService` 复制到输出目录的 `Content/`
+> （引擎默认 `Content/` 是**运行时松散目录**，相对 uri 的资产就放在 `<exe目录>/Content/...`，
+> 其中 `EngineGame.RunningDirectory` = `AppContext.BaseDirectory`）。
+> 历史独立宿主示例 `templates/EmptyProject/EmptyProject.csproj` 仍保留
+> `<None Remove="Content\**" />` 约定（`Content/` 不嵌入/不拷贝，UIThemes/Scenes 由
+> `Directory.Build.targets` 嵌入），仅作演示/回归，**不是项目创建入口**。
 
 ### 12.2 不需要 XNA / mgcb 编译管线
 
@@ -450,7 +452,9 @@ Debug/Release 一视同仁）：
   `EmbeddedResource` 嵌入 `StoneEngine.Rendering` 程序集 —— 改 `.fx` 后直接 `dotnet build` 即可，
   无需再手动跑脚本。
 - **游戏工程**：`Content/Shaders/**/*.fx` 构建时自动编译到 `bin/Content/Shaders/` 同名 `.mgfxo`
-  （工程只需 Import 共享 props/targets，模板与 `scaffold new` 产物已默认接入）。
+  （编辑器 F5 构建由 `PlayBuildService` 自动编译工程 `Content/Shaders/**/*.fx`；历史模板
+  `EmptyProject`/`EngineFunctionTestProject` 通过共享 props/targets 接入；`Scaffold new` 已移除，
+  无需手工 Import 或运行脚本）。
 - **失败降级**：构建时编译失败默认仅高亮警告不中断（`StoneEngineShaderCompileFatal` 可切严格）；
   Debug 构建会把编译器运行包（`StoneEngineBuildTools\mgfxc\`）随输出投放，供运行时缺失产物时
   即时编译兜底；Release 不投放（玩家包零编译器）。失败最终统一按"资源异常"警告回退。

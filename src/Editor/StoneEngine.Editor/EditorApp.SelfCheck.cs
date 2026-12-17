@@ -1456,10 +1456,10 @@ public sealed partial class EditorApp : EngineGame
 	{
 		var settings = new StoneEngine.Runtime.GameWindowSettings
 		{
-			VirtualWidth = 1280, VirtualHeight = 720,
 			WindowWidth = 1600, WindowHeight = 900,
 		};
 		settings.Normalize();
+		// task-20：VirtualWidth/Height 为只读派生（= WindowWidth/Height；不再写入 JSON）。
 		if (settings.VirtualWidth != settings.WindowWidth || settings.VirtualHeight != settings.WindowHeight)
 		{
 			throw new InvalidOperationException(
@@ -1493,6 +1493,229 @@ public sealed partial class EditorApp : EngineGame
 			Console.WriteLine($"[SelfCheck] 一致性 PASS：virtual==window={settings.VirtualWidth}x{settings.VirtualHeight}（无 UIDesktop，指针部分跳过）");
 		}
 	}
+
+	/// <summary>
+	/// task-20：渲染分辨率（Native/Scale/FixedHeight）纯规则 + Snapshot 往返 + 实际世界 RT 尺寸 + UI 不受影响 +
+	/// AutoVirtualResolution（虚拟=实际窗口）自检。全程保存/恢复 RenderingSettings.Current 与 Editor 的 VirtualResolution。
+	/// </summary>
+	private void SelfCheckRenderResolutionAndAutoWindow()
+	{
+		static void Expect(StoneEngine.Core.Size2 actual, int w, int h, string label)
+		{
+			if (actual.Width != w || actual.Height != h)
+				throw new InvalidOperationException(
+					$"[SelfCheck] 渲染分辨率计算失败（{label}）：期望 {w}x{h}，实际 {actual.Width}x{actual.Height}");
+		}
+
+		// ---------- 1) 纯计算：Native / Scale / FixedHeight / 非法回退 ----------
+		var surface = new StoneEngine.Core.Size2(1280, 720);
+		Expect(RenderResolutionMath.Compute(surface, "Native", 0.5f, 360), 1280, 720, "Native 忽略 scale/height");
+		Expect(RenderResolutionMath.Compute(surface, "Scale", 0.5f, 0), 640, 360, "Scale 50%");
+		Expect(RenderResolutionMath.Compute(surface, "Scale", 0.75f, 0), 960, 540, "Scale 75%");
+		Expect(RenderResolutionMath.Compute(surface, "Scale", 1.5f, 0), 1920, 1080, "Scale 150%");
+		Expect(RenderResolutionMath.Compute(surface, "FixedHeight", 1f, 360), 640, 360, "FixedHeight 360p");
+		Expect(RenderResolutionMath.Compute(surface, "FixedHeight", 1f, 540), 960, 540, "FixedHeight 540p");
+		Expect(RenderResolutionMath.Compute(surface, "FixedHeight", 1f, 1080), 1920, 1080, "FixedHeight 1080p");
+		Expect(RenderResolutionMath.Compute(new StoneEngine.Core.Size2(1600, 1000), "FixedHeight", 1f, 540), 864, 540,
+			"FixedHeight 非 16:9 宽度按窗口宽高比推导");
+		Expect(RenderResolutionMath.Compute(surface, "Bogus", 0.5f, 360), 1280, 720, "未知模式回退 Native");
+		Expect(RenderResolutionMath.Compute(surface, "FixedHeight", 1f, 100), 1280, 720, "FixedHeight 高度<180 回退 Native");
+		Expect(RenderResolutionMath.Compute(surface, "Scale", 0f, 0), 1280, 720, "Scale=0 回退 1");
+		Expect(RenderResolutionMath.Compute(surface, "Scale", 10f, 0), 5120, 2880, "Scale 超上限夹到 4.0");
+
+		StoneEngine.Core.RenderingSettings current = StoneEngine.Core.RenderingSettings.Current;
+		StoneEngine.Core.RenderingSettingsSnapshot backup = StoneEngine.Core.RenderingSettingsSnapshot.From(current);
+		try
+		{
+			// ---------- 2) Snapshot 往返 / 旧 JSON 缺字段=Native / 非法 FixedHeight 回退 ----------
+			var baseline = new StoneEngine.Core.RenderingSettingsSnapshot();
+			if (baseline.RenderResolutionMode != RenderResolutionMath.ModeNative
+				|| Math.Abs(baseline.RenderResolutionScale - 1f) > 1e-6f || baseline.RenderResolutionHeight != 720)
+				throw new InvalidOperationException("[SelfCheck] 渲染分辨率默认值应为 Native/1.0/720");
+			var legacy = System.Text.Json.JsonSerializer.Deserialize<StoneEngine.Core.RenderingSettingsSnapshot>(
+				"{\"ColorSpace\":\"SrgbLegacy\",\"HdrEnabled\":true,\"Exposure\":1}")!;
+			if (legacy.RenderResolutionMode != RenderResolutionMath.ModeNative)
+				throw new InvalidOperationException("[SelfCheck] 旧 JSON 缺渲染分辨率字段应回退 Native");
+
+			current.RenderResolutionMode = RenderResolutionMath.ModeScale;
+			current.RenderResolutionScale = 0.75f;
+			current.RenderResolutionHeight = 540;
+			StoneEngine.Core.RenderingSettingsSnapshot snap = StoneEngine.Core.RenderingSettingsSnapshot.From(current);
+			if (snap.RenderResolutionMode != RenderResolutionMath.ModeScale
+				|| Math.Abs(snap.RenderResolutionScale - 0.75f) > 1e-5f || snap.RenderResolutionHeight != 540)
+				throw new InvalidOperationException("[SelfCheck] 渲染分辨率 Snapshot.From 往返失败");
+
+			current.RenderResolutionMode = RenderResolutionMath.ModeNative;
+			current.RenderResolutionScale = 1f;
+			current.RenderResolutionHeight = 720;
+			snap.ApplyTo(current);
+			if (current.RenderResolutionMode != RenderResolutionMath.ModeScale
+				|| Math.Abs(current.RenderResolutionScale - 0.75f) > 1e-5f || current.RenderResolutionHeight != 540)
+				throw new InvalidOperationException("[SelfCheck] 渲染分辨率 Snapshot.ApplyTo 往返失败");
+
+			// 用独立的临时 RenderingSettings 验证「非法 FixedHeight 经 ApplyTo 回退 Native」，避免污染当前色彩/光照设置。
+			var probe = new StoneEngine.Core.RenderingSettings();
+			new StoneEngine.Core.RenderingSettingsSnapshot
+			{
+				RenderResolutionMode = RenderResolutionMath.ModeFixedHeight,
+				RenderResolutionHeight = 100,
+			}.ApplyTo(probe);
+			if (probe.RenderResolutionMode != RenderResolutionMath.ModeNative || probe.RenderResolutionHeight != 720)
+				throw new InvalidOperationException("[SelfCheck] FixedHeight 高度<180 经 ApplyTo 应回退 Native/720");
+
+			// ---------- 3) EngineGame.GetRenderResolutionFor / RenderScale 兼容映射 ----------
+			current.RenderResolutionMode = RenderResolutionMath.ModeScale;
+			current.RenderResolutionScale = 0.5f;
+			current.RenderResolutionHeight = 720;
+			Expect(GetRenderResolutionFor(surface), 640, 360, "EngineGame.GetRenderResolutionFor(Scale 0.5)");
+			if (Math.Abs(RenderScale - 0.5f) > 1e-5f)
+				throw new InvalidOperationException($"[SelfCheck] RenderScale getter 应为 0.5，实际 {RenderScale}");
+			RenderScale = 1.5f;
+			if (current.RenderResolutionMode != RenderResolutionMath.ModeScale
+				|| Math.Abs(current.RenderResolutionScale - 1.5f) > 1e-5f)
+				throw new InvalidOperationException("[SelfCheck] RenderScale setter 应映射到 Scale 模式/1.5");
+			Expect(GetRenderResolutionFor(surface), 1920, 1080, "RenderScale=1.5 → Scale 150%");
+
+			// ---------- 4) 真实世界 RT 尺寸（RenderManager.LastWorldRenderResolution）+ UI 布局/呈现不受影响 ----------
+			// selfcheck 此处首帧 ImGui 尚未绘制视口 → ViewportTarget 可能为空：临时建一个视口 RT 验证真实世界 RT，
+			// 结束后 Release 还原（不影响后续 ViewportPanel 的正常创建）。
+			bool tempViewport = false;
+			if (ViewportTarget == null)
+			{
+				EnsureViewportTarget(640, 360);
+				tempViewport = true;
+			}
+			try
+			{
+				if (ViewportTarget is { } vt && RenderManager is StoneEngine.Rendering.RenderManager rm)
+				{
+					try
+					{
+					StoneEngine.GUI.Desktop? uiDesktop = null;
+					if (Scenes?.Current is StoneEngine.Scene uiScene)
+					{
+						foreach (StoneEngine.Nodes.Node uiNode in StoneEngine.Scene.EnumerateAllNodesRecursive(uiScene))
+						{
+							uiDesktop = uiNode.GetComponent<StoneEngine.GUI.UIDesktop>()?.Desktop;
+							if (uiDesktop != null) break;
+						}
+					}
+					int uiW = uiDesktop?.Width ?? -1;
+					int uiH = uiDesktop?.Height ?? -1;
+					float uiSx = uiDesktop?.Presentation.ScaleX ?? -1f;
+					float uiSy = uiDesktop?.Presentation.ScaleY ?? -1f;
+					StoneEngine.Core.Size2 vpSize = new(vt.Width, vt.Height);
+
+					current.RenderResolutionMode = RenderResolutionMath.ModeScale;
+					current.RenderResolutionScale = 0.5f;
+					current.NormalizeRenderResolution();
+					StoneEngine.Core.Size2 expectScale = GetRenderResolutionFor(vpSize);
+					RenderViewportNow();
+					if (rm.LastWorldRenderResolution != expectScale)
+						throw new InvalidOperationException(
+							$"[SelfCheck] Scale 50% 世界 RT 尺寸不符：期望 {expectScale.Width}x{expectScale.Height}，" +
+							$"实际 {rm.LastWorldRenderResolution.Width}x{rm.LastWorldRenderResolution.Height}");
+					// 呈现矩形（世界 blit + UI 共用的落位）不应随渲染分辨率改变。
+					Microsoft.Xna.Framework.Rectangle presentBefore = rm.PresentRectInTarget;
+
+					current.RenderResolutionMode = RenderResolutionMath.ModeFixedHeight;
+					current.RenderResolutionHeight = 360;
+					current.NormalizeRenderResolution();
+					StoneEngine.Core.Size2 expectFixed = GetRenderResolutionFor(vpSize);
+					RenderViewportNow();
+					if (rm.LastWorldRenderResolution != expectFixed)
+						throw new InvalidOperationException(
+							$"[SelfCheck] FixedHeight 360 世界 RT 尺寸不符：期望 {expectFixed.Width}x{expectFixed.Height}，" +
+							$"实际 {rm.LastWorldRenderResolution.Width}x{rm.LastWorldRenderResolution.Height}");
+					if (expectFixed.Height != 360)
+						throw new InvalidOperationException($"[SelfCheck] FixedHeight 360 世界 RT 高度应=360，实际 {expectFixed.Height}");
+					if (rm.PresentRectInTarget != presentBefore)
+						throw new InvalidOperationException(
+							$"[SelfCheck] 渲染分辨率变化不应改变呈现矩形：之前 {presentBefore}，现在 {rm.PresentRectInTarget}");
+
+					current.RenderResolutionMode = RenderResolutionMath.ModeNative;
+					current.NormalizeRenderResolution();
+					RenderViewportNow();
+					if (rm.LastWorldRenderResolution != vpSize)
+						throw new InvalidOperationException(
+							$"[SelfCheck] Native 世界 RT 应=视口 RT {vpSize.Width}x{vpSize.Height}，" +
+							$"实际 {rm.LastWorldRenderResolution.Width}x{rm.LastWorldRenderResolution.Height}");
+					if (rm.PresentRectInTarget != presentBefore)
+						throw new InvalidOperationException(
+							$"[SelfCheck] 渲染分辨率变化不应改变呈现矩形（Native）：之前 {presentBefore}，现在 {rm.PresentRectInTarget}");
+
+					if (uiDesktop != null)
+					{
+						if (uiDesktop.Width != uiW || uiDesktop.Height != uiH
+							|| Math.Abs(uiDesktop.Presentation.ScaleX - uiSx) > 1e-4f
+							|| Math.Abs(uiDesktop.Presentation.ScaleY - uiSy) > 1e-4f)
+							throw new InvalidOperationException(
+								"[SelfCheck] 渲染分辨率变化不应影响 UI 设计画布/呈现（Desktop 尺寸或 Presentation 被改变）");
+					}
+					Console.WriteLine(
+						$"[SelfCheck] 渲染分辨率真实 RT PASS：视口 {vpSize.Width}x{vpSize.Height} → " +
+						$"Scale50%={expectScale.Width}x{expectScale.Height} / FixedHeight360={expectFixed.Width}x{expectFixed.Height} / Native={vpSize.Width}x{vpSize.Height}；" +
+						$"呈现矩形={presentBefore} 未受影响；UI {(uiDesktop == null ? "无 UIDesktop（跳过 Desktop 断言，呈现矩形已验证）" : "设计画布/呈现未受渲染分辨率影响")}");
+					}
+					finally
+					{
+						backup.ApplyTo(current);
+						RenderViewportNow();
+					}
+				}
+				else
+				{
+					backup.ApplyTo(current);
+					Console.WriteLine("[SelfCheck] 渲染分辨率真实 RT 断言跳过（无 ViewportTarget/RenderManager）");
+				}
+			}
+			finally
+			{
+				if (tempViewport) ReleaseViewportTarget();
+			}
+
+			// ---------- 5) AutoVirtualResolution：默认/Editor=实际 BackBuffer；关闭时保持原设计分辨率 ----------
+			bool oldAuto = AutoVirtualResolution;
+			StoneEngine.Core.Size2 oldVirtual = VirtualResolution;
+			try
+			{
+				AutoVirtualResolution = false;
+				VirtualResolution = new StoneEngine.Core.Size2(oldVirtual.Width + 7, oldVirtual.Height + 5);
+				StoneEngine.Core.Size2 sentinel = VirtualResolution;
+				SyncVirtualResolutionToBackBuffer();
+				if (VirtualResolution != sentinel)
+					throw new InvalidOperationException("[SelfCheck] AutoVirtualResolution=false 时不得改写 VirtualResolution");
+
+				AutoVirtualResolution = true;
+				SyncVirtualResolutionToBackBuffer();
+				int bw = GraphicsDevice.PresentationParameters.BackBufferWidth;
+				int bh = GraphicsDevice.PresentationParameters.BackBufferHeight;
+				if (VirtualResolution.Width != bw || VirtualResolution.Height != bh)
+					throw new InvalidOperationException(
+						$"[SelfCheck] Auto 同步失败：VirtualResolution={VirtualResolution.Width}x{VirtualResolution.Height}，" +
+						$"实际 BackBuffer={bw}x{bh}");
+				Console.WriteLine(
+					$"[SelfCheck] 虚拟=实际窗口 PASS：BackBuffer {bw}x{bh} → VirtualResolution {VirtualResolution.Width}x{VirtualResolution.Height}" +
+					$"（Auto=true 同步；Editor Auto=false 时保持设计分辨率 {oldVirtual.Width}x{oldVirtual.Height}）");
+			}
+			finally
+			{
+				AutoVirtualResolution = oldAuto;
+				VirtualResolution = oldVirtual;
+				SyncVirtualResolutionToBackBuffer();   // Auto 恢复为 false 时为 no-op
+				RenderViewportNow();
+			}
+
+			Console.WriteLine(
+				"[SelfCheck] 渲染分辨率规则 PASS：Native=表面；Scale 50/75/150%；FixedHeight 360/540/1080 + 非16:9 按比例；" +
+				"非法模式/高度<180/Scale≤0 安全回退；Snapshot 往返与旧 JSON 缺字段=Native");
+		}
+		finally
+		{
+			backup.ApplyTo(current);
+		}
+	}
+
 	private void SelfCheckBuiltinFontUnified()
 	{
 		byte[] bytes = StoneEngine.Rendering.Text.FontLoader.LoadBuiltinFontBytes();
@@ -2399,6 +2622,7 @@ public sealed partial class EditorApp : EngineGame
 			SelfCheckStencilScope();           // 阶段 4-3：Write→Test 模板遮罩 + 反向断言
 			SelfCheckMsdfFallback();                // MSDF：缺字检测（回退到位图）
 			SelfCheckWindowAndPointerConsistency();  // 3/4/5：虚拟分辨率=窗口、指针缩放=1
+			SelfCheckRenderResolutionAndAutoWindow(); // task-20：渲染分辨率 Native/Scale/FixedHeight + 真实 RT + 虚拟=实际窗口(Auto)
 			SelfCheckBuiltinFontUnified();     // 内置字体：编辑器/游戏/Player 同一份思源黑体 TTF
 			SelfCheckIndependentViewCamera();  // 独立取景：override 生效/还原 + 视锥不被跳过
 			SelfCheckCanvasSnapAnchors();
@@ -2853,8 +3077,13 @@ public sealed partial class EditorApp : EngineGame
 				camComp.Rotation = 0f;
 				camComp.Origin = Microsoft.Xna.Framework.Vector2.Zero;
 				Microsoft.Xna.Framework.Rectangle b = camComp.Bounds;
+				// task-20/13：编辑视口 RT（CameraBoundsOverride）与设计分辨率（VirtualResolution）可不同尺寸；
+				// 取景框以 Bounds 中心居中、尺寸=VirtualResolution（GetDesignFrameBounds），期望值必须按它算，
+				// 不能假设 Bounds == 设计分辨率（旧断言在视口 RT≠VR 时会因整数中心四舍五入差 0.25px 误报）。
+				Microsoft.Xna.Framework.Rectangle frame = camComp.GetDesignFrameBounds();
 				Microsoft.Xna.Framework.Vector2[] corners = CameraGizmo.ComputeViewportCorners(camComp);
-				Microsoft.Xna.Framework.Vector2 expectedTL = new Microsoft.Xna.Framework.Vector2(300f, 200f) - new Microsoft.Xna.Framework.Vector2(b.Width, b.Height) / 4f;
+				Microsoft.Xna.Framework.Vector2 expectedTL = new Microsoft.Xna.Framework.Vector2(300f, 200f)
+					+ new Microsoft.Xna.Framework.Vector2(frame.Left - b.Width / 2, frame.Top - b.Height / 2) / 2f;
 				if (Microsoft.Xna.Framework.Vector2.Distance(corners[0], expectedTL) > 0.01f)
 				{
 					throw new InvalidOperationException($"[SelfCheck] 相机视口四角几何错误：左上={corners[0]}，期望={expectedTL}（VR={b.Width}×{b.Height}）");
@@ -2863,11 +3092,11 @@ public sealed partial class EditorApp : EngineGame
 				float maxX = corners.Max((Microsoft.Xna.Framework.Vector2 vector) => vector.X);
 				float minY = corners.Min((Microsoft.Xna.Framework.Vector2 vector) => vector.Y);
 				float maxY = corners.Max((Microsoft.Xna.Framework.Vector2 vector) => vector.Y);
-				if (MathF.Abs(maxX - minX - (float)b.Width / 2f) > 0.01f || MathF.Abs(maxY - minY - (float)b.Height / 2f) > 0.01f)
+				if (MathF.Abs(maxX - minX - (float)frame.Width / 2f) > 0.01f || MathF.Abs(maxY - minY - (float)frame.Height / 2f) > 0.01f)
 				{
-					throw new InvalidOperationException($"[SelfCheck] 相机视口世界尺寸错误：{maxX - minX:0.##}×{maxY - minY:0.##}，期望 {(float)b.Width / 2f:0.##}×{(float)b.Height / 2f:0.##}");
+					throw new InvalidOperationException($"[SelfCheck] 相机视口世界尺寸错误：{maxX - minX:0.##}×{maxY - minY:0.##}，期望 {(float)frame.Width / 2f:0.##}×{(float)frame.Height / 2f:0.##}");
 				}
-				Console.WriteLine($"[SelfCheck] 相机视口包围盒 PASS：CanEdit 认领 + 调度注册 + 视口世界四角几何（VR={b.Width}×{b.Height}，Zoom=2 ⇒ 世界取景 {(float)b.Width / 2f:0.#}×{(float)b.Height / 2f:0.#}）");
+				Console.WriteLine($"[SelfCheck] 相机视口包围盒 PASS：CanEdit 认领 + 调度注册 + 视口世界四角几何（设计取景 {frame.Width}×{frame.Height} / Bounds {b.Width}×{b.Height}，Zoom=2 ⇒ 世界取景 {(float)frame.Width / 2f:0.#}×{(float)frame.Height / 2f:0.#}）");
 			}
 			finally
 			{

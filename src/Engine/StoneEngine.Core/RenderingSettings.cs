@@ -60,6 +60,25 @@ namespace StoneEngine.Core
         /// <summary>曝光倍数（tonemap 之前乘到颜色上；1 = 不调整）。</summary>
         public float Exposure { get; set; } = 1f;
 
+        /// <summary>
+        /// <b>渲染分辨率模式</b>（task-20）：<c>Native</c>（默认，= 实际窗口表面）/ <c>Scale</c>（按比例）/
+        /// <c>FixedHeight</c>（固定高度，宽度按窗口宽高比推导）。只作用于世界层离屏 RT，UI 仍按窗口原生像素绘制。
+        /// <para>渲染分辨率随 .smgproj / game.json 的 <c>rendering</c> 节点持久化；旧文件缺字段 → Native。</para>
+        /// </summary>
+        public string RenderResolutionMode { get; set; } = RenderResolutionMath.ModeNative;
+
+        /// <summary>
+        /// <c>Scale</c> 模式下的渲染比例（0.25–4.0；默认 1.0）。随窗口 resize 跟随。
+        /// 例如 0.5 = 世界层按窗口一半分辨率渲染后放大；2.0 = 超采样。
+        /// </summary>
+        public float RenderResolutionScale { get; set; } = 1f;
+
+        /// <summary>
+        /// <c>FixedHeight</c> 模式下的渲染高度（≥180；默认 720）。宽度 = 高度 × 窗口宽高比（自动推导）；
+        /// 窗口 resize 时渲染目标保持该高度（渲染密度随窗口变）。非法值回退 Native。
+        /// </summary>
+        public int RenderResolutionHeight { get; set; } = 720;
+
         /// <summary>是否启用模板缓冲（阶段 4；默认关闭）。</summary>
         public bool StencilEnabled { get; set; }
 
@@ -110,12 +129,31 @@ namespace StoneEngine.Core
             HdrEnabled = true;
             Tonemap = TonemapMode.Reinhard;
             Exposure = 1f;
+            RenderResolutionMode = RenderResolutionMath.ModeNative;
+            RenderResolutionScale = 1f;
+            RenderResolutionHeight = 720;
             StencilEnabled = false;
             DirectionalShadowDistance = 512;
             AmbientLightEnabled = false;
             AmbientLightColor = new Color(25, 25, 25);
             PseudoNormalStrength = 0f;
             ShadowQuality = "Soft";
+        }
+
+        /// <summary>
+        /// 归一化渲染分辨率三字段（Mode 非法 → Native；Scale 归一化；FixedHeight 高度非法 → Native 回退并复位 720）。
+        /// Snapshot.ApplyTo / 构建保存 / 测试共用的唯一规则入口。
+        /// </summary>
+        public void NormalizeRenderResolution()
+        {
+            string mode = RenderResolutionMath.NormalizeMode(RenderResolutionMode);
+            float scale = RenderResolutionMath.NormalizeScale(RenderResolutionScale);
+            int height = RenderResolutionMath.NormalizeFixedHeight(RenderResolutionHeight);
+            if (mode == RenderResolutionMath.ModeFixedHeight && height <= 0)
+                mode = RenderResolutionMath.ModeNative;
+            RenderResolutionMode = mode;
+            RenderResolutionScale = scale;
+            RenderResolutionHeight = height > 0 ? height : 720;
         }
     }
 }

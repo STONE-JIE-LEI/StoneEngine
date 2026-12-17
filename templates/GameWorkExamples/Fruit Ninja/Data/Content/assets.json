@@ -1,0 +1,10 @@
+{
+  "basePath": "",
+  "assets": [
+    {
+      "name": "assets",
+      "type": "string",
+      "uri": "assets.json"
+    }
+  ]
+}
