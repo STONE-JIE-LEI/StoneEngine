@@ -284,6 +284,11 @@ namespace StoneEngine.Editor.UI
                         fallbackColor, 3f);
                 }
 
+                // 原生文本徽标（C#/JSON/XML/FX）：不依赖低分辨率位图，在任意缩放下保持清晰。
+                string? badge = EditorFileIconCatalog.BadgeFor(entry.Name, entry.IsDirectory);
+                if (badge != null)
+                    EditorIconBadge.Draw(drawList, badge, new System.Numerics.Vector2(iconX, iconY), iconSize);
+
                 float textX = iconX + iconSize + MathF.Max(4f, fontSize * 0.32f);
                 float textY = rowStart.Y + (rowHeight - fontHeight) * 0.5f;
                 drawList.AddText(new System.Numerics.Vector2(textX, textY), textColor, entry.Name);

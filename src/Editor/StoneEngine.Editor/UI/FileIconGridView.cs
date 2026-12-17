@@ -53,6 +53,9 @@ namespace StoneEngine.Editor.UI
         /// <summary>文件右键菜单内容（EndPopup 由本类负责）。</summary>
         public Action<FileTreeEntry>? ContextMenuContent { get; set; }
 
+        /// <summary>在文件网格的空白处右键（或空文件夹）时的菜单内容；用于新建文件/文件夹等。</summary>
+        public Action? ContextMenuEmpty { get; set; }
+
         /// <summary>文件格子绘制完成后调用；可注册拖拽源。</summary>
         public Action<FileTreeEntry>? DragSource { get; set; }
 
@@ -101,6 +104,7 @@ namespace StoneEngine.Editor.UI
             if (_files.Count == 0)
             {
                 ImGuiNET.ImGui.TextDisabled("（此文件夹没有文件）");
+                DrawEmptyContextMenu();
                 return;
             }
 
@@ -179,6 +183,11 @@ namespace StoneEngine.Editor.UI
                             ImGuiNET.ImGui.GetColorU32(ImGuiCol.TextDisabled), 4f);
                     }
 
+                    // 原生文本徽标（C#/JSON/XML/FX），右下角绘制；缩放后仍清晰。
+                    string? badge = EditorFileIconCatalog.BadgeFor(entry.Name, entry.IsDirectory);
+                    if (badge != null)
+                        EditorIconBadge.Draw(drawList, badge, new Vector2(iconX, iconY), iconSize);
+
                     string label = Ellipsize(entry.Name, cellW - 8f);
                     Vector2 textSize = ImGuiNET.ImGui.CalcTextSize(label);
                     float textX = min.X + (cellW - textSize.X) * 0.5f;
@@ -210,6 +219,18 @@ namespace StoneEngine.Editor.UI
             float totalH = rows * (cellH + gap) + 4f;
             ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(origin.X, origin.Y + totalH));
             ImGuiNET.ImGui.Dummy(new Vector2(1f, 1f));
+            DrawEmptyContextMenu();
+        }
+
+        private void DrawEmptyContextMenu()
+        {
+            if (ContextMenuEmpty == null) return;
+            if (ImGuiNET.ImGui.BeginPopupContextWindow("##file_grid_empty_ctx",
+                    ImGuiPopupFlags.MouseButtonRight | ImGuiPopupFlags.NoOpenOverItems))
+            {
+                try { ContextMenuEmpty(); }
+                finally { ImGuiNET.ImGui.EndPopup(); }
+            }
         }
 
         private void EnsureLoaded()

@@ -30,10 +30,16 @@
 - **图标化文件/内容资源管理器**：重写「内容」与「项目文件」面板为 Unity 风格两栏（左栏只显示文件夹
   层级展开/折叠；右栏只以“大图标 + 图标下方名称”的网格显示当前文件夹下的文件，不显示子文件夹），
   支持懒加载、选中、双击打开、右键、拖拽；详情/纹理预览栏已删除；默认底部 tabs 高度调为 34%。
-- 编辑器图标系统：`src/Editor/Resources` 的文件夹/文本/C#/JSON/XML/FX 图标映射，未知格式与引擎特殊格式
+- 编辑器图标系统：`src/Editor/Resources` 的文件夹/文本/引擎 Logo 映射，未知格式与引擎特殊格式
   回退 `stone_engine_logo.png`；`stone_engine_logo_icon.ico` 嵌入 Editor/SelfCheck/Launcher/Player exe，
   并在编辑器启动时通过 `WM_SETICON` 设置窗口/任务栏图标（快捷方式继承 exe 图标）。
-- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI10）。
+- 文件/文件夹右键快捷操作：新建文件夹/文件、重命名、删除；新建/重命名带模态输入框与重名/非法字符/越界校验；
+  删除必须二次确认，并经 `Microsoft.VisualBasic.FileIO.FileSystem` 移入系统回收站（不是永久删除），
+  `Content`/工程根目录禁止重命名与删除。
+- 图标精简：删除 `csharp_script_file_icon.png` / `json_file_icon.png` / `xml_file_icon.png` / `fx_file_icon.png`
+  四张低分辨率位图；C#/JSON/XML/FX 统一使用 `text_file_icon.png`，改由 ImGui 原生文本徽标
+  （`C#`/`JSON`/`XML`/`FX`）绘制在图标右下角；引擎特殊格式仍回退 `stone_engine_logo.png`。
+- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI12）。
 
 ### 修复
 

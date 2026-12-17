@@ -26,6 +26,7 @@ namespace StoneEngine.Editor.UI
         private readonly Action<string>? _openGuiEditor;
         private readonly Action<string>? _openCompositeEditor;
         private readonly Action<string>? _openThemeEditor;
+        private readonly FileOperationDialog _dialogs;
 
         private FileTreeView? _folders;        // 左栏：仅文件夹层级
         private FileIconGridView? _files;       // 右栏：当前文件夹下的文件大图标网格
@@ -51,6 +52,7 @@ namespace StoneEngine.Editor.UI
             _openGuiEditor = openGuiEditor;
             _openCompositeEditor = openCompositeEditor;
             _openThemeEditor = openThemeEditor;
+            _dialogs = new FileOperationDialog("content_fileop") { Completed = OnFileOperationCompleted };
         }
 
         public void Draw()
@@ -88,6 +90,7 @@ namespace StoneEngine.Editor.UI
                     0.14f, 0.38f);
                 ImGuiNET.ImGui.SameLine();
                 BeginChildPane("##assetfiles", System.Numerics.Vector2.Zero, DrawFilesPane);
+                _dialogs.Draw();
             }
             finally
             {
@@ -131,6 +134,7 @@ namespace StoneEngine.Editor.UI
                     OnSelected = OnFileGridSelected,
                     OnActivated = OnTreeActivated,
                     ContextMenuContent = OnTreeContextMenu,
+                    ContextMenuEmpty = OnGridEmptyContextMenu,
                     DragSource = OnTreeDragSource,
                     Tooltip = TreeTooltip,
                 };
@@ -195,7 +199,7 @@ namespace StoneEngine.Editor.UI
             bool canDelete = _selected != null;
             if (!canDelete) ImGuiNET.ImGui.BeginDisabled();
             if (ImGuiNET.ImGui.Button("删除选中") && canDelete)
-                DeleteSelected();
+                RequestDeleteSelected();
             if (!canDelete) ImGuiNET.ImGui.EndDisabled();
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("折叠全部"))
@@ -433,6 +437,57 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.CloseCurrentPopup();
             }
 
+            // ---- 文件/文件夹快捷操作（新建 / 重命名 / 删除到回收站）----
+            bool isRoot = isDir && entry.RelativePath.Length == 0;
+            ImGuiNET.ImGui.Separator();
+            if (isDir)
+            {
+                if (ImGuiNET.ImGui.MenuItem("新建文件夹"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestNewFolder(fullPath, _treeRoot);
+                }
+                if (ImGuiNET.ImGui.MenuItem("新建文件"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestNewFile(fullPath, _treeRoot);
+                }
+                if (!isRoot && ImGuiNET.ImGui.MenuItem("重命名文件夹"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestRename(fullPath, _treeRoot);
+                }
+                if (!isRoot && ImGuiNET.ImGui.MenuItem("删除文件夹（移到回收站）"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestDelete(fullPath, _treeRoot);
+                }
+            }
+            else
+            {
+                if (ImGuiNET.ImGui.MenuItem("新建文件夹"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestNewFolder(_selectedFolder, _treeRoot);
+                }
+                if (ImGuiNET.ImGui.MenuItem("新建文件"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestNewFile(_selectedFolder, _treeRoot);
+                }
+                if (ImGuiNET.ImGui.MenuItem("重命名文件"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestRename(fullPath, _treeRoot);
+                }
+                if (ImGuiNET.ImGui.MenuItem("删除文件（移到回收站）"))
+                {
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                    _dialogs.RequestDelete(fullPath, _treeRoot);
+                }
+            }
+            ImGuiNET.ImGui.Separator();
+
             if (isDir && ImGuiNET.ImGui.MenuItem("打开文件夹"))
             {
                 OpenFolder(fullPath);
@@ -445,10 +500,31 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.CloseCurrentPopup();
             }
 
-            if (!isDir && ImGuiNET.ImGui.MenuItem("删除文件"))
+        }
+
+        /// <summary>文件网格空白处右键：在当前文件夹新建文件/文件夹。</summary>
+        private void OnGridEmptyContextMenu()
+        {
+            if (ImGuiNET.ImGui.MenuItem("新建文件夹"))
             {
                 ImGuiNET.ImGui.CloseCurrentPopup();
-                DeleteSelected();
+                _dialogs.RequestNewFolder(_selectedFolder, _treeRoot);
+            }
+            if (ImGuiNET.ImGui.MenuItem("新建文件"))
+            {
+                ImGuiNET.ImGui.CloseCurrentPopup();
+                _dialogs.RequestNewFile(_selectedFolder, _treeRoot);
+            }
+            ImGuiNET.ImGui.Separator();
+            if (ImGuiNET.ImGui.MenuItem("在文件资源管理器中打开"))
+            {
+                RevealInExplorer(_selectedFolder);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            if (ImGuiNET.ImGui.MenuItem("复制路径"))
+            {
+                ImGuiNET.ImGui.SetClipboardText(_selectedFolder);
+                ImGuiNET.ImGui.CloseCurrentPopup();
             }
         }
 
@@ -494,12 +570,77 @@ namespace StoneEngine.Editor.UI
                        string.Equals(a.RelativePath, rel, StringComparison.OrdinalIgnoreCase));
         }
 
-        private void DeleteSelected()
+        /// <summary>工具栏「删除选中」：走统一确认对话框 + 回收站，不直接永久删除。</summary>
+        private void RequestDeleteSelected()
         {
-            if (_selected == null || _selected.Length == 0) return;
-            string relative = _selected;
-            _app.DeleteAsset(relative);
-            _selected = null;
+            string? full = GetSelectedFullPath();
+            if (full == null || _selected == null || _selected.Length == 0) return;
+            if (File.Exists(full) || Directory.Exists(full))
+                _dialogs.RequestDelete(full, _treeRoot);
+        }
+
+        /// <summary>新建/重命名/删除完成后同步左栏选中文件夹、右栏内容根与文件选中。</summary>
+        private void OnFileOperationCompleted(FileOperationResult result)
+        {
+            if (_app.Project == null) return;
+            string contentDir = _app.Project.ContentDir;
+            string oldPath = result.OldPath ?? string.Empty;
+            string newPath = result.NewPath ?? string.Empty;
+
+            switch (result.Kind)
+            {
+                case FileOperationKind.NewFolder:
+                    if (newPath.Length > 0)
+                    {
+                        _folders?.Expand(Path.GetDirectoryName(newPath) ?? contentDir);
+                        _selectedFolder = newPath;
+                        _selected = null;
+                    }
+                    break;
+                case FileOperationKind.NewFile:
+                    if (newPath.Length > 0)
+                    {
+                        _selectedFolder = Path.GetDirectoryName(newPath) ?? contentDir;
+                        _selected = RelativeToContent(newPath);
+                    }
+                    break;
+                case FileOperationKind.Rename:
+                    if (newPath.Length > 0)
+                    {
+                        if (result.IsDirectory)
+                        {
+                            if (string.Equals(_selectedFolder, oldPath, StringComparison.OrdinalIgnoreCase))
+                                _selectedFolder = newPath;
+                            else if (_selectedFolder.StartsWith(oldPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                                _selectedFolder = newPath + _selectedFolder[oldPath.Length..];
+                            _folders?.Expand(Path.GetDirectoryName(newPath) ?? contentDir);
+                        }
+                        else
+                        {
+                            string? selectedFull = _selected != null ? GetSelectedFullPath() : null;
+                            if (selectedFull != null && string.Equals(selectedFull, oldPath, StringComparison.OrdinalIgnoreCase))
+                                _selected = RelativeToContent(newPath);
+                        }
+                    }
+                    break;
+                case FileOperationKind.Delete:
+                    if (result.IsDirectory)
+                    {
+                        if (string.Equals(_selectedFolder, oldPath, StringComparison.OrdinalIgnoreCase)
+                            || _selectedFolder.StartsWith(oldPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string parent = Path.GetDirectoryName(oldPath) ?? contentDir;
+                            _selectedFolder = Directory.Exists(parent) ? parent : contentDir;
+                        }
+                    }
+                    _selected = null;
+                    break;
+            }
+
+            _app.RefreshCatalog();
+            if (!Directory.Exists(_selectedFolder)) _selectedFolder = contentDir;
+            if (_files != null && !string.Equals(_files.RootPath, _selectedFolder, StringComparison.OrdinalIgnoreCase))
+                ConfigureFileGridRoot();
             RefreshViews();
         }
 

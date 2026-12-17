@@ -1327,6 +1327,10 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   工具栏：导入资源 / 刷新 / 在资源管理器中打开 / 删除选中（仅文件）/ 折叠全部。
 - `ProjectExplorerPanel`：左栏根为工程根目录，右栏初始为工程根下的文件网格；默认隐藏 `.git`/`.vs` 等隐藏项与 `bin`/`obj`/`Builds` 等生成目录，
   工具栏「显示隐藏/生成目录」可切换；场景可双击/右键在标签页打开。
+- **右键文件操作**：左栏文件夹、右栏文件以及网格空白处均有「新建文件夹 / 新建文件 / 重命名 / 删除」快捷项；
+  新建/重命名用 `UI/FileOperationDialog.cs` 的 ImGui 模态框（自动聚焦名称输入、Enter 确认、Esc 取消、重名/非法字符/
+  越界路径校验）；删除必须经过确认对话框，**通过 `Microsoft.VisualBasic.FileIO.FileSystem` 移入系统回收站**，
+  不提供永久删除回退；`Content`/工程根目录禁止重命名与删除。文件操作完成后自动刷新左树、文件网格、选中项与资源目录。
 - 默认布局下「内容」「项目文件」首次显示会自动并入底部 tabs；默认底部高度从 24% 调为 **34%**，
   给文件夹树/图标网格足够空间（已有 `imgui.ini` 的用户布局不受影响）。
 
@@ -1335,17 +1339,19 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 | 类别 | 资源文件 | 规则 |
 |---|---|---|
 | 文件夹 | `folder_icon.png` | 任意目录 |
-| 文本 | `text_file_icon.png` | `.txt/.text/.md/.markdown/.log/.ini/.cfg/.conf/.csv/.tsv/.yaml/.yml/.toml/.nfo/.properties/.env` |
-| C# 脚本 | `csharp_script_file_icon.png` | `.cs` |
-| JSON | `json_file_icon.png` | 通用 `.json`（如 `assets.json`、`data.json`） |
-| XML | `xml_file_icon.png` | 通用 `.xml` |
-| FX 着色器 | `fx_file_icon.png` | `.fx`（MonoGame 可解析的 `.fx` 源文件） |
+| 文本 / 代码 | `text_file_icon.png` | `.txt/.md/.log/.ini/.cfg/.csv/.yaml…`，以及通用 `.cs/.json/.xml/.fx` |
 | 回退 | `stone_engine_logo.png` | 其余未知格式 + 全部引擎特殊格式 |
+
+**只保留 4 个图片资源**：`folder_icon.png`、`text_file_icon.png`、`stone_engine_logo.png`、`stone_engine_logo_icon.ico`。
+原 `csharp_script_file_icon.png` / `json_file_icon.png` / `xml_file_icon.png` / `fx_file_icon.png` 已删除
+（缩放预览时位图里的文字看不清）。通用 C#/JSON/XML/FX 使用同一个文本图标；需要区分时由
+`EditorFileIconCatalog.BadgeFor()` 返回 `C#` / `JSON` / `XML` / `FX`，`UI/EditorIconBadge.cs` 用
+**ImGui 原生文本**绘制在图标右下角（深色圆角底 + 白字，随缩放保持清晰）。普通文本、引擎特殊格式与文件夹不显示徽标。
 
 **匹配顺序**：引擎特殊格式先于通用扩展名。`Main.scene.json`、`X.gui.json`、`.uith`（主题 XML）、
 `.smgproj`、`.csproj/.sln/.slnx/.props/.targets`、`.anim/.asm/.aifsm/.ainav/.sepa/.setmx/.uith/.comc/.cvsh/
 .ppef/.sntpl/.lvlset/.gui`、`.mgfxo/.fxb`、`.spak/.gpkg/.sepkg/.segpkg`、常见纹理/字体/音频/二进制格式
-等一律返回**引擎 Logo**，不会误用 JSON/XML/FX 专属图标。
+等一律返回**引擎 Logo**（即使后缀是 `.json`/`.xml`/`.fx` 也不显示文本徽标）。
 
 ### 应用/窗口图标
 
@@ -1354,9 +1360,10 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 - 编辑器启动时 `EditorWindowIcon.Apply(Window.Handle)` 用 Win32 `LoadImage`（32/16）+ `WM_SETICON`
   给运行中的窗口设置同一 Logo 图标（优先输出 `Resources/stone_engine_logo_icon.ico`，缺失回退 exe 内嵌图标）。
 - `src/Editor/Resources/*.png` 与 `.ico` 由 Editor/SelfCheck csproj 复制到输出 `Resources/`；
-  `EditorIconRegistry` 懒加载 7 类 PNG 并注册到 ImGui，纹理随 `EditorApp.Dispose` 释放。
-- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI10 覆盖映射/优先级/文件名/路径）；
-  实际窗口截帧已验证文件夹树、文件网格、选中/悬停、场景/纹理图标与空文件夹提示；真实启动输出 `[图标] 已应用编辑器窗口图标`。
+  `EditorIconRegistry` 懒加载剩余的 Folder/Text/EngineLogo 三类 PNG 并注册到 ImGui，纹理随 `EditorApp.Dispose` 释放。
+- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI12 覆盖文本映射、原生徽标、引擎特殊格式优先级、
+  旧位图已删除、资源完整性）；实际窗口截帧已验证文件夹树、文件网格、C#/JSON/XML/FX 原生徽标、
+  右键菜单、新建/重命名/删除确认、回收站删除与空文件夹提示；真实启动输出 `[图标] 已应用编辑器窗口图标`。
 
 ### 文本超采样（TSS）日志
 

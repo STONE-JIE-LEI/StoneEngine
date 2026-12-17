@@ -16711,18 +16711,26 @@ try
           && EditorFileIconCatalog.ResolveFileName("settings.ini", false) == EditorFileIconKind.Text
           && EditorFileIconCatalog.ResolveFileName("notes.md", false) == EditorFileIconKind.Text,
         "FI02 文本文件（txt/md/log/ini）→ Text", "-");
-    Check(EditorFileIconCatalog.ResolveFileName("PlayerController.cs", false) == EditorFileIconKind.CSharp
-          && EditorFileIconCatalog.ResolveFileName("PLAYER.CS", false) == EditorFileIconKind.CSharp,
-        "FI03 .cs（大小写不敏感）→ CSharp", "-");
-    Check(EditorFileIconCatalog.ResolveFileName("assets.json", false) == EditorFileIconKind.Json
-          && EditorFileIconCatalog.ResolveFileName("level-data.JSON", false) == EditorFileIconKind.Json,
-        "FI04 通用 .json → Json", "-");
-    Check(EditorFileIconCatalog.ResolveFileName("theme.xml", false) == EditorFileIconKind.Xml
-          && EditorFileIconCatalog.ResolveFileName("layout.XML", false) == EditorFileIconKind.Xml,
-        "FI05 通用 .xml → Xml", "-");
-    Check(EditorFileIconCatalog.ResolveFileName("grayscale.fx", false) == EditorFileIconKind.Fx
-          && EditorFileIconCatalog.ResolveFileName("SHADOW.FX", false) == EditorFileIconKind.Fx,
-        "FI06 MonoGame .fx → Fx", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("PlayerController.cs", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("PLAYER.CS", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.BadgeFor("PlayerController.cs") == "C#"
+          && EditorFileIconCatalog.BadgeFor("PLAYER.CS") == "C#",
+        "FI03 .cs → 通用 Text 图标 + 原生徽标 C#（大小写不敏感）", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("assets.json", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("level-data.JSON", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.BadgeFor("assets.json") == "JSON"
+          && EditorFileIconCatalog.BadgeFor("level-data.JSON") == "JSON",
+        "FI04 通用 .json → 通用 Text 图标 + 原生徽标 JSON", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("theme.xml", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("layout.XML", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.BadgeFor("theme.xml") == "XML"
+          && EditorFileIconCatalog.BadgeFor("layout.XML") == "XML",
+        "FI05 通用 .xml → 通用 Text 图标 + 原生徽标 XML", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("grayscale.fx", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.ResolveFileName("SHADOW.FX", false) == EditorFileIconKind.Text
+          && EditorFileIconCatalog.BadgeFor("grayscale.fx") == "FX"
+          && EditorFileIconCatalog.BadgeFor("SHADOW.FX") == "FX",
+        "FI06 MonoGame .fx → 通用 Text 图标 + 原生徽标 FX", "-");
     Check(EditorFileIconCatalog.ResolveFileName("Main.scene.json", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("Main.gui.json", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("theme.uith", false) == EditorFileIconKind.EngineLogo
@@ -16739,13 +16747,9 @@ try
         "FI08 未知格式 + 纹理/字体/音频等非专属格式 → 默认引擎 Logo", "-");
     Check(EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Folder) == "folder_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Text) == "text_file_icon.png"
-          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.CSharp) == "csharp_script_file_icon.png"
-          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Json) == "json_file_icon.png"
-          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Xml) == "xml_file_icon.png"
-          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Fx) == "fx_file_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.EngineLogo) == "stone_engine_logo.png"
           && EditorFileIconCatalog.AppIconFile == "stone_engine_logo_icon.ico",
-        "FI09 各类别文件名映射与资源图标命名一致", "-");
+        "FI09 基础图标（Folder/Text/EngineLogo/ico）文件名映射正确", "-");
     Check(!string.IsNullOrEmpty(EditorFileIconCatalog.AppIconPath)
           && EditorFileIconCatalog.AppIconPath.Replace('\\', '/').EndsWith("/Resources/stone_engine_logo_icon.ico", StringComparison.OrdinalIgnoreCase)
           && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Folder).Replace('\\', '/').EndsWith("/Resources/folder_icon.png", StringComparison.OrdinalIgnoreCase),
@@ -16753,14 +16757,25 @@ try
     string iconDir = Path.Combine(repoRoot, "src", "Editor", "Resources");
     string[] expectedIcons =
     {
-        "folder_icon.png", "text_file_icon.png", "csharp_script_file_icon.png", "json_file_icon.png",
-        "xml_file_icon.png", "fx_file_icon.png", "stone_engine_logo.png", "stone_engine_logo_icon.ico",
+        "folder_icon.png", "text_file_icon.png", "stone_engine_logo.png", "stone_engine_logo_icon.ico",
     };
     string[] missingIcons = expectedIcons
         .Where(name => !File.Exists(Path.Combine(iconDir, name)) || new FileInfo(Path.Combine(iconDir, name)).Length < 1000)
         .ToArray();
     Check(missingIcons.Length == 0, "FI11 编辑器 Resources 图标文件齐全（含 .ico 与默认 Logo）",
         missingIcons.Length == 0 ? iconDir : "缺: " + string.Join(",", missingIcons));
+    string[] removedIcons =
+    {
+        "csharp_script_file_icon.png", "json_file_icon.png", "xml_file_icon.png", "fx_file_icon.png",
+    };
+    string[] staleIcons = removedIcons.Where(n => File.Exists(Path.Combine(iconDir, n))).ToArray();
+    Check(staleIcons.Length == 0
+          && EditorFileIconCatalog.BadgeFor("note.txt") == null
+          && EditorFileIconCatalog.BadgeFor("Main.scene.json") == null
+          && EditorFileIconCatalog.BadgeFor("theme.uith") == null
+          && EditorFileIconCatalog.BadgeFor("Scripts", isDirectory: true) == null,
+        "FI12 专用 JSON/XML/C#/FX 位图已移除；仅通用文本与引擎特殊格式不显示徽标",
+        staleIcons.Length == 0 ? "ok" : "残留: " + string.Join(",", staleIcons));
 }
 catch (Exception ex)
 {
