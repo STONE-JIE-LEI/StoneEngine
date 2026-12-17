@@ -16,6 +16,11 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# 验证脚本不应把 MSBuild 可复用节点/Roslyn 编译服务器留在后台：
+# 否则每次跑完任务管理器会多出十几个「.NET Host」，直到空闲超时才退出。
+$env:MSBUILDDISABLENODEREUSE = '1'
+$env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
+$env:UseSharedCompilation = 'false'
 if (-not $Root) { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
 $Root = (Resolve-Path $Root).Path
 
@@ -122,7 +127,7 @@ function Invoke-EditorCli {
 # ---------- 1. 构建 ----------
 if (-not $SkipBuild) {
     Invoke-Step -Name '构建 Engine.sln' -Action {
-        & $dotnet build (Join-Path $Root 'src\Engine\StoneEngine.sln') -c $Configuration -v q --nologo 2>&1
+        & $dotnet build (Join-Path $Root 'src\Engine\StoneEngine.sln') -c $Configuration -v q --nologo -nodeReuse:false 2>&1
     } -Check {
         param($out, $code)
         $errs = ($out | Select-String -Pattern ': error ').Count
@@ -130,7 +135,7 @@ if (-not $SkipBuild) {
     }
 
     Invoke-Step -Name '构建 Editor.sln（含 VerifyView 输出）' -Action {
-        & $dotnet build (Join-Path $Root 'src\Editor\StoneEngine.Editor\StoneEngine.Editor.csproj') -c $Configuration -v q --nologo -p:OutputPath=bin/VerifyView/ 2>&1
+        & $dotnet build (Join-Path $Root 'src\Editor\StoneEngine.Editor\StoneEngine.Editor.csproj') -c $Configuration -v q --nologo -nodeReuse:false -p:UseSharedCompilation=false -p:OutputPath=bin/VerifyView/ 2>&1
     } -Check {
         param($out, $code)
         $errs = ($out | Select-String -Pattern ': error ').Count
@@ -157,7 +162,7 @@ Invoke-Step -Name 'ConsoleVerify（引擎无头测试）' -Action {
 # ---------- 3. 编辑器自检 ----------
 Invoke-Step -Name '编辑器 --selfcheck' -Action {
     # 2026-12-15 自检已外移到 StoneEngine.Editor.SelfCheck（产品编辑器不含自检代码）
-    & $dotnet build $selfCheckProj -c $Configuration -v q --nologo 2>&1 | Out-Null
+    & $dotnet build $selfCheckProj -c $Configuration -v q --nologo -nodeReuse:false -p:UseSharedCompilation=false 2>&1 | Out-Null
     & $selfCheckExe --selfcheck 2>&1
 } -Check {
     param($out, $code)

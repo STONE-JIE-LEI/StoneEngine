@@ -52,6 +52,12 @@ namespace StoneEngine.Editor.UI
         /// <summary>首次显示时自动展开的目录深度（0 = 只展开根；1 = 根的直接子目录也展开；…）。</summary>
         public int AutoExpandDepth { get; set; }
 
+        /// <summary>
+        /// 是否显示文件（默认 true）。false 时只显示文件夹层级（Unity 风格左栏目录树）。
+        /// 修改后需调用 <see cref="Refresh"/> 让已经缓存的目录重新枚举。
+        /// </summary>
+        public bool ShowFiles { get; set; } = true;
+
         /// <summary>根目录（完整路径）；Configure 后有效。</summary>
         public string RootPath => _rootPath;
 
@@ -338,6 +344,7 @@ namespace StoneEngine.Editor.UI
                 foreach (string file in Directory.EnumerateFiles(directory)
                              .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
                 {
+                    if (!ShowFiles) break;
                     var item = NewEntry(file, isDirectory: false, depth);
                     if (Filter != null && !Filter(item)) continue;
                     list.Add(item);

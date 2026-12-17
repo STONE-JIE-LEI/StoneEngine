@@ -15,10 +15,14 @@ namespace StoneEngine.Editor.UI
     {
         private readonly EditorApp _app;
         private readonly EditorIconRegistry? _icons;
-        private FileTreeView? _tree;
+        private FileTreeView? _folders;        // 左栏：仅文件夹层级
+        private FileTreeView? _contents;       // 右栏：当前选中文件夹的内容树
         private string _treeRoot = string.Empty;
-        private string? _selected;      // 选中项完整路径（文件或文件夹）
+        private string _selectedFolder = string.Empty; // 左栏选中文件夹
+        private string? _selected;      // 当前选中项完整路径（右栏文件/文件夹，或左栏文件夹）
         private bool _showHidden;
+        private float _folderRatio = 0.24f;
+        private float _contentRatio = 0.58f;
 
         public ProjectExplorerPanel(EditorApp app, EditorIconRegistry? icons = null)
         {
@@ -48,24 +52,23 @@ namespace StoneEngine.Editor.UI
 
             try
             {
-                EnsureTree();
+                EnsureTrees();
                 DrawToolbar();
                 ImGuiNET.ImGui.Separator();
 
                 float availX = MathF.Max(0f, ImGuiNET.ImGui.GetContentRegionAvail().X);
                 float availH = MathF.Max(0f, ImGuiNET.ImGui.GetContentRegionAvail().Y);
 
-                float treeRatio = 0.58f;
-                float minTree = MathF.Min(180f, availX);
-                float minDetail = MathF.Min(180f, availX);
-                float treeW = MathF.Max(1f, Math.Clamp(availX * treeRatio, minTree, MathF.Max(minTree, availX - minDetail)));
-                if (availX < 360f) treeW = availX * 0.5f;
-                treeW = MathF.Max(1f, treeW);
-                BeginChildPane("##proj_tree", new System.Numerics.Vector2(treeW, -1), DrawTreePane);
-
-                DrawSplitter(ref treeRatio, availX, availH);
+                // Unity 风格三栏：文件夹树 | 当前文件夹内容树 | 详情
+                float folderWidth = MathF.Max(1f, availX * _folderRatio);
+                float remaining = MathF.Max(1f, availX - folderWidth);
+                float contentWidth = MathF.Max(1f, remaining * _contentRatio);
+                BeginChildPane("##proj_folders", new System.Numerics.Vector2(folderWidth, -1), DrawFolderPane);
+                DrawSplitter("##proj_split_folder", ref _folderRatio, availX, availH, 0.14f, 0.38f);
                 ImGuiNET.ImGui.SameLine();
-
+                BeginChildPane("##proj_contents", new System.Numerics.Vector2(contentWidth, -1), DrawContentPane);
+                DrawSplitter("##proj_split_content", ref _contentRatio, remaining, availH, 0.35f, 0.75f);
+                ImGuiNET.ImGui.SameLine();
                 BeginChildPane("##proj_detail", System.Numerics.Vector2.Zero, DrawDetail);
             }
             finally
@@ -82,27 +85,61 @@ namespace StoneEngine.Editor.UI
             finally { ImGuiNET.ImGui.EndChild(); }
         }
 
-        private void EnsureTree()
+        private void EnsureTrees()
         {
             var project = _app.Project;
             if (project == null) return;
             string root = project.RootPath;
-            if (_tree == null || !string.Equals(_treeRoot, root, StringComparison.OrdinalIgnoreCase))
+            if (_folders == null || _contents == null
+                || !string.Equals(_treeRoot, root, StringComparison.OrdinalIgnoreCase))
             {
                 _treeRoot = root;
-                _selected = null;
-                _tree = new FileTreeView(_icons)
+                _selectedFolder = root;
+                _selected = root;
+                _folders = new FileTreeView(_icons)
                 {
+                    ShowFiles = false,
                     AutoExpandDepth = 0,
-                    OnSelected = e => _selected = e.FullPath,
+                    OnSelected = OnFolderTreeSelected,
+                    ContextMenuContent = OnTreeContextMenu,
+                    Tooltip = TreeTooltip,
+                };
+                _folders.Configure(root, project.Name, 0);
+                _folders.SelectedPath = root;
+                _contents = new FileTreeView(_icons)
+                {
+                    ShowFiles = true,
+                    AutoExpandDepth = 0,
+                    OnSelected = OnContentTreeSelected,
                     OnActivated = OnTreeActivated,
                     ContextMenuContent = OnTreeContextMenu,
                     DragSource = OnTreeDragSource,
                     Tooltip = TreeTooltip,
                 };
-                _tree.Configure(root, project.Name, 0);
+                ConfigureContentsRoot();
             }
-            _tree.Filter = IsVisible;
+            _folders!.Filter = IsVisible;
+            _contents!.Filter = IsVisible;
+
+            if (!Directory.Exists(_selectedFolder))
+            {
+                _selectedFolder = root;
+                _folders.SelectedPath = root;
+                ConfigureContentsRoot();
+            }
+        }
+
+        private void ConfigureContentsRoot()
+        {
+            if (_contents == null) return;
+            string label = _selectedFolder == _app.Project?.RootPath
+                ? (_app.Project?.Name ?? "Project")
+                : Path.GetFileName(_selectedFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrEmpty(label)) label = "工程";
+            _contents.ShowFiles = true;
+            _contents.Configure(_selectedFolder, label, 0);
+            _contents.SelectedPath = _selectedFolder;
+            _selected = _selectedFolder;
         }
 
         private bool IsVisible(FileTreeEntry entry)
@@ -121,7 +158,7 @@ namespace StoneEngine.Editor.UI
         private void DrawToolbar()
         {
             if (ImGuiNET.ImGui.Button("刷新"))
-                _tree?.Refresh();
+                RefreshTrees();
             ImGuiNET.ImGui.SameLine();
             bool hasSelection = _selected != null && (Directory.Exists(_selected) || File.Exists(_selected));
             if (!hasSelection) ImGuiNET.ImGui.BeginDisabled();
@@ -136,17 +173,37 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.Checkbox("显示隐藏/生成目录", ref showHidden))
             {
                 _showHidden = showHidden;
-                _tree?.Refresh();   // 过滤条件变化：清缓存，保留已有展开状态
+                // 隐藏目录可能包含当前选中的文件夹：切回隐藏时回到工程根，避免右侧根被过滤器隐藏。
+                if (!_showHidden && _app.Project != null)
+                {
+                    _selectedFolder = _app.Project.RootPath;
+                    _folders!.SelectedPath = _selectedFolder;
+                    ConfigureContentsRoot();
+                }
+                RefreshTrees();   // 过滤条件变化：清缓存，保留已有展开状态
             }
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("折叠全部"))
-                _tree?.CollapseAll();
+            {
+                _folders?.CollapseAll();
+                _contents?.CollapseAll();
+            }
 
             ImGuiNET.ImGui.SameLine();
             ImGuiNET.ImGui.TextDisabled(_app.Project!.RootPath);
         }
 
-        private void DrawTreePane()
+        private void RefreshTrees()
+        {
+            if (_app.Project == null) return;
+            if (!Directory.Exists(_selectedFolder)) _selectedFolder = _app.Project.RootPath;
+            _folders?.Refresh();
+            _contents?.Refresh();
+            ConfigureContentsRoot();
+            _folders!.SelectedPath = _selectedFolder;
+        }
+
+        private void DrawFolderPane()
         {
             if (_app.Project == null) return;
             if (!Directory.Exists(_app.Project.RootPath))
@@ -154,10 +211,36 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextDisabled("（工程目录不存在）");
                 return;
             }
-            _tree?.Draw();
+            _folders?.Draw();
+        }
+
+        private void DrawContentPane()
+        {
+            if (_app.Project == null) return;
+            if (!Directory.Exists(_selectedFolder))
+            {
+                ImGuiNET.ImGui.TextDisabled("（文件夹不存在）");
+                return;
+            }
+            _contents?.Draw();
         }
 
         // ==================== 树事件 ====================
+
+        /// <summary>左栏文件夹选中：右栏内容树切换根到该文件夹。</summary>
+        private void OnFolderTreeSelected(FileTreeEntry entry)
+        {
+            if (!entry.IsDirectory) return;
+            _selectedFolder = entry.FullPath;
+            ConfigureContentsRoot();
+            _folders!.SelectedPath = entry.FullPath;
+        }
+
+        /// <summary>右栏内容树选中：更新详情目标（文件或子文件夹）。</summary>
+        private void OnContentTreeSelected(FileTreeEntry entry)
+        {
+            _selected = entry.FullPath;
+        }
 
         private void OnTreeActivated(FileTreeEntry entry)
         {
@@ -319,15 +402,16 @@ namespace StoneEngine.Editor.UI
 
         // ==================== 工具 ====================
 
-        /// <summary>垂直分隔把手（不持久化，面板内自用）。</summary>
-        private void DrawSplitter(ref float ratio, float availX, float availH)
+        /// <summary>垂直分隔把手（面板内自用；比例不持久化）。</summary>
+        private void DrawSplitter(string id, ref float ratio, float availX, float availH,
+            float minRatio, float maxRatio)
         {
             const float splitterW = 6f;
             float safeX = MathF.Max(1f, availX);
 
             ImGuiNET.ImGui.SameLine(0f, 0f);
             ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, System.Numerics.Vector2.Zero);
-            ImGuiNET.ImGui.InvisibleButton("##proj_splitter", new System.Numerics.Vector2(splitterW, MathF.Max(1f, availH)));
+            ImGuiNET.ImGui.InvisibleButton(id, new System.Numerics.Vector2(splitterW, MathF.Max(1f, availH)));
             ImGuiNET.ImGui.PopStyleVar();
 
             bool active = ImGuiNET.ImGui.IsItemActive();
@@ -348,8 +432,6 @@ namespace StoneEngine.Editor.UI
             if (active)
             {
                 var io = ImGuiNET.ImGui.GetIO();
-                float minRatio = MathF.Min(140f, safeX) / safeX;
-                float maxRatio = MathF.Max(minRatio, (safeX - MathF.Min(160f, safeX)) / safeX);
                 ratio = Math.Clamp(ratio + io.MouseDelta.X / safeX, minRatio, maxRatio);
             }
         }

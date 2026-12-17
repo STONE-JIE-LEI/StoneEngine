@@ -27,8 +27,9 @@
 - **新建工程默认停靠布局**：无 `imgui.ini` 的工程首次进入编辑器时用原生 DockBuilder 建立
   左「层级」、中「视口」、右「检查器」、底「场景/内容/控制台/欢迎」tabs 的游戏编辑布局；已有 `imgui.ini` 不覆盖。
 - 编辑器创建管线补齐 `Directory.Build.props`；新工程首次打开即有可用的默认布局。
-- **图标化文件/内容资源管理器**：重写「内容」与「项目文件」面板为资源管理器式树状层级（懒加载目录、
-  展开/折叠、图标+名称、选中、双击打开、右键、拖拽、详情/纹理预览）；默认底部 tabs 高度调为 34%。
+- **图标化文件/内容资源管理器**：重写「内容」与「项目文件」面板为 Unity 风格三栏（左栏只显示文件夹
+  层级展开/折叠；右栏显示当前文件夹内容的树状层级；最右为详情/纹理预览），支持懒加载、图标+名称、
+  选中、双击打开/展开、右键、拖拽；默认底部 tabs 高度调为 34%。
 - 编辑器图标系统：`src/Editor/Resources` 的文件夹/文本/C#/JSON/XML/FX 图标映射，未知格式与引擎特殊格式
   回退 `stone_engine_logo.png`；`stone_engine_logo_icon.ico` 嵌入 Editor/SelfCheck/Launcher/Player exe，
   并在编辑器启动时通过 `WM_SETICON` 设置窗口/任务栏图标（快捷方式继承 exe 图标）。
@@ -45,6 +46,8 @@
 - `StoneEngine.Scaffold` 移除 `new/create/init/all` 手动创建项目入口（exit 2 并提示使用编辑器）；
   `templates/` 仅作示例/回归，不再作为项目创建模板。
 - 编辑器 `OutputType=WinExe` 下 `tools/verify-all.ps1` 改用异步启动并捕获 stdout/stderr，兼容三包模式验证。
+- `verify-all.ps1` 禁用 MSBuild 节点复用与 Roslyn 共享编译服务器（`MSBUILDDISABLENODEREUSE=1`、`UseSharedCompilation=false`），
+  避免验证脚本跑完后在任务管理器残留一批 `.NET Host` 后台进程。
 
 ### 已知限制
 

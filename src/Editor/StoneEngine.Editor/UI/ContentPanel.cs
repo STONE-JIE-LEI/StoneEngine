@@ -27,14 +27,17 @@ namespace StoneEngine.Editor.UI
         private readonly Action<string>? _openCompositeEditor;
         private readonly Action<string>? _openThemeEditor;
 
-        private FileTreeView? _tree;
+        private FileTreeView? _folders;        // 左栏：仅文件夹层级（Unity 风格）
+        private FileTreeView? _contents;       // 右栏：当前选中文件夹的内容树（文件夹 + 文件）
         private string _treeRoot = string.Empty;
-        private string? _selected;             // 选中项相对 Content 路径（根为 ""；null = 未选中）
+        private string _selectedFolder = string.Empty; // 左栏当前选中文件夹（完整路径）；右栏以它为根
+        private string? _selected;             // 当前选中项相对 Content 路径（根为 ""；null = 未选中）
         private bool _selectedIsDirectory;
         private nint _previewTexId;
         private string? _previewTexPath;
         private int _previewW = 16, _previewH = 16;
-        private float _splitRatio = 0.58f;     // 树 | 详情
+        private float _folderRatio = 0.24f;   // 文件夹树 | 其余两栏
+        private float _contentRatio = 0.58f;  // 内容树 | 详情（占左侧文件夹树之后剩余宽度）
 
         public ContentPanel(EditorApp app,
             Action<string>? openTextureViewer = null, Action<string>? openAtlasSplitter = null,
@@ -45,6 +48,7 @@ namespace StoneEngine.Editor.UI
         {
             _app = app;
             _icons = icons;
+            _contentRatio = Math.Clamp(app.ContentSplitRatio, 0.35f, 0.75f);
             _openTextureViewer = openTextureViewer;
             _openAtlasSplitter = openAtlasSplitter;
             _openAnimEditor = openAnimEditor;
@@ -75,22 +79,26 @@ namespace StoneEngine.Editor.UI
 
             try
             {
-                EnsureTree();
+                EnsureTrees();
                 DrawToolbar();
                 ImGuiNET.ImGui.Separator();
 
                 float availX = MathF.Max(0f, ImGuiNET.ImGui.GetContentRegionAvail().X);
                 float availH = MathF.Max(0f, ImGuiNET.ImGui.GetContentRegionAvail().Y);
-                _splitRatio = _app.ContentSplitRatio;
+                _contentRatio = Math.Clamp(_app.ContentSplitRatio, 0.35f, 0.75f);
 
-                float minList = MathF.Min(160f, availX);
-                float minDetail = MathF.Min(180f, availX);
-                float listWidth = MathF.Max(1f, Math.Clamp(availX * _splitRatio, minList, MathF.Max(minList, availX - minDetail)));
-                if (availX < 340f) listWidth = availX * 0.5f;
-                listWidth = MathF.Max(1f, listWidth);
+                // Unity 风格三栏：文件夹树 | 当前文件夹内容树 | 详情/预览
+                float folderWidth = MathF.Max(1f, availX * _folderRatio);
+                float remaining = MathF.Max(1f, availX - folderWidth);
+                float contentWidth = MathF.Max(1f, remaining * _contentRatio);
 
-                BeginChildPane("##assetlist", new System.Numerics.Vector2(listWidth, -1), DrawTreePane);
-                DrawSplitter(ref _splitRatio, availX, availH);
+                BeginChildPane("##assetfolders", new System.Numerics.Vector2(folderWidth, -1), DrawFolderPane);
+                DrawSplitter("##content_split_folder", ref _folderRatio, availX, availH,
+                    0.14f, 0.38f, persistContentRatio: false);
+                ImGuiNET.ImGui.SameLine();
+                BeginChildPane("##assetcontents", new System.Numerics.Vector2(contentWidth, -1), DrawContentPane);
+                DrawSplitter("##content_split_content", ref _contentRatio, remaining, availH,
+                    0.35f, 0.75f, persistContentRatio: true);
                 ImGuiNET.ImGui.SameLine();
                 BeginChildPane("##assetdetail", System.Numerics.Vector2.Zero, DrawDetail);
             }
@@ -110,27 +118,63 @@ namespace StoneEngine.Editor.UI
             finally { ImGuiNET.ImGui.EndChild(); }
         }
 
-        private void EnsureTree()
+        private void EnsureTrees()
         {
             var project = _app.Project;
             if (project == null) return;
             string contentDir = project.ContentDir;
-            if (_tree == null || !string.Equals(_treeRoot, contentDir, StringComparison.OrdinalIgnoreCase))
+            if (_folders == null || _contents == null
+                || !string.Equals(_treeRoot, contentDir, StringComparison.OrdinalIgnoreCase))
             {
                 _treeRoot = contentDir;
+                _selectedFolder = contentDir;
                 _selected = null;
                 _selectedIsDirectory = false;
-                _tree = new FileTreeView(_icons)
+                _folders = new FileTreeView(_icons)
                 {
+                    ShowFiles = false,
                     AutoExpandDepth = 0,
-                    OnSelected = OnTreeSelected,
+                    OnSelected = OnFolderTreeSelected,
+                    ContextMenuContent = OnTreeContextMenu,
+                    Tooltip = TreeTooltip,
+                };
+                _folders.Configure(contentDir, "Content", 0);
+                _folders.SelectedPath = contentDir;
+                _contents = new FileTreeView(_icons)
+                {
+                    ShowFiles = true,
+                    AutoExpandDepth = 0,
+                    OnSelected = OnContentTreeSelected,
                     OnActivated = OnTreeActivated,
                     ContextMenuContent = OnTreeContextMenu,
                     DragSource = OnTreeDragSource,
                     Tooltip = TreeTooltip,
                 };
-                _tree.Configure(contentDir, "Content", 0);
+                ConfigureContentsRoot();
+                return;
             }
+
+            // 文件夹被外部删除/重命名：回到 Content 根，避免右侧停在不存在目录。
+            if (!Directory.Exists(_selectedFolder))
+            {
+                _selectedFolder = contentDir;
+                _folders.SelectedPath = contentDir;
+                ConfigureContentsRoot();
+            }
+        }
+
+        private void ConfigureContentsRoot()
+        {
+            if (_contents == null) return;
+            string label = string.IsNullOrEmpty(_selectedFolder)
+                ? "Content"
+                : Path.GetFileName(_selectedFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrEmpty(label)) label = "Content";
+            _contents.ShowFiles = true;
+            _contents.Configure(_selectedFolder, label, 0);
+            _contents.SelectedPath = _selectedFolder;
+            _selected = RelativeToContent(_selectedFolder);
+            _selectedIsDirectory = true;
         }
 
         private void DrawToolbar()
@@ -146,14 +190,14 @@ namespace StoneEngine.Editor.UI
                 if (dlg.ShowDialog() == DialogResult.OK)
                 {
                     _app.ImportAssets(dlg.FileNames);
-                    _tree?.Refresh();
+                    RefreshTrees();
                 }
             }
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("刷新"))
             {
                 _app.RefreshCatalog();
-                _tree?.Refresh();
+                RefreshTrees();
             }
             ImGuiNET.ImGui.SameLine();
             bool hasSelection = _selected != null;
@@ -176,13 +220,27 @@ namespace StoneEngine.Editor.UI
             if (!canDelete) ImGuiNET.ImGui.EndDisabled();
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("折叠全部"))
-                _tree?.CollapseAll();
+            {
+                _folders?.CollapseAll();
+                _contents?.CollapseAll();
+            }
 
             ImGuiNET.ImGui.SameLine();
             ImGuiNET.ImGui.TextDisabled(_app.Project!.ContentDir);
         }
 
-        private void DrawTreePane()
+        private void RefreshTrees()
+        {
+            if (_app.Project == null) return;
+            string contentDir = _app.Project.ContentDir;
+            if (!Directory.Exists(_selectedFolder)) _selectedFolder = contentDir;
+            _folders?.Refresh();
+            _contents?.Refresh();
+            ConfigureContentsRoot();
+            _folders!.SelectedPath = _selectedFolder;
+        }
+
+        private void DrawFolderPane()
         {
             if (_app.Project == null) return;
             if (!Directory.Exists(_app.Project.ContentDir))
@@ -190,14 +248,42 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextDisabled("（Content 目录不存在）");
                 return;
             }
-            _tree?.Draw();
+            _folders?.Draw();
+        }
+
+        private void DrawContentPane()
+        {
+            if (_app.Project == null) return;
+            if (!Directory.Exists(_selectedFolder))
+            {
+                ImGuiNET.ImGui.TextDisabled("（文件夹不存在）");
+                return;
+            }
+            _contents?.Draw();
         }
 
         // ==================== 树事件 ====================
 
-        private void OnTreeSelected(FileTreeEntry entry)
+        /// <summary>左栏文件夹选中：右侧内容树切换到该文件夹并重新以它为根。</summary>
+        private void OnFolderTreeSelected(FileTreeEntry entry)
         {
-            _selected = entry.RelativePath;
+            if (!entry.IsDirectory) return;
+            _selectedFolder = entry.FullPath;
+            if (_contents != null)
+            {
+                string label = Path.GetFileName(_selectedFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrEmpty(label)) label = "Content";
+                _contents.Configure(_selectedFolder, label, 0);
+                _contents.SelectedPath = _selectedFolder;
+            }
+            _selected = RelativeToContent(entry.FullPath);
+            _selectedIsDirectory = true;
+        }
+
+        /// <summary>右栏内容树选中：文件/文件夹都在此更新详情与预览目标。</summary>
+        private void OnContentTreeSelected(FileTreeEntry entry)
+        {
+            _selected = RelativeToContent(entry.FullPath);
             _selectedIsDirectory = entry.IsDirectory;
         }
 
@@ -258,7 +344,7 @@ namespace StoneEngine.Editor.UI
             if (entry.IsDirectory)
             {
                 return entry.RelativePath.Length == 0
-                    ? $"Content 根目录\n{entry.FullPath}"
+                    ? $"文件夹\n{entry.FullPath}"
                     : $"文件夹 · 双击展开/折叠\n{entry.FullPath}";
             }
             AssetCatalog.AssetEntry? asset = FindAssetByFullPath(entry.FullPath);
@@ -400,6 +486,22 @@ namespace StoneEngine.Editor.UI
             return Path.Combine(contentDir, _selected.Replace('/', Path.DirectorySeparatorChar));
         }
 
+        /// <summary>完整路径 → 相对 Content 的规范路径（'/' 分隔；Content 根返回空串）。</summary>
+        private string RelativeToContent(string fullPath)
+        {
+            string? contentDir = _app.Project?.ContentDir;
+            if (string.IsNullOrEmpty(fullPath) || contentDir == null) return string.Empty;
+            try
+            {
+                string rel = Path.GetRelativePath(Path.GetFullPath(contentDir), Path.GetFullPath(fullPath)).Replace('\\', '/');
+                return rel == "." ? string.Empty : rel;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         private AssetCatalog.AssetEntry? FindAssetByFullPath(string fullPath)
         {
             if (_app.Project == null || string.IsNullOrEmpty(fullPath)) return null;
@@ -426,7 +528,7 @@ namespace StoneEngine.Editor.UI
             _selected = null;
             _selectedIsDirectory = false;
             _previewTexPath = null;
-            _tree?.Refresh();
+            RefreshTrees();
         }
 
         /// <summary>.sepa 图集分割数据条目判定（扩展名比较，大小写不敏感）。</summary>
@@ -580,14 +682,15 @@ namespace StoneEngine.Editor.UI
         }
 
         /// <summary>垂直分隔把手：拖拽调整分栏比例，悬停/拖动高亮 + 水平缩放光标。</summary>
-        private void DrawSplitter(ref float ratio, float availX, float availH)
+        private void DrawSplitter(string id, ref float ratio, float availX, float availH,
+            float minRatio, float maxRatio, bool persistContentRatio)
         {
             const float splitterW = 6f;
             float safeX = MathF.Max(1f, availX);
 
             ImGuiNET.ImGui.SameLine(0f, 0f);
             ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, System.Numerics.Vector2.Zero);
-            ImGuiNET.ImGui.InvisibleButton("##content_splitter", new System.Numerics.Vector2(splitterW, MathF.Max(1f, availH)));
+            ImGuiNET.ImGui.InvisibleButton(id, new System.Numerics.Vector2(splitterW, MathF.Max(1f, availH)));
             ImGuiNET.ImGui.PopStyleVar();
 
             bool active = ImGuiNET.ImGui.IsItemActive();
@@ -608,10 +711,8 @@ namespace StoneEngine.Editor.UI
             if (active)
             {
                 var io = ImGuiNET.ImGui.GetIO();
-                float minRatio = MathF.Min(140f, safeX) / safeX;
-                float maxRatio = MathF.Max(minRatio, (safeX - MathF.Min(160f, safeX)) / safeX);
                 ratio = Math.Clamp(ratio + io.MouseDelta.X / safeX, minRatio, maxRatio);
-                _app.ContentSplitRatio = ratio; // 同步回工程状态（保存工程时持久化）
+                if (persistContentRatio) _app.ContentSplitRatio = ratio; // 同步回工程状态（保存工程时持久化）
             }
         }
 
