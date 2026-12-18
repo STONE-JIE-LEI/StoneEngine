@@ -2164,6 +2164,15 @@ public sealed partial class EditorApp : EngineGame
 		{
 			return;
 		}
+		try
+		{
+			// 旧几何节点迁移：1× PNG + 默认 PointClamp 放大后会成块锯齿；装配前升级为高分辨率 + Linear。
+			TryUpgradeLegacyGeometryNodes(ws);
+		}
+		catch (Exception ex)
+		{
+			DebugLog.Warn("[几何节点] 旧几何节点迁移失败：" + ex.Message);
+		}
 		Camera2D oldCam = EditScene?.EditorCamera;
 		bool keep = preserveCamera && oldCam != null;
 		Microsoft.Xna.Framework.Vector2? camPos = (keep ? new Microsoft.Xna.Framework.Vector2?(oldCam.Position) : ((Microsoft.Xna.Framework.Vector2?)null));

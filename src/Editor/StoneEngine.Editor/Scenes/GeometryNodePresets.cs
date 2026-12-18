@@ -30,11 +30,21 @@ namespace StoneEngine.Editor.Scenes
         int Width,
         int Height)
     {
+        /// <summary>生成贴图相对逻辑尺寸的倍率（高分辨率源 + Linear 过滤，放大时不出现大块锯齿）。</summary>
+        public const int TextureScale = 8;
+
+        /// <summary>生成的白色形状 PNG 的像素尺寸（逻辑尺寸 × 8）。</summary>
+        public int TextureWidth => Width * TextureScale;
+        public int TextureHeight => Height * TextureScale;
+
         /// <summary>相对于工程 Content 的纹理路径（落盘用正斜杠）。</summary>
-        public string RelativePath => "EngineContent/Shapes/" + Key + ".png";
+        public string RelativePath => AssetFolder + Key + ".png";
 
         /// <summary>资源管理器键名（相对 Content 去扩展名，正斜杠）。</summary>
-        public string AssetName => "EngineContent/Shapes/" + Key;
+        public string AssetName => AssetFolder + Key;
+
+        /// <summary>几何形状生成贴图的固定 Content 子目录与资源前缀。</summary>
+        private const string AssetFolder = "EngineContent/Shapes/";
     }
 
     /// <summary>2D 几何预设清单（菜单顺序）。</summary>
@@ -74,6 +84,16 @@ namespace StoneEngine.Editor.Scenes
             foreach (GeometryNodePreset preset in All)
                 if (preset.Kind == kind) return preset;
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的 2D 几何节点预设");
+        }
+
+        /// <summary>按 Sprite.TextureName 的完整资源键反查预设（迁移旧几何节点 / 判断是否几何贴图用）。</summary>
+        public static GeometryNodePreset? FindByAssetName(string? assetName)
+        {
+            if (string.IsNullOrWhiteSpace(assetName)) return null;
+            foreach (GeometryNodePreset preset in All)
+                if (string.Equals(preset.AssetName, assetName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return preset;
+            return null;
         }
     }
 }

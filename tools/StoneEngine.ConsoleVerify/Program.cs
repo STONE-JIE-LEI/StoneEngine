@@ -16853,6 +16853,29 @@ try
     }
     Check(allNodeDataOk,
         "GN04 每种预设均为普通 Node + Transform + Sprite（TextureName=预设资源，无需新增节点/组件类型）", "-");
+    Check(presets.All(p => StoneEngine.Editor.Scenes.GeometryNodePreset.TextureScale == 8
+                           && p.TextureWidth == p.Width * 8
+                           && p.TextureHeight == p.Height * 8
+                           && Math.Max(p.TextureWidth, p.TextureHeight) <= 1536),
+        "GN05 几何贴图为逻辑尺寸的 8× 高分辨率（圆 1024、菱形 960、线段 1536×128）",
+        string.Join(",", presets.Select(p => p.Key + "=" + p.TextureWidth + "x" + p.TextureHeight)));
+    Check(StoneEngine.Editor.Scenes.GeometryNodePresets.FindByAssetName("EngineContent/Shapes/diamond")
+              == StoneEngine.Editor.Scenes.GeometryNodePresets.Diamond
+          && StoneEngine.Editor.Scenes.GeometryNodePresets.FindByAssetName("Assets/diamond") == null
+          && StoneEngine.Editor.Scenes.GeometryNodePresets.FindByAssetName("EngineContent/Shapes/unknown") == null,
+        "GN06 旧几何节点迁移只匹配 Content/EngineContent/Shapes/<preset> 资源键", "-");
+    var filterSprite = new StoneEngine.Rendering.Sprites.Sprite();
+    bool inheritSampler = filterSprite.TextureFilter == StoneEngine.Rendering.Sprites.SpriteTextureFilter.Inherit
+                          && filterSprite.RenderConfiguration.SamplerState == null;
+    filterSprite.TextureFilter = StoneEngine.Rendering.Sprites.SpriteTextureFilter.Linear;
+    bool linearSampler = filterSprite.RenderConfiguration.SamplerState == Microsoft.Xna.Framework.Graphics.SamplerState.LinearClamp;
+    filterSprite.TextureFilter = StoneEngine.Rendering.Sprites.SpriteTextureFilter.Point;
+    bool pointSampler = filterSprite.RenderConfiguration.SamplerState == Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp;
+    filterSprite.TextureFilter = StoneEngine.Rendering.Sprites.SpriteTextureFilter.Inherit;
+    bool backToInherit = filterSprite.RenderConfiguration.SamplerState == null;
+    Check(inheritSampler && linearSampler && pointSampler && backToInherit,
+        "GN07 Sprite.TextureFilter：Inherit→默认采样器，Linear→LinearClamp，Point→PointClamp",
+        $"inherit={inheritSampler} linear={linearSampler} point={pointSampler} back={backToInherit}");
 }
 catch (Exception ex)
 {

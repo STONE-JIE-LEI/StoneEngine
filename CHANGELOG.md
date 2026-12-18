@@ -64,6 +64,12 @@
 - 修复相机取景框重叠：不再在“仅选中相机节点”时绘制一套额外的 `DrawCameraFrustumOverlay`；
   现在以选中 `Camera2D` 组件时 `CameraGizmo` 的带四角手柄取景框为唯一最终样式。
   “所有相机视锥”调试开关仍保留，并跳过由 CameraGizmo 绘制的那台，避免再次叠框。
+- 修复 2D 几何节点放大后的大块锯齿：根因是几何图形为 1× 低分辨率 PNG，而 Sprite 默认 `PointClamp` 最近邻
+  放大。现在形状 PNG 按逻辑尺寸 8× 生成（保持世界尺寸），预设 Sprite 使用 `TextureFilter=Linear`；
+  新增 `Sprite.TextureFilter`（Inherit/Point/Linear）并让 SpriteRenderer 默认批次按连续采样器分段绘制，
+  普通像素风 Sprite 的默认 PointClamp 不变。已在场景中的旧几何节点会在 `ReloadScene` 装配前自动迁移：
+  补 `TextureFilter=Linear`、`SizeMode=Absolute`+原逻辑尺寸，并把旧 1× PNG 升级为 8×（显式其他尺寸模式不覆盖）。
+  ConsoleVerify 增加 GN05–GN07（8× 尺寸、资源键反查、采样器切换）。
 
 ### 变更
 

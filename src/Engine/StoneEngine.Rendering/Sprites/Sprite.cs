@@ -42,6 +42,21 @@ namespace StoneEngine.Rendering.Sprites
         BottomRight
     }
 
+    /// <summary>
+    /// Sprite 纹理过滤模式。
+    /// <para><see cref="Inherit"/> = 跟随 <see cref="SpriteRenderConfiguration.DefaultSamplerState"/>（默认 PointClamp，保持像素风）；
+    /// <see cref="Linear"/> 使用双线性过滤，适合几何图形等需要平滑放大的素材。</para>
+    /// </summary>
+    public enum SpriteTextureFilter
+    {
+        /// <summary>跟随引擎默认采样器（默认最近邻，像素风）。</summary>
+        Inherit,
+        /// <summary>强制最近邻采样（像素风）。</summary>
+        Point,
+        /// <summary>双线性平滑采样（几何/矢量感素材放大时更平滑）。</summary>
+        Linear
+    }
+
     [UniqueComponent]
     public class Sprite : RenderableComponent<SpriteRenderer>, IInitializable, IUsableContent, ISpriteRenderable, INormalBakeable, IEmissiveBakeable, IShadowCaster
     {
@@ -323,7 +338,9 @@ namespace StoneEngine.Rendering.Sprites
             {
                 SortMode = SpriteSortMode.Immediate,
                 BlendState = BlendState.AlphaBlend,
-                SamplerState = SpriteRenderConfiguration.DefaultSamplerState
+                // 留空 = 跟随 SpriteRenderConfiguration.DefaultSamplerState；
+                // TextureFilter=Linear/Point 由属性 setter 显式覆盖，Inherit 继续响应全局默认采样器变化。
+                SamplerState = null
             };
             Anchor = PivotPreset.Center;
             Visible = true;
@@ -412,6 +429,32 @@ namespace StoneEngine.Rendering.Sprites
                     throw new ArgumentException($"Invalid argument value '{value}': The opacity value must be within the range of (0, 1).");
                 }
                 _opacity = value;
+            }
+        }
+
+        private SpriteTextureFilter _textureFilter = SpriteTextureFilter.Inherit;
+
+        /// <summary>
+        /// 纹理过滤：<see cref="SpriteTextureFilter.Inherit"/> 跟随引擎默认采样器，
+        /// <see cref="SpriteTextureFilter.Point"/> 强制最近邻，<see cref="SpriteTextureFilter.Linear"/> 双线性平滑。
+        /// <para>几何节点预设使用 Linear；普通 Sprite 默认 Inherit，不影响像素风素材。</para>
+        /// </summary>
+        [SceneProperty(Category = "Rendering", Label = "纹理过滤", Order = 26,
+            HoverTip = "Inherit = 引擎默认采样器（默认最近邻，像素风）；Point = 强制最近邻；Linear = 双线性平滑（几何图形放大推荐）。")]
+        public SpriteTextureFilter TextureFilter
+        {
+            get => _textureFilter;
+            set
+            {
+                _textureFilter = value;
+                SpriteRenderConfiguration cfg = RenderConfiguration;
+                cfg.SamplerState = value switch
+                {
+                    SpriteTextureFilter.Point => SamplerState.PointClamp,
+                    SpriteTextureFilter.Linear => SamplerState.LinearClamp,
+                    _ => null
+                };
+                RenderConfiguration = cfg;
             }
         }
 

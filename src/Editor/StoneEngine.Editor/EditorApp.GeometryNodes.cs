@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Components;
@@ -104,6 +105,14 @@ public sealed partial class EditorApp
             {
                 sprite.Properties["Color"] = SceneAssetSerializer.ValueToJson(
                     GeometryNodeDefaultColor, typeof(XnaColor));
+                // 逻辑尺寸保持原样，但贴图是 8 倍高分辨率；用 Absolute 尺寸锁住世界大小。
+                sprite.Properties["SizeMode"] = SceneAssetSerializer.ValueToJson(
+                    SpriteSizeMode.Absolute, typeof(SpriteSizeMode));
+                sprite.Properties["SizeAbsolute"] = SceneAssetSerializer.ValueToJson(
+                    new Size2(preset.Width, preset.Height), typeof(Size2?));
+                // 几何图形放大需要平滑过滤；普通 Sprite 仍默认 Inherit（PointClamp 像素风）。
+                sprite.Properties["TextureFilter"] = SceneAssetSerializer.ValueToJson(
+                    SpriteTextureFilter.Linear, typeof(SpriteTextureFilter));
             }
             siblings.Add(node);
             SelectedNodeGuid = createdGuid;
@@ -125,24 +134,18 @@ public sealed partial class EditorApp
             return null;
         }
 
-        string path = Path.Combine(Project.ContentDir,
-            preset.RelativePath.Replace('/', Path.DirectorySeparatorChar));
         bool created = false;
-        if (!File.Exists(path))
+        string? fileError = EnsureGeometryShapeFile(preset, out created, out string? regeneratedPath);
+        if (fileError != null)
         {
-            try
-            {
-                string? dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                GenerateGeometryShapePng(preset, path);
-                created = true;
-            }
-            catch (Exception ex)
-            {
-                error = $"生成几何图形素材失败：{preset.Label}（{ex.GetType().Name}: {ex.Message}）";
-                DebugLog.Warn("[几何节点] " + error);
-                return null;
-            }
+            error = fileError;
+            DebugLog.Warn("[几何节点] " + error);
+            return null;
+        }
+        if (created)
+        {
+            // 旧 1× 贴图被高分辨率版本替换：丢掉旧的 GPU/缓存条目，重绑时重新读盘。
+            GetService<IResourceManager>()?.Invalidate(preset.AssetName);
         }
 
         AssetCatalog.AssetEntry? asset = Catalog.Find(preset.AssetName);
@@ -168,11 +171,148 @@ public sealed partial class EditorApp
         return asset.Name;
     }
 
+    /// <summary>
+    /// 确保形状 PNG 存在且不是旧的 1× 低分辨率版本（旧文件尺寸 == 逻辑尺寸时升级成 8×）。
+    /// </summary>
+    /// <param name="preset">几何预设。</param>
+    /// <param name="generated">是否生成/重写文件。</param>
+    /// <param name="path">最终文件路径。</param>
+    /// <returns>错误文本；成功 null。</returns>
+    private string? EnsureGeometryShapeFile(GeometryNodePreset preset, out bool generated, out string? path)
+    {
+        generated = false;
+        path = null;
+        if (Project == null) return "请先打开工程";
+
+        path = Path.Combine(Project.ContentDir,
+            preset.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        bool exists = File.Exists(path);
+        bool legacyLowRes = false;
+        if (exists && (preset.TextureWidth != preset.Width || preset.TextureHeight != preset.Height))
+        {
+            try
+            {
+                using Image probe = Image.FromFile(path);
+                legacyLowRes = probe.Width == preset.Width && probe.Height == preset.Height;
+            }
+            catch
+            {
+                legacyLowRes = false;
+            }
+        }
+        if (exists && !legacyLowRes) return null;
+
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            GenerateGeometryShapePng(preset, path);
+            generated = true;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"生成几何图形素材失败：{preset.Label}（{ex.GetType().Name}: {ex.Message}）";
+        }
+    }
+
+    /// <summary>
+    /// 旧几何节点迁移（ReloadScene 在装配前调用）：
+    /// 早期版本生成的是 1× 贴图 + Sprite 默认 SizeMode.None + 采样器默认 PointClamp，
+    /// 放大后必然出现大块锯齿。这里把已存在的几何 Sprite 补成
+    /// <c>TextureFilter=Linear</c> + <c>SizeMode=Absolute</c>（逻辑尺寸不变），
+    /// 并把旧的 1× 形状 PNG 重生成成 8× 高分辨率版本；已有的显式设置不被覆盖。
+    /// </summary>
+    /// <returns>是否有场景文档被迁移（调用方会标脏）。</returns>
+    private bool TryUpgradeLegacyGeometryNodes(SceneWorkspace ws)
+    {
+        if (ws?.Graph == null || Project == null) return false;
+        string spriteKey = SceneComponentRegistry.DefaultKey(typeof(Sprite));
+        bool anyDocChanged = false;
+        bool foundGeometry = false;
+
+        foreach (SceneGraphNode graphNode in ws.Graph.EnumeratePreOrder())
+        {
+            SceneDocument? doc = graphNode.Document;
+            if (doc?.Root == null) continue;
+            bool docChanged = false;
+            var stack = new Stack<SceneNodeData>();
+            stack.Push(doc.Root);
+            while (stack.Count > 0)
+            {
+                SceneNodeData node = stack.Pop();
+                foreach (SceneNodeData child in node.Children) stack.Push(child);
+                foreach (SceneComponentData comp in node.Components)
+                {
+                    if (comp.Type != spriteKey) continue;
+                    if (!comp.Properties.TryGetValue("TextureName", out JsonElement? texEl)
+                        || texEl is not JsonElement tex
+                        || tex.ValueKind != JsonValueKind.String) continue;
+                    GeometryNodePreset? preset = GeometryNodePresets.FindByAssetName(tex.GetString());
+                    if (preset == null) continue;
+
+                    foundGeometry = true;
+                    if (!comp.Properties.ContainsKey("TextureFilter"))
+                    {
+                        comp.Properties["TextureFilter"] = SceneAssetSerializer.ValueToJson(
+                            SpriteTextureFilter.Linear, typeof(SpriteTextureFilter));
+                        docChanged = true;
+                    }
+
+                    SpriteSizeMode mode = SpriteSizeMode.None;
+                    if (comp.Properties.TryGetValue("SizeMode", out JsonElement? modeEl)
+                        && modeEl is JsonElement modeValue)
+                    {
+                        if (modeValue.ValueKind == JsonValueKind.String
+                            && Enum.TryParse(modeValue.GetString(), ignoreCase: true, out SpriteSizeMode parsed))
+                            mode = parsed;
+                        else if (modeValue.TryGetInt32(out int raw)) mode = (SpriteSizeMode)raw;
+                    }
+                    if (mode == SpriteSizeMode.None)
+                    {
+                        comp.Properties["SizeMode"] = SceneAssetSerializer.ValueToJson(
+                            SpriteSizeMode.Absolute, typeof(SpriteSizeMode));
+                        comp.Properties["SizeAbsolute"] = SceneAssetSerializer.ValueToJson(
+                            new Size2(preset.Width, preset.Height), typeof(Size2?));
+                        docChanged = true;
+                    }
+                }
+            }
+
+            if (docChanged)
+            {
+                ws.MarkDirty(graphNode);
+                anyDocChanged = true;
+            }
+        }
+
+        if (!foundGeometry) return anyDocChanged;
+
+        // 有几何节点就检查一次旧 1× PNG：命中旧尺寸才重写（用户自定义尺寸的贴图不会被覆盖）。
+        foreach (GeometryNodePreset preset in GeometryNodePresets.All)
+        {
+            try
+            {
+                string? fileError = EnsureGeometryShapeFile(preset, out bool generated, out _);
+                if (generated)
+                    GetService<IResourceManager>()?.Invalidate(preset.AssetName);
+                else if (fileError != null)
+                    DebugLog.Warn("[几何节点] 贴图升级失败：" + fileError);
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Warn($"[几何节点] 贴图升级异常：{preset.Key} {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        return anyDocChanged;
+    }
+
     /// <summary>生成抗锯齿的白色形状 PNG（透明底）；尺寸与文件路径由预设决定。</summary>
     private static void GenerateGeometryShapePng(GeometryNodePreset preset, string path)
     {
-        int w = preset.Width;
-        int h = preset.Height;
+        int w = preset.TextureWidth;
+        int h = preset.TextureHeight;
+        float scale = GeometryNodePreset.TextureScale;
         using var bitmap = new Bitmap(w, h, PixelFormat.Format32bppArgb);
         using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
         {
@@ -187,21 +327,30 @@ public sealed partial class EditorApp
             switch (preset.Kind)
             {
                 case GeometryNodePresetKind.Circle:
-                    g.FillEllipse(brush, 1.5f, 1.5f, fw - 3f, fh - 3f);
+                {
+                    float pad = 1.5f * scale;
+                    g.FillEllipse(brush, pad, pad, fw - pad * 2f, fh - pad * 2f);
                     break;
+                }
 
                 case GeometryNodePresetKind.Ellipse:
-                    g.FillEllipse(brush, 1.5f, 1.5f, fw - 3f, fh - 3f);
+                {
+                    float pad = 1.5f * scale;
+                    g.FillEllipse(brush, pad, pad, fw - pad * 2f, fh - pad * 2f);
                     break;
+                }
 
                 case GeometryNodePresetKind.Triangle:
+                {
+                    float pad = 2f * scale;
                     g.FillPolygon(brush, new[]
                     {
-                        new PointF(fw * 0.5f, 2f),
-                        new PointF(fw - 2f, fh - 2f),
-                        new PointF(2f, fh - 2f)
+                        new PointF(fw * 0.5f, pad),
+                        new PointF(fw - pad, fh - pad),
+                        new PointF(pad, fh - pad)
                     });
                     break;
+                }
 
                 case GeometryNodePresetKind.Rectangle:
                 case GeometryNodePresetKind.Square:
@@ -212,25 +361,29 @@ public sealed partial class EditorApp
                 {
                     float r = MathF.Min(fw, fh) * 0.22f;
                     float d = r * 2f;
+                    float inset = 1f * scale;
                     using var rounded = new GraphicsPath();
-                    rounded.AddArc(1f, 1f, d, d, 180f, 90f);
-                    rounded.AddArc(fw - 1f - d, 1f, d, d, 270f, 90f);
-                    rounded.AddArc(fw - 1f - d, fh - 1f - d, d, d, 0f, 90f);
-                    rounded.AddArc(1f, fh - 1f - d, d, d, 90f, 90f);
+                    rounded.AddArc(inset, inset, d, d, 180f, 90f);
+                    rounded.AddArc(fw - inset - d, inset, d, d, 270f, 90f);
+                    rounded.AddArc(fw - inset - d, fh - inset - d, d, d, 0f, 90f);
+                    rounded.AddArc(inset, fh - inset - d, d, d, 90f, 90f);
                     rounded.CloseFigure();
                     g.FillPath(brush, rounded);
                     break;
                 }
 
                 case GeometryNodePresetKind.Diamond:
+                {
+                    float pad = 2f * scale;
                     g.FillPolygon(brush, new[]
                     {
-                        new PointF(fw * 0.5f, 2f),
-                        new PointF(fw - 2f, fh * 0.5f),
-                        new PointF(fw * 0.5f, fh - 2f),
-                        new PointF(2f, fh * 0.5f)
+                        new PointF(fw * 0.5f, pad),
+                        new PointF(fw - pad, fh * 0.5f),
+                        new PointF(fw * 0.5f, fh - pad),
+                        new PointF(pad, fh * 0.5f)
                     });
                     break;
+                }
 
                 case GeometryNodePresetKind.Line:
                 {

@@ -168,6 +168,10 @@ namespace StoneEngine.Rendering.Sprites
         /// <summary>老路径 Pass.Apply 失败的日志去重。</summary>
         private readonly HashSet<string> _passApplyWarned = new HashSet<string>(StringComparer.Ordinal);
 
+        /// <summary>普通批次的采样器：显式配置（如 Sprite.TextureFilter=Linear）优先，否则跟随全局默认。</summary>
+        private static SamplerState ResolveDefaultSampler(ISpriteRenderable item)
+            => item.RenderConfiguration.SamplerState ?? SpriteRenderConfiguration.DefaultSamplerState;
+
         public IRenderInfo? BatchRender(IEnumerable<ISpriteRenderable> renderables, GameTime gameTime, IRenderInfo? input)
         {
             var renderablesList = renderables.ToList();
@@ -310,17 +314,34 @@ namespace StoneEngine.Rendering.Sprites
             }
 
             // 普通 Sprite：共享默认 NonPremultiplied AlphaBlend + 无 Effect，SpriteBatch Deferred 模式
-            // 将内部按 Texture 再合批一次。
+            // 将内部按 Texture 再合批一次。采样器按"连续同采样器段"分批：默认段仍用 DefaultSamplerState，
+            // 几何节点等显式 Linear 的 Sprite 单独成段；保持原绘制顺序，不改变像素风素材的默认最近邻。
             if (defaultBucket.Count > 0)
             {
-                _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SpriteRenderConfiguration.DefaultSamplerState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState, StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState, null, transformMatrix: transformMatrix);
-                for (int i = 0; i < defaultBucket.Count; i++)
+                int runStart = 0;
+                while (runStart < defaultBucket.Count)
                 {
-                    var (item, _) = defaultBucket[i];
-                    item.BeforeSubmitRenderCall(item.RenderConfiguration);
-                    item.SubmitRenderCall(context, gameTime);
+                    SamplerState runSampler = ResolveDefaultSampler(defaultBucket[runStart].Item);
+                    int runEnd = runStart + 1;
+                    while (runEnd < defaultBucket.Count
+                           && ReferenceEquals(ResolveDefaultSampler(defaultBucket[runEnd].Item), runSampler))
+                    {
+                        runEnd++;
+                    }
+
+                    _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, runSampler,
+                        StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveDepthStencilState,
+                        StoneEngine.Rendering.Sprites.SpriteRenderConfiguration.EffectiveRasterizerState,
+                        null, transformMatrix: transformMatrix);
+                    for (int i = runStart; i < runEnd; i++)
+                    {
+                        var (item, _) = defaultBucket[i];
+                        item.BeforeSubmitRenderCall(item.RenderConfiguration);
+                        item.SubmitRenderCall(context, gameTime);
+                    }
+                    _spriteBatch.End();
+                    runStart = runEnd;
                 }
-                _spriteBatch.End();
             }
 
             // 自定义着色器 Sprite：每桶 1 次 Begin/End/Pass.Apply（N 个 Sprite 共用）
