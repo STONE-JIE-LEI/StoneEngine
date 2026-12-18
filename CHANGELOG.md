@@ -48,6 +48,11 @@
 
 - 移除 `TextSupersample` 热路径里的无条件 `Console.WriteLine`：`[TSS] scale=... alpha=...` 诊断日志
   之前每帧多次刷控制台，现仅在 `STONE_TSS_TRACE=1` 时输出；文本超采样本身不变。
+- 运行设置恢复「适配模式」（`AdapterMode`）下拉框：`LetterBox（保持比例）` / `Stretch（拉伸铺满）`。
+  它不影响“世界层始终铺满窗口”的 task-20 行为，但继续控制 Player 的 GUI 设计画布呈现（Fit/Stretch）
+  与编辑器/F6 的设计分辨率适配；修改后立即调用 `ApplyProjectWindowSettings` 同步编辑器。
+- 自包含发布说明：明确 `自包含` 只是把 .NET 运行时写入 `<项目名>.exe` 的加密引擎负载；安全输出始终固定为
+  `.exe + .gpkg + .spak` 三件套，不会输出散落 DLL。
 - 修复相机取景框重叠：不再在“仅选中相机节点”时绘制一套额外的 `DrawCameraFrustumOverlay`；
   现在以选中 `Camera2D` 组件时 `CameraGizmo` 的带四角手柄取景框为唯一最终样式。
   “所有相机视锥”调试开关仍保留，并跳过由 CameraGizmo 绘制的那台，避免再次叠框。

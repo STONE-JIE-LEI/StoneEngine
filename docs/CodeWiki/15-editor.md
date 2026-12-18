@@ -91,7 +91,9 @@ src/Editor/StoneEngine.Editor/
   只影响世界层离屏 RT（含后处理）；**UI 始终后置叠加、不进入世界 RT、不受渲染分辨率影响**（Player 的 GUI 布局画布=GUI 资产设计尺寸、按 Desktop 呈现缩放到窗口，见 `23-render-resolution.md`）。改动写 `RenderingSettings.Current` 即时生效，
   保存/F5 经 `RenderingSettingsSnapshot.From` 自动写入 `.smgproj.Rendering` / `game.json.rendering`。详见 `23-render-resolution.md`。
 - **运行设置面板**（`UI/ProjectSettingsPanel.cs`）：「窗口（初始窗口大小）」只保留窗口标题、`初始窗口宽/高`、允许缩放、垂直同步、全屏、
-  全屏硬件切换、图形配置、目标帧率；**不再暴露虚拟分辨率/适配模式**（运行期虚拟分辨率/后备缓冲始终=实际窗口；Player 随拖拽/全屏自动跟随）。
+  全屏硬件切换、图形配置、目标帧率、**适配模式（AdapterMode）**。运行期世界层虚拟分辨率/后备缓冲始终=实际窗口（Player 随拖拽/全屏自动跟随）；
+  适配模式下拉框（`LetterBox 保持比例` / `Stretch 拉伸铺满`）用于 **Player 的 GUI 设计画布呈现**（Fit/Stretch）以及 **编辑器/F6 的设计分辨率呈现**，
+  世界层在虚拟=窗口下始终铺满。自包含发布/单文件发布下方新增单行说明：输出固定为 `.exe + .gpkg + .spak`，自包含仅把 .NET 运行时写入 `<项目名>.exe`。
   画面清晰度/性能请到「引擎设置 → 渲染管线 → 渲染分辨率」调整。
 
 详见 `18-engine-settings.md`。

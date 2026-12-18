@@ -62,7 +62,7 @@
 - `GameWindowSettings`（`.smgproj PlayWindow` / `game.json window`）：
   - `WindowWidth/WindowHeight`：**初始窗口大小**（仍是工程配置/UI 可调；启动后实际窗口可拖拽/全屏）。
   - `VirtualWidth/VirtualHeight`：**只读派生** `=> WindowWidth / WindowHeight`，`[JsonIgnore]`（不写入 JSON；旧工程里的 VirtualWidth/VirtualHeight 读取时忽略）。旧代码读取仍可用（`GuiEditorPanel`/`ApplyProjectWindowSettings`/SelfCheck 等）。
-  - `AdapterMode`：保留字段兼容旧 JSON/API；**UI 不再暴露**；Player 世界层在虚拟=实际窗口下宽高比恒等，`CalculateViewport`/`FitVirtualResolutionInto` 自然铺满（无黑边）；但 Player 的 GUI `Desktop` 呈现仍按 `AdapterMode`（Fit/Stretch）把 GUI 设计画布适配进窗口（`--gui-resize-test` 两种模式均 PASS，默认 LetterBox=Fit）。Editor（Auto=false）仍按工程初始设计分辨率使用 LetterBox/Stretch（既有行为）。
+  - `AdapterMode`：运行时设置面板提供下拉框（`LetterBox 保持比例` / `Stretch 拉伸铺满`）；Player 世界层在虚拟=实际窗口下宽高比恒等，`CalculateViewport`/`FitVirtualResolutionInto` 自然铺满（无黑边）；但 Player 的 GUI `Desktop` 呈现按 `AdapterMode`（Fit/Stretch）把 GUI 设计画布适配进窗口（`--gui-resize-test` 两种模式均 PASS，默认 LetterBox=Fit）。Editor（Auto=false）仍按工程初始设计分辨率使用 LetterBox/Stretch（既有行为）。
   - `Normalize()` 不再赋值 Virtual（派生）；只 clamp Window 尺寸。
   - `Clone()/ToStartConfig()` 同步调整（`VirtualResolution = WindowWidth/Height`）。
 - 旧工程/旧清单：
@@ -78,7 +78,7 @@
   - F6：`IsPlaying` 清 `CameraBoundsOverride`，世界/UI 按 `VirtualResolution`（工程初始窗口）信箱进视口（**没有**改成"视口尺寸=实际窗口"的大改）。
   - `--gui-resize-test`、Editor 自检的视口/呈现断言保持基础口径。
 - 变化：
-  - `ProjectSettingsPanel`：标题改「窗口（初始窗口大小）」；仅保留「初始窗口宽/高」DragInt（写 `WindowWidth/Height`）；**移除虚拟分辨率只读行、适配模式 Combo**；新增只读说明（运行期虚拟/缓冲=实际窗口；清晰度去引擎设置→渲染管线→渲染分辨率）。
+  - `ProjectSettingsPanel`：标题改「窗口（初始窗口大小）」；保留「初始窗口宽/高」DragInt（写 `WindowWidth/Height`）与**适配模式 Combo**（Player GUI 呈现/Editor/F6 设计画布适配；改动调用 `ApplyProjectWindowSettings`）；移除虚拟分辨率只读行。
   - `EngineSettingsPanel` 渲染区新增「渲染分辨率（世界层）」：
     - Combo：原生（跟随窗口，100%）/ 比例缩放（Scale）/ 固定高度（FixedHeight）；
     - Scale：Slider 25%–400% + 快捷 50/75/100/150/200%；
@@ -114,7 +114,7 @@
 - 未做固定 W×H（任意宽高比）渲染分辨率 + 信箱；当前仅 Native/Scale/FixedHeight（宽高比恒随表面）。
 - 未新增缩放过滤（Point/Linear）设置：`BlitToScreen` 仍用 `SpriteRenderConfiguration.DefaultSamplerState`（默认 PointClamp）。亚原生比例时可按需后续加。
 - 未做整帧低分辨率（UI 也进 RT）；UI 始终后置叠加、不受渲染分辨率影响。Player 窗口 resize 时 GUI 以 .gui 设计画布为基准按 Desktop 呈现变换缩放（task-19 适配；非"UI 随窗口重排/1:1"）。
-- `AdapterMode` 字段保留但 UI 移除；Player 世界层无效果（宽高比恒等），但 GUI Desktop 呈现仍按它 Fit/Stretch；Editor F6 仍生效。
+- `AdapterMode` 由运行设置下拉框调整；Player 世界层无效果（宽高比恒等），但 GUI Desktop 呈现仍按它 Fit/Stretch；Editor F6 仍生效。
 - `GameWindowSettings.VirtualWidth/Height` 保留为只读派生（兼容旧代码/Editor），不再落盘；旧 JSON 值忽略。
 - `GameStartConfig.VirtualResolution` 保留字段（Auto=true 时被实际窗口覆盖；Editor/Auto=false 宿主可用）。
 

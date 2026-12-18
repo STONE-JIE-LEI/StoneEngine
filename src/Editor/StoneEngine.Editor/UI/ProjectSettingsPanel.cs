@@ -78,8 +78,8 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.InputText("窗口标题", ref title, 256))
                 window.Title = title;
 
-            // ★ task-20：窗口宽高 = 初始窗口大小；运行期虚拟分辨率/后备缓冲始终=实际窗口（Player 随拖拽/全屏自动跟随）。
-            //   不再暴露虚拟分辨率/适配模式（虚拟=实际窗口 ⇒ 宽高比恒等，适配模式无效果）；画面清晰度/性能改由渲染分辨率控制。
+            // ★ task-20：窗口宽高 = 初始窗口大小；运行期世界层虚拟分辨率/后备缓冲始终=实际窗口（Player 随拖拽/全屏自动跟随）。
+            //   适配模式仍保留：世界层恒铺满，但玩家 GUI 的 Desktop 呈现（LetterBox=Fit / Stretch）与编辑器/F6 设计画布仍按它适配。
             bool designChanged = false;
             int ww = window.WindowWidth, wh = window.WindowHeight;
             if (ImGuiNET.ImGui.DragInt("初始窗口宽", ref ww, 1f, 64, 16384))
@@ -97,6 +97,21 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TextDisabled(
                 "画面清晰度/性能请在「引擎设置 → 渲染管线 → 渲染分辨率」调整（UI 始终按窗口原生像素绘制）。");
             if (designChanged) _app.ApplyProjectWindowSettings();
+
+            string[] adapters = { "LetterBox（保持比例）", "Stretch（拉伸铺满）" };
+            int adapterIndex = Math.Max(0, Array.FindIndex(adapters,
+                a => a.StartsWith(window.AdapterMode ?? string.Empty, StringComparison.OrdinalIgnoreCase)));
+            if (ImGuiNET.ImGui.Combo("适配模式", ref adapterIndex, adapters, adapters.Length))
+            {
+                window.AdapterMode = adapterIndex == 0
+                    ? nameof(ViewportAdapterMode.LetterBox)
+                    : nameof(ViewportAdapterMode.Stretch);
+                _app.ApplyProjectWindowSettings();
+            }
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip(
+                    "影响游戏 GUI 设计画布的适配（LetterBox=Fit 保持比例，Stretch=拉伸铺满）以及编辑器/F6 的设计分辨率呈现。\n" +
+                    "世界层始终铺满实际窗口（虚拟分辨率=窗口）；世界清晰度/性能由「引擎设置 → 渲染分辨率」控制。");
 
             bool resizing = window.AllowResizing;
             if (ImGuiNET.ImGui.Checkbox("允许缩放窗口", ref resizing)) window.AllowResizing = resizing;
@@ -171,11 +186,16 @@ namespace StoneEngine.Editor.UI
                     profile.SingleFile = false;
                 }
             }
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip(
+                    "自包含：把 .NET 运行时随引擎负载打进 <项目名>.exe，不再依赖本机 .NET。\n" +
+                    "安全输出仍固定为三件套：.exe + .gpkg + .spak；不会输出散落的 DLL 目录。");
             bool singleFile = profile.SingleFile;
             if (!selfContained) ImGuiNET.ImGui.BeginDisabled();
             if (ImGuiNET.ImGui.Checkbox("单文件发布", ref singleFile))
                 profile.SingleFile = singleFile;
             if (!selfContained) ImGuiNET.ImGui.EndDisabled();
+            ImGuiNET.ImGui.TextDisabled("输出固定为 exe + gpkg + spak；自包含仅决定 .NET 运行时是否写入 exe。");
 
             string iconPath = profile.IconPath ?? string.Empty;
             if (ImGuiNET.ImGui.InputText("应用图标（.ico）", ref iconPath, 260))
