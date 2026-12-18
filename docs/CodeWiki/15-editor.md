@@ -532,12 +532,43 @@ ImGui.EndChild();
 
 ### 「添加节点」对话框（节点类型 + 名称）
 
-层级面板的「添加子节点 / + 添加子节点」不再直接建节点，而是弹 `NodeCreateDialog`（ImGui `BeginPopupModal`
-—— **只锁 ImGui 内部输入，不阻塞引擎 Update/Draw**，这是"模态但不锁进程"的关键）：
+层级面板的「+ 新建节点」按钮与节点右键「新建节点」、默认视口右键的「添加节点 / 添加子节点」先弹出菜单：
+`2D` 几何预设、`普通节点`、`更多节点类型…`；只有「更多节点类型…」才打开 `NodeCreateDialog`
+（普通 ImGui 窗口，**不阻塞引擎 Update/Draw**）：
 
 - **节点类型**：引擎当前可创建的 `Node` 派生类（`Node`（普通节点）、`TileMap`…），数据源
   `SceneBuilder.EnumerateNodeTypes()`；重名/全名靠 tooltip 区分。
 - **名称**：留空则用类型短名（普通节点为 `Node`）。
+
+### 2D 几何节点预设
+
+- 入口：层级面板「+ 新建节点」/ 节点右键「新建节点 → 2D」；默认视口空白右键「添加节点 → 2D」、选中节点右键「添加子节点 → 2D」。
+- 预设（8 种）：圆形（128×128）、椭圆（160×96）、三角形（144×128）、矩形（160×96）、正方形（112×112）、
+  圆角矩形（160×96）、菱形（120×120）、线段（192×16）。
+- **不新增引擎节点/组件类型**：每个预设落成普通 `Node` + `Transform` + 现有 `Sprite`。
+  形状是编辑器首次使用时生成的白色透明 PNG，存于 `Content/EngineContent/Shapes/<key>.png`
+  （资源键 `EngineContent/Shapes/<key>`）；`Sprite.TextureName` 指向该资源，默认着色浅蓝 (138,198,255)。
+  用户可在 Sprite 检查器继续改颜色、缩放、旋转与排序；同名节点自动追加序号。
+- 保存/重开/构建都沿用现有 Sprite 资产管线（形状资源随工程 Content 走资产清单/构建引用扫描），
+  不依赖仅存在于内存的 Sprite 预设纹理。源文件：`Scenes/GeometryNodePresets.cs`、
+  `EditorApp.GeometryNodes.cs`、`UI/NodeAddMenu.cs`；ConsoleVerify 回归 `GEOMETRYNODES_ALL_PASS`（GN01–GN04）。
+
+### 节点剪贴板与默认视口右键菜单
+
+- 「更多节点类型…」仍打开原 `NodeCreateDialog`；默认视口右键菜单只在 `Scene` 作用域打开
+  （GUI 控件编辑、画布内容编辑、瓦片编辑、运行/构建中不打开；这些作用域有自己的右键菜单或不应编辑）。
+- **无选中节点**（或选中 Guid 已失效）：`添加节点 → 2D / 普通节点 / 更多节点类型…`、`粘贴到根节点`、
+  `视口放大 10%`（×1.1）、`视口缩小 10%`（×0.9）、`重置视口缩放（100%）`。
+  缩放与滚轮同一套口径：保持相机中心、夹到 0.05–32、调用 `MarkCameraDirty` 标脏相机所属场景，不入撤销栈。
+- **选中节点**：`添加子节点 → 2D / 普通节点 / 更多节点类型…`、`复制`、`原地复制`、`粘贴`、`剪切`、
+  `聚焦到节点 F`、`删除节点 Del`。`添加子节点` 的几何落点取右键世界坐标换算到父节点本地坐标。
+- 节点剪贴板是进程内子树深拷贝快照：`复制` 只入剪贴板；`原地复制` 与原件同级紧跟、保持相同本地变换、
+  整棵子树重新分配 Guid；`粘贴` 在有选中时作为其最后一个子节点，无选中时到根，并相对快照偏移 (24,24)；
+  `剪切` = 复制 + 删除（沿用原有引用确认/清理）。数据结构变更均走 `DocSnapshotCommand`：一步撤销/重做。
+  新 Guid 同时重映射子树内部的 `ReferenceNodeGuid` / `ReferenceAttachTo`；名字冲突自动追加序号。
+- 源文件：`EditorApp.NodeClipboard.cs`、`EditorApp.ViewportOps.cs`、`UI/SceneViewportContextMenu.cs`、
+  `UI/ViewportPanel.cs`、`UI/HierarchyPanel.cs`。取证：`--panel=viewport-menu`（空选中）或
+  `--panel=viewport-node-menu --select=<节点名>`，配合 `--capture=window:<png>`。
 
 **类型如何落进文档并还原**：
 

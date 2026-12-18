@@ -16808,6 +16808,58 @@ catch (Exception ex)
 }
 Console.WriteLine(fail == fileIconBase ? "FILEICONS_ALL_PASS" : $"FILEICONS_FAILED={fail - fileIconBase}");
 
+// ===== 2D 几何节点预设（GEOMETRYNODES；纯数据/节点构造规则）=====
+int geometryNodeBase = fail;
+Console.WriteLine("--- 2d geometry node presets ---");
+try
+{
+    var presets = StoneEngine.Editor.Scenes.GeometryNodePresets.All;
+    string[] expectedKeys =
+    {
+        "circle", "ellipse", "triangle", "rectangle", "square", "rounded_rectangle", "diamond", "line",
+    };
+    string[] expectedLabels = { "圆形", "椭圆", "三角形", "矩形", "正方形", "圆角矩形", "菱形", "线段" };
+    Check(presets.Count == expectedKeys.Length
+          && presets.Select(p => p.Key).SequenceEqual(expectedKeys)
+          && presets.Select(p => p.Label).SequenceEqual(expectedLabels),
+        "GN01 2D 几何预设顺序（圆/椭圆/三角/矩形/正方/圆角矩形/菱形/线段）",
+        string.Join(",", presets.Select(p => p.Label)));
+    Check(presets.All(p => p.Width >= 16 && p.Height >= 16 && p.Width <= 512 && p.Height <= 512)
+          && presets.All(p => p.RelativePath == "EngineContent/Shapes/" + p.Key + ".png")
+          && presets.All(p => p.AssetName == "EngineContent/Shapes/" + p.Key),
+        "GN02 预设尺寸合法，PNG 落在 Content/EngineContent/Shapes 且资源名稳定",
+        string.Join(",", presets.Select(p => p.Key + "=" + p.Width + "x" + p.Height)));
+    Check(presets.Select(p => p.Key).Distinct().Count() == presets.Count
+          && presets.Select(p => p.AssetName).Distinct().Count() == presets.Count
+          && presets.Select(p => p.Label).Distinct().Count() == presets.Count
+          && Enum.GetValues<StoneEngine.Editor.Scenes.GeometryNodePresetKind>().Length == presets.Count
+          && presets.All(p => StoneEngine.Editor.Scenes.GeometryNodePresets.Get(p.Kind) == p),
+        "GN03 八种预设 key/资源名/显示名唯一，枚举⇄预设一一对应", "-");
+    bool allNodeDataOk = true;
+    foreach (var preset in presets)
+    {
+        var nodeData = StoneEngine.Editor.EditorApp.BuildSpriteNodeData(
+            Guid.NewGuid(), preset.Label, preset.AssetName, new Microsoft.Xna.Framework.Vector3(12f, 34f, 0f), 7);
+        var spriteComp = nodeData.Components.FirstOrDefault(c =>
+            c.Type == StoneEngine.SceneAssets.SceneComponentRegistry.DefaultKey(typeof(StoneEngine.Rendering.Sprites.Sprite)));
+        var transformComp = nodeData.Components.FirstOrDefault(c =>
+            c.Type == StoneEngine.SceneAssets.SceneComponentRegistry.DefaultKey(typeof(StoneEngine.Components.Transform)));
+        bool textureOk = spriteComp != null
+                         && spriteComp.Properties.TryGetValue("TextureName", out var texEl)
+                         && texEl.HasValue
+                         && texEl.Value.GetString() == preset.AssetName;
+        allNodeDataOk &= nodeData.NodeType == null && nodeData.Name == preset.Label
+                         && spriteComp != null && transformComp != null && textureOk;
+    }
+    Check(allNodeDataOk,
+        "GN04 每种预设均为普通 Node + Transform + Sprite（TextureName=预设资源，无需新增节点/组件类型）", "-");
+}
+catch (Exception ex)
+{
+    Check(false, "GEOMETRYNODES 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == geometryNodeBase ? "GEOMETRYNODES_ALL_PASS" : $"GEOMETRYNODES_FAILED={fail - geometryNodeBase}");
+
 internal sealed class GuiEventProbeDispatcher : StoneEngine.GUI.IGuiEventDispatcher
 {
     public List<string> Names { get; } = new();

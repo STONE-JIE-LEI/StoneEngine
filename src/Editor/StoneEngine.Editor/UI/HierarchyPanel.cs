@@ -166,8 +166,13 @@ namespace StoneEngine.Editor.UI
 
             if (rootOpen)
             {
-                if (ImGuiNET.ImGui.Button("+ 添加子节点"))
-                    NodeCreateDialog.Request(_app, null, "Root");
+                if (ImGuiNET.ImGui.Button("+ 新建节点"))
+                    ImGuiNET.ImGui.OpenPopup("##hier_add_root");
+                if (ImGuiNET.ImGui.BeginPopup("##hier_add_root"))
+                {
+                    NodeAddMenu.DrawItems(_app, null, "Root");
+                    ImGuiNET.ImGui.EndPopup();
+                }
 
                 ImGuiNET.ImGui.Separator();
 
@@ -329,8 +334,7 @@ namespace StoneEngine.Editor.UI
                         ImGuiNET.ImGui.SetTooltip("把整个实例转成普通节点：保留当前值，之后不再跟随模板更新");
                 }
                 ImGuiNET.ImGui.Separator();
-                if (ImGuiNET.ImGui.MenuItem("添加子节点"))
-                    NodeCreateDialog.Request(_app, node.Guid, node.Name);
+                NodeAddMenu.DrawSubmenu(_app, "新建节点", node.Guid, node.Name);
                 ImGuiNET.ImGui.Separator();
                 // ★ 叠放次序：列表**越靠下越靠前**（覆盖上面的）。次序值 = 面板位置，重排后自动规整。
                 bool hasSiblings = _app.NodeSiblingCount(node.Guid) > 1;

@@ -17,6 +17,8 @@ namespace StoneEngine.Editor.UI
         private readonly EditorApp _app;
         private readonly SceneTabBar _tabBar;
         private bool _rtChecked;
+        private Microsoft.Xna.Framework.Vector3 _sceneMenuWorld;
+        private System.Numerics.Vector2 _sceneMenuShotPos;
 
         /// <summary>自检采样计数：等 RenderManager 用真实的 <c>PresentTarget</c> 完整跑过两帧再采样。</summary>
         private int _rtCheckFrames;
@@ -234,6 +236,43 @@ namespace StoneEngine.Editor.UI
                 if (tex != nint.Zero)
                 {
                     ImGuiNET.ImGui.Image(tex, new System.Numerics.Vector2(w, h));
+                    // 默认场景视口右键菜单：无选中 → 添加节点 / 视口缩放；选中节点 → 节点编辑。
+                    // 与 GUI 控件右键菜单、画布内容右键菜单互斥（后两者在各自作用域内处理）。
+                    if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right)
+                        && SceneViewportContextMenu.CanOpen(_app))
+                    {
+                        var mousePos = ImGuiNET.ImGui.GetMousePos();
+                        var local = new System.Numerics.Vector2(mousePos.X - p0.X, mousePos.Y - p0.Y);
+                        var designPoint = new Microsoft.Xna.Framework.Vector2(local.X, local.Y);
+                        Microsoft.Xna.Framework.Vector2 world = _app.EditScene?.EditorCamera is { } menuCam
+                            ? menuCam.ScreenToWorld(designPoint)
+                            : designPoint;
+                        _sceneMenuWorld = new Microsoft.Xna.Framework.Vector3(world.X, world.Y, 0f);
+                        ImGuiNET.ImGui.SetNextWindowPos(mousePos);
+                        ImGuiNET.ImGui.OpenPopup(SceneViewportContextMenu.PopupId);
+                    }
+                    // 取证：--panel=viewport-menu / viewport-node-menu 打开默认视口右键菜单。
+                    if (_app.IsPanelShot
+                        && _app.PanelShotId is "viewport-menu" or "viewport-node-menu")
+                    {
+                        bool wantsSelected = _app.PanelShotId == "viewport-node-menu";
+                        bool hasSelected = _app.SelectedNodeGuid is Guid selGuid
+                            && _app.FindLiveNode(selGuid) != null;
+                        if (wantsSelected == hasSelected && SceneViewportContextMenu.CanOpen(_app))
+                        {
+                            var shotMouse = new System.Numerics.Vector2(p0.X + w * 0.52f, p0.Y + h * 0.38f);
+                            var shotDesign = new Microsoft.Xna.Framework.Vector2(
+                                shotMouse.X - p0.X, shotMouse.Y - p0.Y);
+                            Microsoft.Xna.Framework.Vector2 shotWorld =
+                                _app.EditScene?.EditorCamera is { } shotCam
+                                    ? shotCam.ScreenToWorld(shotDesign)
+                                    : shotDesign;
+                            _sceneMenuWorld = new Microsoft.Xna.Framework.Vector3(shotWorld.X, shotWorld.Y, 0f);
+                            _sceneMenuShotPos = shotMouse;
+                            ImGuiNET.ImGui.SetNextWindowPos(shotMouse);
+                            ImGuiNET.ImGui.OpenPopup(SceneViewportContextMenu.PopupId);
+                        }
+                    }
                     // ★ 运行时边框/标签画在本面板的 draw list 里（不是前景）：前景会压住菜单下拉，
                     //   实测「运行」菜单项被橙线横穿。面板内绘制 ⇒ 菜单/弹窗天然在它之上。
                     if (_app.IsPlaying)
@@ -412,6 +451,15 @@ namespace StoneEngine.Editor.UI
                                     popupSession.MoveSelectedToEnd(-1);
                             }
                         }
+                        ImGuiNET.ImGui.EndPopup();
+                    }
+
+                    if (_app.IsPanelShot
+                        && _app.PanelShotId is "viewport-menu" or "viewport-node-menu")
+                        ImGuiNET.ImGui.SetNextWindowPos(_sceneMenuShotPos, ImGuiCond.Always);
+                    if (ImGuiNET.ImGui.BeginPopup(SceneViewportContextMenu.PopupId))
+                    {
+                        SceneViewportContextMenu.Draw(_app, _sceneMenuWorld);
                         ImGuiNET.ImGui.EndPopup();
                     }
                 }
