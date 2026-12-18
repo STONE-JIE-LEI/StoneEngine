@@ -388,8 +388,10 @@ namespace StoneEngine.Editor.SceneViewport
             if (sprite != null)
             {
                 center += sprite.Position;
-                var size = sprite.SourceSize;
-                var worldScale = transform.GetWorldScale2D();
+                // 用逻辑绘制尺寸（SizeMode/SizeAbsolute），不能用贴图 SourceSize：
+                // 几何节点贴图是 8× 高分辨率，SourceSize 会让选中框比实际大 8 倍。
+                var size = sprite.LocalDrawSize;
+                var worldScale = sprite.WorldScale;   // 含 Transform 缩放与 Sprite.Scale，与渲染一致
                 half = new Vector2(Math.Max(8f, size.Width * Math.Abs(worldScale.X) * 0.5f), Math.Max(8f, size.Height * Math.Abs(worldScale.Y) * 0.5f));
             }
             // ★ 碰撞体调试轮廓：TileMapCollision2D 的产物是**运行期节点**（不进文档层级面板），

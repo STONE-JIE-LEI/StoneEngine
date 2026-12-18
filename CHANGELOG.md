@@ -70,6 +70,10 @@
   普通像素风 Sprite 的默认 PointClamp 不变。已在场景中的旧几何节点会在 `ReloadScene` 装配前自动迁移：
   补 `TextureFilter=Linear`、`SizeMode=Absolute`+原逻辑尺寸，并把旧 1× PNG 升级为 8×（显式其他尺寸模式不覆盖）。
   ConsoleVerify 增加 GN05–GN07（8× 尺寸、资源键反查、采样器切换）。
+- 修复高分辨率几何节点选中框/拾取范围放大 8 倍：`EditorOverlay` 与 `ScenePicker` 改用
+  `Sprite.LocalDrawSize`（按 SizeMode/SizeAbsolute/SizeRelative 的逻辑尺寸，None 按源尺寸）乘
+  `Sprite.WorldScale`（含 Transform 与 Sprite.Scale），不再用贴图原始 `SourceSize`；
+  ConsoleVerify 增加 GN08（LocalDrawSize 逻辑尺寸检查）。
 
 ### 变更
 

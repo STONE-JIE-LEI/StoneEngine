@@ -574,6 +574,18 @@ namespace StoneEngine.Rendering.Sprites
         }
 
         /// <summary>
+        /// 当前<b>逻辑绘制尺寸</b>（像素；未乘节点/组件缩放）。
+        /// <para>
+        /// 与 <see cref="SourceSize"/> 的区别：Absolute / Relative 模式按最终绘制尺寸（Width/Height）算，
+        /// 不受高分辨率贴图原始尺寸影响；None 模式仍按源矩形/纹理尺寸。
+        /// 编辑器的选中框与拾取必须用这个（旧实现用 SourceSize，高分辨率几何贴图会把框放大 8 倍）。
+        /// </para>
+        /// </summary>
+        public Size2 LocalDrawSize => SizeMode == SpriteSizeMode.None
+            ? SourceSize
+            : new Size2(Width, Height);
+
+        /// <summary>
         /// 尺寸模式。
         /// <para>★ 切换模式会顺带给对应尺寸槽填默认值（相对模式默认 1）——
         /// 所以声明同步三个槽，否则切完模式检查器里槽位还显示旧值（文档滞后）。</para>

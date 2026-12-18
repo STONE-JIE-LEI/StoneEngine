@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using StoneEngine.Components;
@@ -67,8 +67,9 @@ namespace StoneEngine.Editor.SceneViewport
                 if (sprite != null)
                 {
                     center += sprite.Position;
-                    var size = sprite.SourceSize;
-                    Vector2 worldScale = transform.GetWorldScale2D();
+                    // 与选中框/实际渲染同源：逻辑绘制尺寸 + WorldScale（含 Sprite.Scale）。
+                    var size = sprite.LocalDrawSize;
+                    Vector2 worldScale = sprite.WorldScale;
                     half = new Vector2(size.Width * Math.Abs(worldScale.X) * 0.5f, size.Height * Math.Abs(worldScale.Y) * 0.5f);
                 }
 

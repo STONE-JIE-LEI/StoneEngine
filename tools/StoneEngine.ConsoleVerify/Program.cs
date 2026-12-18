@@ -16876,6 +16876,15 @@ try
     Check(inheritSampler && linearSampler && pointSampler && backToInherit,
         "GN07 Sprite.TextureFilter：Inherit→默认采样器，Linear→LinearClamp，Point→PointClamp",
         $"inherit={inheritSampler} linear={linearSampler} point={pointSampler} back={backToInherit}");
+    var logicalSprite = new StoneEngine.Rendering.Sprites.Sprite
+    {
+        SizeMode = StoneEngine.Rendering.Sprites.SpriteSizeMode.Absolute,
+        SizeAbsolute = new StoneEngine.Core.Size2(120, 120),
+    };
+    Check(logicalSprite.LocalDrawSize.Width == 120 && logicalSprite.LocalDrawSize.Height == 120
+          && logicalSprite.Width == 120 && logicalSprite.Height == 120,
+        "GN08 Sprite.LocalDrawSize：Absolute 模式按逻辑尺寸（120×120）计算，不使用 960×960 贴图原始尺寸",
+        $"local={logicalSprite.LocalDrawSize.Width}x{logicalSprite.LocalDrawSize.Height}");
 }
 catch (Exception ex)
 {

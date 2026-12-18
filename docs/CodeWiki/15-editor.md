@@ -551,13 +551,16 @@ ImGui.EndChild();
   线段 1536×128 等），`Sprite.SizeMode=Absolute` 锁住原逻辑尺寸（圆 128×128、菱形 120×120…），
   `Sprite.TextureFilter=Linear` 用双线性过滤放大。`Sprite.TextureName` 指向该资源，默认着色浅蓝 (138,198,255)。
   用户可在 Sprite 检查器继续改颜色、缩放、旋转、排序与「纹理过滤」；同名节点自动追加序号。
+- 选中框与拾取统一用 `Sprite.LocalDrawSize`（Absolute/Relative 取逻辑尺寸，None 取源尺寸）再乘
+  `Sprite.WorldScale`（含 Transform 与 Sprite.Scale），不再用 `SourceSize`（贴图原始尺寸）——
+  否则 8× 贴图会把选中框/拾取范围放大 8 倍，与画面不匹配。
 - **旧几何节点迁移**：早期 1× 贴图 + `SizeMode=None` + 默认 PointClamp 放大到数倍会出现大块阶梯。
   `ReloadScene` 装配前会识别 `TextureName=EngineContent/Shapes/<preset>` 的 Sprite：缺失时补
   `TextureFilter=Linear`；`SizeMode=None` 时改为 `Absolute` + 原逻辑尺寸（显式其他模式不覆盖），
   并把旧 1× PNG 重生成成 8×（只命中旧尺寸，不覆盖自定义尺寸贴图）；迁移会标脏场景，保存/F5 后持久化。
 - 保存/重开/构建都沿用现有 Sprite 资产管线（形状资源随工程 Content 走资产清单/构建引用扫描），
   不依赖仅存在于内存的 Sprite 预设纹理。源文件：`Scenes/GeometryNodePresets.cs`、
-  `EditorApp.GeometryNodes.cs`、`UI/NodeAddMenu.cs`；ConsoleVerify 回归 `GEOMETRYNODES_ALL_PASS`（GN01–GN07）。
+  `EditorApp.GeometryNodes.cs`、`UI/NodeAddMenu.cs`；ConsoleVerify 回归 `GEOMETRYNODES_ALL_PASS`（GN01–GN08）。
 
 ### 节点剪贴板与默认视口右键菜单
 
