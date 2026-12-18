@@ -16739,25 +16739,27 @@ try
           && EditorFileIconCatalog.ResolveFileName("scripts.spak", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("Game.csproj", false) == EditorFileIconKind.EngineLogo,
         "FI07 引擎特殊格式优先回退 Logo（.scene.json/.gui.json/.uith/.smgproj/.mgfxo/.spak/.csproj）", "-");
-    Check(EditorFileIconCatalog.ResolveFileName("hero.png", false) == EditorFileIconKind.EngineLogo
-          && EditorFileIconCatalog.ResolveFileName("font.ttf", false) == EditorFileIconKind.EngineLogo
+    Check(EditorFileIconCatalog.ResolveFileName("font.ttf", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("sound.wav", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("unknown.xyz", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("noextension", false) == EditorFileIconKind.EngineLogo,
-        "FI08 未知格式 + 纹理/字体/音频等非专属格式 → 默认引擎 Logo", "-");
+        "FI08 未知格式 + 字体/音频等非专属格式 → 默认引擎 Logo", "-");
     Check(EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Folder) == "folder_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Text) == "text_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Image) == "image_file_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.EngineLogo) == "stone_engine_logo.png"
           && EditorFileIconCatalog.AppIconFile == "stone_engine_logo_icon.ico",
-        "FI09 基础图标（Folder/Text/EngineLogo/ico）文件名映射正确", "-");
+        "FI09 基础图标（Folder/Text/Image/EngineLogo/ico）文件名映射正确", "-");
     Check(!string.IsNullOrEmpty(EditorFileIconCatalog.AppIconPath)
           && EditorFileIconCatalog.AppIconPath.Replace('\\', '/').EndsWith("/Resources/stone_engine_logo_icon.ico", StringComparison.OrdinalIgnoreCase)
-          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Folder).Replace('\\', '/').EndsWith("/Resources/folder_icon.png", StringComparison.OrdinalIgnoreCase),
+          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Folder).Replace('\\', '/').EndsWith("/Resources/folder_icon.png", StringComparison.OrdinalIgnoreCase)
+          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Image).Replace('\\', '/').EndsWith("/Resources/image_file_icon.png", StringComparison.OrdinalIgnoreCase),
         "FI10 图标路径统一指向输出目录 Resources/", EditorFileIconCatalog.AppIconPath);
     string iconDir = Path.Combine(repoRoot, "src", "Editor", "Resources");
     string[] expectedIcons =
     {
-        "folder_icon.png", "text_file_icon.png", "stone_engine_logo.png", "stone_engine_logo_icon.ico",
+        "folder_icon.png", "text_file_icon.png", "image_file_icon.png",
+        "stone_engine_logo.png", "stone_engine_logo_icon.ico",
     };
     string[] missingIcons = expectedIcons
         .Where(name => !File.Exists(Path.Combine(iconDir, name)) || new FileInfo(Path.Combine(iconDir, name)).Length < 1000)
@@ -16776,6 +16778,29 @@ try
           && EditorFileIconCatalog.BadgeFor("Scripts", isDirectory: true) == null,
         "FI12 专用 JSON/XML/C#/FX 位图已移除；仅通用文本与引擎特殊格式不显示徽标",
         staleIcons.Length == 0 ? "ok" : "残留: " + string.Join(",", staleIcons));
+    Check(EditorFileIconCatalog.ResolveFileName("hero.png", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("photo.JPG", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("photo.jpeg", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("anim.gif", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("scan.bmp", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("scan.TIF", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("scan.tiff", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("hero.webp", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("hero.tga", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("app.ico", false) == EditorFileIconKind.Image
+          && EditorFileIconCatalog.ResolveFileName("vector.svg", false) == EditorFileIconKind.Image,
+        "FI13 常见图像格式（png/jpg/jpeg/gif/bmp/tif/tiff/webp/tga/ico/svg）→ Image", "-");
+    Check(EditorFileIconCatalog.BadgeFor("hero.png") == "PNG"
+          && EditorFileIconCatalog.BadgeFor("photo.JPG") == "JPG"
+          && EditorFileIconCatalog.BadgeFor("photo.jpeg") == "JPEG"
+          && EditorFileIconCatalog.BadgeFor("anim.gif") == "GIF"
+          && EditorFileIconCatalog.BadgeFor("scan.bmp") == "BMP"
+          && EditorFileIconCatalog.BadgeFor("scan.tiff") == "TIFF"
+          && EditorFileIconCatalog.BadgeFor("hero.webp") == "WEBP"
+          && EditorFileIconCatalog.BadgeFor("app.ico") == "ICO"
+          && EditorFileIconCatalog.BadgeFor("note.txt") == null
+          && EditorFileIconCatalog.BadgeFor("unknown.xyz") == null,
+        "FI14 图像原生徽标为格式大写扩展名（PNG/JPG/JPEG/GIF/BMP/TIFF/WEBP/ICO）；普通文本/未知无徽标", "-");
 }
 catch (Exception ex)
 {

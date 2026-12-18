@@ -1344,18 +1344,22 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 |---|---|---|
 | 文件夹 | `folder_icon.png` | 任意目录 |
 | 文本 / 代码 | `text_file_icon.png` | `.txt/.md/.log/.ini/.cfg/.csv/.yaml…`，以及通用 `.cs/.json/.xml/.fx` |
+| 图像 | `image_file_icon.png` | `.png/.jpg/.jpeg/.jpe/.jfif/.gif/.bmp/.tif/.tiff/.webp/.tga/.dds/.ico/.svg/.avif/.heic/.heif` |
 | 回退 | `stone_engine_logo.png` | 其余未知格式 + 全部引擎特殊格式 |
 
-**只保留 4 个图片资源**：`folder_icon.png`、`text_file_icon.png`、`stone_engine_logo.png`、`stone_engine_logo_icon.ico`。
+**只保留 5 个图片资源**：`folder_icon.png`、`text_file_icon.png`、`image_file_icon.png`、`stone_engine_logo.png`、`stone_engine_logo_icon.ico`。
 原 `csharp_script_file_icon.png` / `json_file_icon.png` / `xml_file_icon.png` / `fx_file_icon.png` 已删除
 （缩放预览时位图里的文字看不清）。通用 C#/JSON/XML/FX 使用同一个文本图标；需要区分时由
 `EditorFileIconCatalog.BadgeFor()` 返回 `C#` / `JSON` / `XML` / `FX`，`UI/EditorIconBadge.cs` 用
-**ImGui 原生文本**绘制在图标右下角（深色圆角底 + 白字，随缩放保持清晰）。普通文本、引擎特殊格式与文件夹不显示徽标。
+**ImGui 原生文本**绘制在图标右下角（深色圆角底 + 白字，随缩放保持清晰）。常见图像使用
+`image_file_icon.png`，徽标为格式大写扩展名（`PNG` / `JPG` / `JPEG` / `GIF` / `BMP` / `TIFF` / `WEBP` / `TGA` / `ICO` / `SVG` 等）。
+普通文本、引擎特殊格式与文件夹不显示徽标。
 
 **匹配顺序**：引擎特殊格式先于通用扩展名。`Main.scene.json`、`X.gui.json`、`.uith`（主题 XML）、
 `.smgproj`、`.csproj/.sln/.slnx/.props/.targets`、`.anim/.asm/.aifsm/.ainav/.sepa/.setmx/.uith/.comc/.cvsh/
-.ppef/.sntpl/.lvlset/.gui`、`.mgfxo/.fxb`、`.spak/.gpkg/.sepkg/.segpkg`、常见纹理/字体/音频/二进制格式
-等一律返回**引擎 Logo**（即使后缀是 `.json`/`.xml`/`.fx` 也不显示文本徽标）。
+.ppef/.sntpl/.lvlset/.gui`、`.mgfxo/.fxb`、`.spak/.gpkg/.sepkg/.segpkg`、字体/音频/二进制格式
+等一律返回**引擎 Logo**（即使后缀是 `.json`/`.xml`/`.fx` 也不显示文本徽标）；图像扩展名已移出引擎特殊格式列表，
+优先归入 Image。
 
 ### 应用/窗口图标
 
@@ -1364,9 +1368,9 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 - 编辑器启动时 `EditorWindowIcon.Apply(Window.Handle)` 用 Win32 `LoadImage`（32/16）+ `WM_SETICON`
   给运行中的窗口设置同一 Logo 图标（优先输出 `Resources/stone_engine_logo_icon.ico`，缺失回退 exe 内嵌图标）。
 - `src/Editor/Resources/*.png` 与 `.ico` 由 Editor/SelfCheck csproj 复制到输出 `Resources/`；
-  `EditorIconRegistry` 懒加载剩余的 Folder/Text/EngineLogo 三类 PNG 并注册到 ImGui，纹理随 `EditorApp.Dispose` 释放。
-- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI12 覆盖文本映射、原生徽标、引擎特殊格式优先级、
-  旧位图已删除、资源完整性）；实际窗口截帧已验证文件夹树、文件网格、C#/JSON/XML/FX 原生徽标、
+  `EditorIconRegistry` 懒加载 Folder/Text/Image/EngineLogo 四类 PNG 并注册到 ImGui，纹理随 `EditorApp.Dispose` 释放。
+- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI14 覆盖文本/图像映射、原生徽标、引擎特殊格式优先级、
+  旧位图已删除、资源完整性）；实际窗口截帧已验证文件夹树、文件网格、C#/JSON/XML/FX 与 PNG/JPG 等图像原生徽标、
   右键菜单、新建/重命名/删除确认、回收站删除与空文件夹提示；真实启动输出 `[图标] 已应用编辑器窗口图标`。
 
 ### 文本超采样（TSS）日志
