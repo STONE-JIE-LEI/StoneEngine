@@ -51,6 +51,11 @@
   「粘贴」「剪切」「聚焦到节点」「删除节点」。复制/剪切使用进程内子树快照，粘贴/原地复制重新分配 Guid 并重映射子树内部引用；
   结构操作走 `DocSnapshotCommand` 可一步撤销/重做。层级面板根按钮改为「+ 新建节点」，节点右键为「新建节点」子菜单。
 - 回归：ConsoleVerify `GEOMETRYNODES_ALL_PASS`（GN01–GN04，8 种预设顺序/命名/资源键及 Node+Transform+Sprite 数据构造）。
+- 接入新资源 `audio_file_icon.png` / `viedo_file_icon.png`：常见音频格式（`wav/wave/mp3/ogg/oga/opus/flac/aac/m4a/m4b/wma/aiff/aif/ape/mid/midi/amr/ac3/mka/caf/au`）
+  使用 Audio 图标，常见视频格式（`mp4/m4v/avi/mov/mkv/wmv/flv/f4v/webm/mpg/mpeg/mpe/ts/mts/m2ts/3gp/3g2/ogv/vob/rmvb/rm/asf`）
+  使用 Video 图标；右下角均用 ImGui 原生文本标注大写扩展名（`WAV/MP3/FLAC...`、`MP4/MKV/WEBM...`）。
+  原引擎特殊格式中的 `.wav/.ogg/.mp3/.flac` 已移出，不再回退引擎 Logo；Text/Image 映射不变。
+- 回归：ConsoleVerify `FILEICONS_ALL_PASS`（FI01–FI17；新增 FI15–FI17 音频/视频格式与原生徽标、资源完整性）。
 
 ### 修复
 

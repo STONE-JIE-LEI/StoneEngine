@@ -16740,25 +16740,29 @@ try
           && EditorFileIconCatalog.ResolveFileName("Game.csproj", false) == EditorFileIconKind.EngineLogo,
         "FI07 引擎特殊格式优先回退 Logo（.scene.json/.gui.json/.uith/.smgproj/.mgfxo/.spak/.csproj）", "-");
     Check(EditorFileIconCatalog.ResolveFileName("font.ttf", false) == EditorFileIconKind.EngineLogo
-          && EditorFileIconCatalog.ResolveFileName("sound.wav", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("unknown.xyz", false) == EditorFileIconKind.EngineLogo
           && EditorFileIconCatalog.ResolveFileName("noextension", false) == EditorFileIconKind.EngineLogo,
-        "FI08 未知格式 + 字体/音频等非专属格式 → 默认引擎 Logo", "-");
+        "FI08 未知格式 + 字体等非专属格式 → 默认引擎 Logo", "-");
     Check(EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Folder) == "folder_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Text) == "text_file_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Image) == "image_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Audio) == "audio_file_icon.png"
+          && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.Video) == "viedo_file_icon.png"
           && EditorFileIconCatalog.ResourceFileName(EditorFileIconKind.EngineLogo) == "stone_engine_logo.png"
           && EditorFileIconCatalog.AppIconFile == "stone_engine_logo_icon.ico",
-        "FI09 基础图标（Folder/Text/Image/EngineLogo/ico）文件名映射正确", "-");
+        "FI09 基础图标（Folder/Text/Image/Audio/Video/EngineLogo/ico）文件名映射正确", "-");
     Check(!string.IsNullOrEmpty(EditorFileIconCatalog.AppIconPath)
           && EditorFileIconCatalog.AppIconPath.Replace('\\', '/').EndsWith("/Resources/stone_engine_logo_icon.ico", StringComparison.OrdinalIgnoreCase)
           && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Folder).Replace('\\', '/').EndsWith("/Resources/folder_icon.png", StringComparison.OrdinalIgnoreCase)
-          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Image).Replace('\\', '/').EndsWith("/Resources/image_file_icon.png", StringComparison.OrdinalIgnoreCase),
+          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Image).Replace('\\', '/').EndsWith("/Resources/image_file_icon.png", StringComparison.OrdinalIgnoreCase)
+          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Audio).Replace('\\', '/').EndsWith("/Resources/audio_file_icon.png", StringComparison.OrdinalIgnoreCase)
+          && EditorFileIconCatalog.ResourcePath(EditorFileIconKind.Video).Replace('\\', '/').EndsWith("/Resources/viedo_file_icon.png", StringComparison.OrdinalIgnoreCase),
         "FI10 图标路径统一指向输出目录 Resources/", EditorFileIconCatalog.AppIconPath);
     string iconDir = Path.Combine(repoRoot, "src", "Editor", "Resources");
     string[] expectedIcons =
     {
         "folder_icon.png", "text_file_icon.png", "image_file_icon.png",
+        "audio_file_icon.png", "viedo_file_icon.png",
         "stone_engine_logo.png", "stone_engine_logo_icon.ico",
     };
     string[] missingIcons = expectedIcons
@@ -16801,6 +16805,62 @@ try
           && EditorFileIconCatalog.BadgeFor("note.txt") == null
           && EditorFileIconCatalog.BadgeFor("unknown.xyz") == null,
         "FI14 图像原生徽标为格式大写扩展名（PNG/JPG/JPEG/GIF/BMP/TIFF/WEBP/ICO）；普通文本/未知无徽标", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("sound.wav", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("sound.WAV", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("music.mp3", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("voice.ogg", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("theme.flac", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.aac", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.m4a", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.wma", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.opus", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.aiff", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.mid", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.midi", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.amr", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.ac3", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.ape", false) == EditorFileIconKind.Audio
+          && EditorFileIconCatalog.ResolveFileName("clip.mka", false) == EditorFileIconKind.Audio,
+        "FI15 常见音频格式（wav/mp3/ogg/flac/aac/m4a/wma/opus/aiff/mid/midi/amr/ac3/ape/mka）→ Audio", "-");
+    Check(EditorFileIconCatalog.ResolveFileName("movie.mp4", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("MOVIE.MP4", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.avi", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.mov", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.mkv", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.wmv", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.flv", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.webm", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.m4v", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.mpg", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.mpeg", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("stream.ts", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.mts", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.m2ts", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.3gp", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.ogv", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.vob", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.rmvb", false) == EditorFileIconKind.Video
+          && EditorFileIconCatalog.ResolveFileName("clip.asf", false) == EditorFileIconKind.Video,
+        "FI16 常见视频格式（mp4/avi/mov/mkv/wmv/flv/webm/m4v/mpg/mpeg/ts/mts/m2ts/3gp/ogv/vob/rmvb/asf）→ Video", "-");
+    Check(EditorFileIconCatalog.BadgeFor("sound.wav") == "WAV"
+          && EditorFileIconCatalog.BadgeFor("music.MP3") == "MP3"
+          && EditorFileIconCatalog.BadgeFor("voice.ogg") == "OGG"
+          && EditorFileIconCatalog.BadgeFor("theme.flac") == "FLAC"
+          && EditorFileIconCatalog.BadgeFor("clip.m4a") == "M4A"
+          && EditorFileIconCatalog.BadgeFor("clip.aiff") == "AIFF"
+          && EditorFileIconCatalog.BadgeFor("clip.mid") == "MID"
+          && EditorFileIconCatalog.BadgeFor("movie.mp4") == "MP4"
+          && EditorFileIconCatalog.BadgeFor("clip.MKV") == "MKV"
+          && EditorFileIconCatalog.BadgeFor("clip.mov") == "MOV"
+          && EditorFileIconCatalog.BadgeFor("clip.webm") == "WEBM"
+          && EditorFileIconCatalog.BadgeFor("clip.mpeg") == "MPEG"
+          && EditorFileIconCatalog.BadgeFor("stream.ts") == "TS"
+          && EditorFileIconCatalog.BadgeFor("clip.m2ts") == "M2TS"
+          && EditorFileIconCatalog.BadgeFor("clip.rmvb") == "RMVB"
+          && EditorFileIconCatalog.BadgeFor("note.txt") == null
+          && EditorFileIconCatalog.BadgeFor("unknown.xyz") == null
+          && EditorFileIconCatalog.BadgeFor("stream.ts.bak") == null,
+        "FI17 音频/视频原生徽标为格式大写扩展名（WAV/MP3/OGG/FLAC/M4A/AIFF/MID、MP4/MKV/MOV/WEBM/MPEG/TS/M2TS/RMVB）；普通文本/未知/非匹配后缀无徽标", "-");
 }
 catch (Exception ex)
 {
