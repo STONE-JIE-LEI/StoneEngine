@@ -7,9 +7,10 @@
 >
 > - 实现：`src/Engine/StoneEngine.Resources/`
 > - 契约：`src/Engine/StoneEngine.Core/`（`IResourceManager/IAssetLoader/ResourceContext/ResourceHandle/IResourceManagerInitializer`）
+> - 契约速查：[CoreAPI：资源契约](../CoreAPI/02-contracts.md#5-资源契约)
 > - 底层 IO：`src/Engine/StoneEngine/ResourceHelper.cs`（全局命名空间的静态工具）
 > - 启动接线：`EngineGame.InitializeComponents()` 固定顺序中的 **Resources** 位
->   （Rendering → Audio → InputPipeline → **Resources** → Script → Physics → Triggers → AI → Save）
+>   （Rendering → Audio → InputPipeline → **Resources** → Script → Physics → Triggers → Particles → AI → Save → ImGui）
 
 ---
 
@@ -110,8 +111,7 @@ rm.Register<MyConfig>("config", "Data/config.json", new JsonLoader<MyConfig>());
 Texture2D tex = rm.Load<Texture2D>("player");
 ```
 
-编辑器宿主、Player 宿主与示例工程（`templates/EmptyProject/GameEntry.cs`、`templates/EngineFunctionTestProject/2d-windows-dx11/Demo.cs`）
-均已注册 `ResourceManagerInitializer`，可直接照上例使用（示例工程仅供演示/回归，不是项目创建入口）。
+编辑器宿主与 Player（`SceneProjectGame`）都通过初始化器注册资源管理器；实际工程按启用的必要模块包含 `resources`，可直接照上例使用。当前检出不含历史 `templates/` 示例工程。
 
 ### 3.3 注册 / 加载 / 卸载完整流程
 
@@ -433,13 +433,11 @@ s.SourceRectangle = new Rectangle(region.X, region.Y, region.Width, region.Heigh
 | **Assets → 输出拷贝** | `<None Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />`（BeastKing 即此模式）| 由 MSBuild 托管拷贝的松散文件 | 相对 uri |
 | **嵌入资源** | `<EmbeddedResource Include="Assets\UIThemes\**\*.xml" />` | 体积小、防篡改、单文件化 | `res://Assembly/Name` / `res:Name` |
 
-> **内容目录约定**：游戏工程统一由 StoneEngine Editor「新建项目」向导创建，资源放在
-> `<工程根>/Data/Content`；F5 构建时由 `PlayBuildService` 复制到输出目录的 `Content/`
-> （引擎默认 `Content/` 是**运行时松散目录**，相对 uri 的资产就放在 `<exe目录>/Content/...`，
-> 其中 `EngineGame.RunningDirectory` = `AppContext.BaseDirectory`）。
-> 历史独立宿主示例 `templates/EmptyProject/EmptyProject.csproj` 仍保留
-> `<None Remove="Content\**" />` 约定（`Content/` 不嵌入/不拷贝，UIThemes/Scenes 由
-> `Directory.Build.targets` 嵌入），仅作演示/回归，**不是项目创建入口**。
+> **内容目录约定**：游戏工程统一由 StoneEngine Editor「新建项目」向导创建，作者资源放在
+> `<工程根>/Data/Content`。F5 构建时 `PlayBuildService` 在暂存目录准备 `Content/`，再用清理后的资产打成 `.gpkg`；
+> 独立 Player 启动时由 Launcher 把资产解密到缓存，`EngineGame.RunningDirectory` 指向**游戏数据根**（资产缓存），
+> 引擎 DLL 位于 `AppContext.BaseDirectory`，两者不要混用。相对 uri 的资产按数据根解析，不在最终输出目录以散文件存在。
+> 当前检出不含历史 `templates/` 独立宿主示例。
 
 ### 12.2 不需要 XNA / mgcb 编译管线
 
@@ -451,10 +449,7 @@ Debug/Release 一视同仁）：
 - **引擎内置**：`shaders_sources/*.fx` 构建时自动编译为同目录 `.mgfxo`，随后照常作为
   `EmbeddedResource` 嵌入 `StoneEngine.Rendering` 程序集 —— 改 `.fx` 后直接 `dotnet build` 即可，
   无需再手动跑脚本。
-- **游戏工程**：`Content/Shaders/**/*.fx` 构建时自动编译到 `bin/Content/Shaders/` 同名 `.mgfxo`
-  （编辑器 F5 构建由 `PlayBuildService` 自动编译工程 `Content/Shaders/**/*.fx`；历史模板
-  `EmptyProject`/`EngineFunctionTestProject` 通过共享 props/targets 接入；`Scaffold new` 已移除，
-  无需手工 Import 或运行脚本）。
+- **游戏工程**：编辑器 F5 构建由 `PlayBuildService` 自动把工程 `Content/Shaders/**/*.fx` 编译为暂存目录内的同名 `.mgfxo` 并打入 `.gpkg`；普通工程无需手工 Import 或运行脚本。独立 `.csproj` 宿主可通过共享 props/targets 接入同一构建目标（历史模板当前未包含）。
 - **失败降级**：构建时编译失败默认仅高亮警告不中断（`StoneEngineShaderCompileFatal` 可切严格）；
   Debug 构建会把编译器运行包（`StoneEngineBuildTools\mgfxc\`）随输出投放，供运行时缺失产物时
   即时编译兜底；Release 不投放（玩家包零编译器）。失败最终统一按"资源异常"警告回退。
@@ -463,32 +458,29 @@ Debug/Release 一视同仁）：
 
 ### 12.3 发布命令
 
-```bash
-dotnet publish demos/MyGame -c Release -o dist
+当前的 `.smgproj` 游戏不直接执行 `dotnet publish`：在 StoneEngine Editor 中选择构建配置后按 F5（或通过编辑器的无界面构建入口）生成游戏。最终输出固定为 `Builds\<Config>\<项目名>\` 下的三件套：
+
+```text
+<项目名>.exe    Launcher + 加密 SEP2 引擎载荷
+<项目名>.gpkg   加密的清单、场景与 Content 资产
+<项目名>.spak   加密脚本源
 ```
 
-- **框架依赖发布**：`dist/` 已含全部托管程序集与 `runtimes/` 原生库（SharpDX、
-  assimp、freetype 等），把 `dist/` 整体分发即可；再把 `Content/` 目录拷到
-  `dist/Content`（若走松散文件方案）。
-- **单文件发布**：`-p:PublishSingleFile=true`。嵌入资源（`res:`）在单文件内依然可用；
-  MonoGame WindowsDX 的原生库（SharpDX）默认不进单文件，自包含需加
-  `-p:IncludeNativeLibrariesForSelfExtract=true`。
-- **存档目录无需发布**：`<RunningDirectory>/Saves/` 由 SaveSystem 运行时自动创建
-  （见 [13-save-system.md](13-save-system.md) §4）。
-- **脚本**：Release 构建时 `Scripts/*.cs` 会被 StoneEngine.ScriptPackager 加密打包为
-  `scripts.spak` 编入程序集，输出零明文（详见 [11-script.md](11-script.md)）；
-  因此发布固定用 `Release` 配置。
+- **模块裁剪**：暂存目录按 `EnabledModules` 保留必要模块、所选可选模块及依赖闭包，然后加密引擎载荷；不要再用旧脚本/普通文件夹输出方案。
+- **自包含/单文件**：构建配置中的 `SelfContained`/`SingleFile` 由编辑器发布流程消费；单文件与运行时脚本有已知互斥，显式模块子集不能合并为单文件。构建报告与预检会阻止不支持的组合。
+- **存档与日志**：位于 `%LOCALAPPDATA%\StoneEngine\Games\<项目名>\{Saves,Logs}`，不进入三包；无需手工复制。
+- **脚本**：每次构建无论是否有脚本都会产出合法 `.spak`，由 Launcher 解密资产时一并交付 Player 在内存中解密；详见 [22-secure-packaging.md](22-secure-packaging.md) 与 [11-script.md](11-script.md)。
+
+> 以上是编辑器/Player 的当前发布流程。历史独立宿主如需用 MonoGame/.NET 常规方式发布，应把其可执行文件和资产一起作为开发/测试产物处理，但这不是 `.smgproj` 的发布入口，也不具备三包保护。
 
 ### 12.4 发布检查清单
 
-- [ ] 松散资产已就位：相对 uri 引用的文件存在于 `<exe目录>/Content/` 对应子路径
+- [ ] 资产位于工程 `<工程根>/Data/Content` 并被 `assets.json` 正确登记；F5 预检可以通过
 - [ ] 嵌入资源命名正确：`res://程序集名/全限定资源名`（资源名缺失时
       `ResourceHelper` 的报错会列出程序集内全部 `GetManifestResourceNames()`，可直接照抄）
 - [ ] 图集配对被带上：`atlas.json` 与 `atlas.png` 同目录（AtlasLoader 按其相对位置找 png）
-- [ ] 着色器产物已生成：`.fx` 由构建期自动编译（含 `bin/Content/Shaders/*.mgfxo`），无需手动脚本
-      （`recompile-shaders.sh` 仅留作诊断）
-- [ ] `.fx` 分发策略已定：开发者机器/测试用 Debug 包（含 `StoneEngineBuildTools\mgfxc\` 可即时编译）；
-      Release 玩家包零编译器、只分发 `.mgfxo`
-- [ ] 使用 `Release` 配置发布（脚本加密、无明文调试产物）
+- [ ] 着色器源在 `Data/Content/Shaders` 等约定目录且构建预检通过；`.fx` 由构建期自动编译并进入 `.gpkg`，无需手动运行脚本
+- [ ] 已用目标 `Debug`/`Release` 配置生成并在独立窗口运行；检查三件套仅含 `.exe/.gpkg/.spak`，没有散落 DLL/脚本/场景
+- [ ] 已在干净 Windows 环境验证启动（默认 Launcher 需要 .NET 8；自包含包按配置包含运行时）
 - [ ] 目标机验证：正式启动一次，确认纹理/效果/图集均正常加载（可在日志查
       `ResourceManager` 预载失败 `Debug.WriteLine` 输出）

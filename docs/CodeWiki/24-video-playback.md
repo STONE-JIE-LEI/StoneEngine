@@ -263,7 +263,7 @@ media.Spatialized3D = false;
 > 不能再通过 `AddComponent<VideoPlayer>()` 创建；旧场景 JSON 中的 `StoneEngine.Video.VideoPlayer` 组件不再被识别，
 > 请统一改为 `StoneEngine.Video.MediaPlayer`。`MediaPlayer` 是 `sealed` 的唯一标准入口。
 > 因为 `MediaPlayer` 公开依赖 `StoneEngine.Audio.AudioSystem`，模块目录中 `video` 的依赖声明为 `audio`
->（启用 video 会自动启用 audio），`CatalogVersion` 随之升至 **3**。
+>（启用 video 会自动启用 audio）。video 引入时目录版本曾升至 3；当前目录版本为 **4**（新增 `skeletal` 模块，共 14 个模块 / 11 个可选），缓存签名以 `EngineModuleCatalog.GetSignature` 为准。
 
 ### 3.6 时间缩放与声画同步（ITimeScaleAware）
 
@@ -354,7 +354,7 @@ H.264、AAC、VP8/VP9、AV1 等常见解码器。编辑器扫描/下拉默认登
 
 - `EngineModuleCatalog`: `EngineModuleIds.Video = "video"`，显示名「视频」，程序集 `StoneEngine.Video`，
   可选，直接依赖 **`audio`**（`MediaPlayer` 使用 `AudioSystem.PlayDynamic`；启用 video 自动补齐 audio）；
-  `CatalogVersion` 升至 **3**（缓存签名包含 video 及其依赖闭包）；
+  当前目录版本为 **4**（新增 `skeletal` 后递增；video 引入时曾为 3），缓存签名包含 video 及其依赖闭包；
 - `VideoEngineModule`：`Id="video"`, `Order=15`；`OnResourceManagerInitializing` 登记加载器/别名；
   `OnSceneInitialized` 调用 `SceneVideoBinder.Bind`；`[ModuleInitializer]` 自注册并在全量宿主清单解析前提供别名；
 - Player：`csproj` 引用 `StoneEngine.Video`（及 NuGet 原生包）；按 `game.json.EnabledModules` 由
@@ -437,7 +437,7 @@ NuGet 包名提示的 `InvalidOperationException`。
 - `ConsoleVerify` 的模块构建回归扩展了 `MB08/MB16`（video 被排除时清理模块 DLL、FFmpeg 绑定/7 个原生库与 deps）
   以及 `MBV1–MBV5`（启用 video 时保留 Video/FFmpeg 绑定/原生库并排除其他可选模块）；
 - 手工/集成：editor `--build` 生成的启用 video 安全三包已通过 `PLAYER_VALIDATE_PASS`（实际项目验证另见变更日志）。
-- `templates/VideoDemo`：MDN CC0 带音轨视频 `friday.mp4`（640×480，6.166s，AAC 44100Hz 立体声）使用 `MediaPlayer`；
+- 历史 `templates/VideoDemo`（当前检出未包含）：MDN CC0 带音轨视频 `friday.mp4`（640×480，6.166s，AAC 44100Hz 立体声）使用 `MediaPlayer`；
   安全三包运行日志确认 `[MediaPlayer] 音频经由 AudioSystem 播放：分类=SFX，48000 Hz 立体声 / 16-bit，时长 6.15s，有效速率=1.00x`
   与音频缓冲提交，画面截图正常。临时副本只把场景 `TimeScale` 改为 0.5 后重新构建运行，日志确认
   `音频缓冲已开始提交（... PCM 位置=0.050s，有效速率=0.50x）`、`时间缩放=0.50x`，420 帧长跑未在 6 秒处循环，

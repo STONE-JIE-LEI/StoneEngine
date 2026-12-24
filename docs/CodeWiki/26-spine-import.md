@@ -410,7 +410,6 @@ SPINEIMPORT_SMOKE_PASS 156
 
 - 25 号方案 §6.4（Spine 4.x → .skel/.skatlas）与 §13 P2 的「最小自研 SpineImport + 4.x 自编夹具」；本工具已补齐 P1/P2-A/P2-B/P2-C1/P3a-1/P3a-2b 导入子集（P2-C2 的 path 附件/约束本轮亦补齐），并保留 linkedmesh/clipping、非 mix 约束时间轴、slider 等的明确未支持诊断。
 - 25A **v1.7**（P1+P2-A+P2-B+P2-C1+P2-C2 + §16 P3a-1 + §17 physics + §18 约束 mix 时间轴）为输出 schema；本工具不修改 25A，也不引入新字段；输出格式为 `format:"stone-skeleton", version:1`，经 `SkeletonJsonReader.Parse` 验证。
-- 演示工程交叉索引：[templates/SkeletalDemo/README.md](../../templates/SkeletalDemo/README.md) —— 用本导入器生成的 `hero48`（48 骨 / 4 mesh / 16 顶点 / 48 条 rotate 时间轴）做 300 个 `SkeletonRenderer` 共享 `SkeletonData` 的 FPS/托管内存压力 Demo。
+- 演示工程交叉索引：历史提交的 `templates/SkeletalDemo/README.md`（当前检出未包含）—— 用本导入器生成的 `hero48`（48 骨 / 4 mesh / 16 顶点 / 48 条 rotate 时间轴）做 300 个 `SkeletonRenderer` 共享 `SkeletonData` 的 FPS/托管内存压力 Demo。
 - 相关文档：[25-skeletal-animation.md](25-skeletal-animation.md)、[25-skeletal-format-v1.md](25-skeletal-format-v1.md)、[25-skeletal-animation-review.md](25-skeletal-animation-review.md)。
 - 第三方参考仅限公开文档（不执行/不复制代码）：Spine JSON export format、Atlas export format 的公开页面（见 25 号方案 §15 / 评审 03-render-assets §3.4）；本工具不包含任何 Spine Runtimes 源码或数据。
-

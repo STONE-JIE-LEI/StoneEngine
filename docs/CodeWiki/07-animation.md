@@ -76,7 +76,7 @@
 - 存档：当前状态名 + 参数黑板 + 过渡进度（**不存状态图，也不存过渡/条件**）。
 
 ```csharp
-// 节点上挂状态机组件（依赖 Animator）；运行时由 Instance 驱动
+// 节点上挂状态机组件；宿主优先用同节点 Animator（.anim），否则用实现 IAnimationClipHost 的组件（如 SkeletonRenderer）
 stateMachine.SetFloat("speed", 3.2f);
 stateMachine.SetBool("grounded", true);
 stateMachine.SetString("mood", "run");
@@ -215,4 +215,4 @@ public class MobSpawner : ScriptBehaviour
 | TweenComponent | Enabled | 活动 Tween |
 | TrackPlayer | 轨道名 / 当前时间 / 播放状态 | 轨道数据 |
 
-参考实现：`StateMachineDemoScene`。
+验证入口：`tools/StoneEngine.ConsoleVerify` 的动画/状态机断言、编辑器自检，以及 `Scaffold verify-save` 的状态机/组件往返。历史模板中的 `StateMachineDemoScene` 当前检出未包含。

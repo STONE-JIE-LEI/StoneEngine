@@ -12,9 +12,8 @@
 - 新建快捷键：`Ctrl+Shift+N`。
 
 > **项目创建的唯一入口就是上述编辑器向导**：`StoneEngine.Scaffold` 已移除 `new`/`create`/`init`/`all`
-> （调用会提示「请通过 StoneEngine Editor 新建项目」并返回非 0）；`templates/` 下的工程仅作演示/回归，
-> **不是创建入口**：`.smgproj` 示例（AIDemo / 2d-TestProject / Fruit Ninja）用编辑器「打开项目…」打开，
-> `EmptyProject` / `EngineFunctionTestProject` 是可用 `dotnet build` 构建的历史独立宿主示例。详见 [12-tools.md](12-tools.md) 与
+> （调用会提示「请通过 StoneEngine Editor 新建项目」并返回非 0）。当前检出不包含历史 `templates/` 示例工程；
+> 已有 `.smgproj` 用编辑器「打开项目…」打开，新建工程只由向导创建。详见 [12-tools.md](12-tools.md) 与
 > [21-engine-module-config.md](21-engine-module-config.md)。
 
 最近项目由 `RecentProjectsStore` 保存到：

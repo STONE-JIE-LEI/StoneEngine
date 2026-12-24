@@ -24,7 +24,7 @@ Player 动态加载、按模块裁剪构建输出，以及新建项目向导。
 渲染、脚本、资源管理**始终写入工程配置、脚本引用和游戏输出**；向导与模块设置窗口用
 灰置勾选 + 「必需」+ 原因展示，模型层也会强制补齐/校验，不能只靠 UI 灰置。
 
-### 1.3 可选模块（10 个）
+### 1.3 可选模块（11 个；目录版本 `CatalogVersion = 4`）
 
 | ID | 显示名 | 程序集 | 直接依赖（自动启用） | 脚本额外程序集 |
 |---|---|---|---|---|
@@ -32,16 +32,17 @@ Player 动态加载、按模块裁剪构建输出，以及新建项目向导。
 | `video` | 视频 | `StoneEngine.Video` | `audio` | — |
 | `physics` | 物理 | `StoneEngine.Physics` | — | `Aether.Physics2D` |
 | `animation` | 动画 | `StoneEngine.Animation` | — | — |
+| `skeletal` | 骨骼动画 | `StoneEngine.Skeletal` | `animation` | — |
 | `particles` | 粒子 | `StoneEngine.Particles` | — | — |
 | `triggers` | 触发器 | `StoneEngine.Triggers` | — | — |
 | `tilemap` | 瓦片地图 | `StoneEngine.Tilemap` | `physics`、`triggers` | — |
 | `gui` | 界面（GUI） | `StoneEngine.GUI` | — | — |
 | `ai` | 人工智能 | `StoneEngine.AI` | `tilemap`（闭包含 `physics`、`triggers`） | — |
-| `save` | 存档 | `StoneEngine.Save` | `audio`、`animation`、`particles`、`physics`、`tilemap`、`triggers` | — |
+| `save` | 存档 | `StoneEngine.Save` | `audio`、`animation`、`skeletal`、`particles`、`physics`、`tilemap`、`triggers` | — |
 
 依赖来自模块当前真实的编译依赖（例如 Tilemap 的 `TileMapCollision2D` / `TileMapEventZone`、
 Save 的各模块存档参与者）。勾选依赖方的模块会自动启用依赖；取消被依赖项会级联禁用依赖方。
-`save` 的闭包较重（会带 6 个可选模块），这是实现上的真实依赖，不是 UI 误选。
+`save` 的闭包较重（会带 7 个其它可选模块；其中 `skeletal` 再自带 `animation`），这是实现上的真实依赖，不是 UI 误选。
 
 `video` 依赖 `audio`：`MediaPlayer` 通过 `AudioSystem.PlayDynamic` 把视频内音频接入现有音频声道池，
 并公开与 AudioSource 同口径的 Category/Volume/Pitch/Pan/Spatialized3D 属性。其托管代码不暴露 FFmpeg 类型，
@@ -87,7 +88,7 @@ Roslyn scope 与缺失检查。
 
 > **这是创建游戏项目的唯一入口**：`tools/StoneEngine.Scaffold` 已移除 `new`/`create`/`init`/`all`
 > 手动创建命令（调用会给出「请通过 StoneEngine Editor 新建项目」提示并返回非 0）；
-> `templates/` 下的工程仅作演示/回归，不是创建入口。原 Scaffold `new` 的
+> 历史 `templates/` 下的工程仅作演示/回归（当前检出未包含），不是创建入口。原 Scaffold `new` 的
 > `Directory.Build.props` 后台能力已并入创建管线（见 3.1 第 3 步；`dotnet restore` 不阻塞创建，交由 IDE/独立构建时自动还原）。
 
 三步只允许按顺序推进；每一步校验通过才能 `下一步`：
@@ -96,9 +97,9 @@ Roslyn scope 与缺失检查。
    Windows 设备名，1..64 字符）；工程根目录（必须绝对路径；已有目录必须为空；不存在时要求最近
    存在的祖先目录存在；校验只读、不建目录）；后缀 `.smgproj` 不得已存在。可以手动输入或「浏览…」
    （WinForms `FolderBrowserDialog`，只回填路径）。
-2. **引擎功能模块**：紧凑卡片网格——必要模块三张锁定卡（带「必需」徽标），10 个可选模块按 3 列展示，
+2. **引擎功能模块**：紧凑卡片网格——必要模块三张锁定卡（带「必需」徽标），11 个可选模块按 3 列展示，
    只显示名称与类别（有依赖时显示“依赖 N”）；长说明、必需原因与具体依赖只在下方信息条悬停显示。
-   顶部提供「仅必要（默认）」「全部模块」预设与右对齐的“已启用 N / 13”计数；依赖自动补齐/级联关闭
+   顶部提供「仅必要（默认）」「全部模块」预设与右对齐的“已启用 N / 14”计数；依赖自动补齐/级联关闭
    用一行绿色提示反馈。默认只启用必要模块。
 3. **确认创建**：显示名称、完整路径、工程文件路径、启用模块摘要。点击「创建项目」时再次校验
    磁盘状态，通过后走原 `EditorProject.Create` → 写 `Directory.Build.props`（`ProjectBuildProps.Ensure`）→

@@ -73,7 +73,7 @@ Builds/<Config>/<SafeName>/
 
 ### 2.2 运行期读盘入口盘点（决定 VFS 成本）
 
-按当前 10 个可选模块 + 基础设施 + Player 的实际直接读盘位置归类：
+按当前 11 个可选模块（目录版本 4，含骨骼动画）+ 基础设施 + Player 的实际直接读盘位置归类：
 
 1. **清单与配置**
    - `ResourceManager.TryLoadDefaultManifest` 读 `<RunningDirectory>/Content/assets.json`（`ResourceManager.cs:83-99`）；`BuildContext` 的 `BaseDirectory = RunningDirectory/Content`（429-440）。

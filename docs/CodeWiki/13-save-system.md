@@ -6,6 +6,7 @@
 
 - 模块：`src/Engine/StoneEngine.Save/`
 - 契约：`src/Engine/StoneEngine.Core/`（`ISaveWriter/ISaveReader/ISaveParticipant/SaveContext/ISaveSystem/ISaveMigration/...`）
+- 契约速查：[CoreAPI：存档契约](../CoreAPI/02-contracts.md#6-存档契约)
 - 文件主格式：二进制（`world.sav`），元数据/缩略图为 JSON/PNG sidecar
 - 验证工具：`tools/StoneEngine.Scaffold verify-save`（无需图形设备，CI 回归）
 

@@ -1,16 +1,16 @@
 # 03. 渲染管线
 
-模块：`StoneEngine.Rendering`（86+ 文件，红外功能：Sprite/Text/Canvas/灯光/后处理/
-DebugDraw/精灵图集）。
+模块：`StoneEngine.Rendering`（Sprite/Text/Canvas/灯光/后处理/DebugDraw/图集/自定义材质与相机栈）。
 
 ## 概念：虚拟分辨率 = 实际窗口 + 渲染分辨率（task-20）
 
 - **Player/独立运行**：`EngineGame.AutoVirtualResolution=true`（默认）⇒ `VirtualResolution` 始终同步为**实际窗口/后备缓冲**
   （`SyncVirtualResolutionToBackBuffer`；窗口 resize / 全屏 / 程序化改 BackBuffer 后跟随）。窗口变大 = 看到更多世界
   （1 世界单位=1 像素 @zoom1），UI 设计画布同样跟随窗口；"虚拟分辨率/缓冲区大小/适配模式"不再是配置项。
-- **Editor**：构造后 `AutoVirtualResolution=false`，保持既有口径：设计分辨率 = 工程初始窗口
-  （`PlayWindow.WindowWidth/Height`；`VirtualWidth/Height` 为只读派生）；编辑态 `CameraBoundsOverride=视口 RT`、
-  F6 按设计分辨率信箱进视口（`AdapterMode` 仍用于该口径）。这是最小回归取舍，见 `23-render-resolution.md` §5。
+- **Editor**：构造后 `AutoVirtualResolution=false`，设计分辨率保持为工程初始窗口
+  （`PlayWindow.WindowWidth/Height`；`VirtualWidth/Height` 为只读派生）。编辑态自由视口用 `CameraBoundsOverride=视口 RT`。
+  F6 期间临时设为 `Stretch` 把工程设计分辨率铺满视口 RT，并清掉相机边界覆盖，使相机取景与 F5 同构；停止预览后恢复工程设置。
+  详见 [23-render-resolution.md](23-render-resolution.md) 与 [36-editor-stability-batch-six.md](36-editor-stability-batch-six.md)。
 - **渲染分辨率**（新增）：世界层离屏 RT 的内部分辨率，`RenderingSettings.RenderResolutionMode` =
   `Native`（默认，=表面）/ `Scale`（表面×0.25–4.0）/ `FixedHeight`（≥180，宽按表面宽高比自动推导）；
   规则见 `RenderResolutionMath.Compute`。`EngineGame.GetRenderResolutionFor(surface)` / `RenderResolution` 暴露。
@@ -99,10 +99,8 @@ g.DrawLine(posA, posB, Color.Yellow, 1.5f);  // 坐标即世界空间
 - `FrustumCulling2D` + `FrustumCullingOptions/Stats`：2D 视锥剔除。
 - HUD 常见：`Sprite.CreateSolid` + `Text` 挂 `RenderLayer.UI` + `Order 900+`。
 
-参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/` 下
-`PostProcessingDemoScene`（后处理链）、`ShadowDemoScene`（灯光阴影）、
-`TileMapDemoScene`（相机/图集）、`2DSideScrollingDemoScene`（相机跟随）。
-示例工程仅供演示/回归，不是项目创建入口（创建统一走编辑器「新建项目」向导）。
+渲染相关回归见 `tools/StoneEngine.ConsoleVerify` 的无头断言、编辑器视口自检与 `Scaffold verify-shaders`；
+当前检出不含历史 `templates/` 示例工程，创建项目统一走编辑器「新建项目」向导。
 ## 叠放次序（节点树顺序 = 渲染 / 拾取的次序，★ 2026-10-11）
 
 **问题**：`RenderableComponent<T>.Order` 默认全是 0，渲染排序在 (Layer.Order, Order, 渲染器类型) 全相等时

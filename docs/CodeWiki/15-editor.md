@@ -1065,12 +1065,12 @@ GuiEditSession: Asset / Uri / Root / Selection（多选，末位主选中）
 - `GuiTreeBuilder.Build` 的 `map`（数据节点 → 控件）是根基；`Rebind(asset)` 处理会话 Reload 换对象。
 - PictureBox 图片经 `GuiTextureResolver`（`UIDesktop` = `IResourceManager.Load<Texture2D>`，编辑器同源）。
 
-#### `.gui` v4 与类型专属属性
+#### `.gui` v5/v6 与类型专属属性
 
-- `GuiNodeData.Properties`（`Dictionary<string,string>`，空键不写）；v1/v2/v3 旧档兼容、保存升级 v4。
+- `GuiNodeData.Properties`（`Dictionary<string,string>`，空键不写）；旧版本资产读取时升级，当前 `GuiTreeAsset.CurrentVersion = 6`（v5 引入模板组合；后续字段扩展以 `GuiTreeAsset` 与 [10-gui.md](10-gui.md) 为准）。
 - `GuiPropertySchema`：一张表描述类型专属属性（Bool/Int/Float/Text/Color/Enum/Asset/MultiLine），
   **保存/加载/面板 UI 共用**；`GuiTreeBuilder.ApplyToControl` 是唯一的写属性入口。
-- 新控件：ComboBox / ListBox / PictureBox；类型属性见 `docs/GUI-HANDOFF.md` §2.2。
+- 新控件：ComboBox / ListBox / PictureBox；类型属性由 `GuiPropertySchema` 与控件专属属性表维护，公开扩展说明见 [10-gui.md](10-gui.md) 和 [GUI README](../../src/Engine/StoneEngine.GUI/README.md)。
 - 运行时坑：`ListBox`/`ComboBox` 在未挂载桌面时填选项会因 `Font` 未解析 NRE（资产下拉项会静默丢光）——
   未挂载时跳过折行/用默认行高，`OnGotDesktop` 再重新折行；`CheckBox.Checked` 已提供公开可写入口。
 
@@ -1257,7 +1257,7 @@ StoneEngine.Editor.exe --build <工程目录或 .smgproj> [--config Debug|Releas
 #### 未做（下一步）
 
 - 每实例覆盖/参数/缩放策略/独立预览缩放平移/组合缩略图；富文本可视化预览 / DPI 完整化 /
-  按控件主题覆盖；详见 `docs/GUI-HANDOFF.md` §7/§8 与 `docs/GUI-COMPOSITE-PLAN.md` §8。
+  按控件主题覆盖；现有组合控件、数据绑定与扩展约定见 [10-gui.md](10-gui.md)。旧交接文档不在当前检出中。
 ## 引擎级前置能力（P1–P5 已落地）
 
 1. `StoneEngine.ImGui`：自持渲染后端（顶点/索引进 BasicEffect），输入桥（原始键鼠 → ImGui IO，

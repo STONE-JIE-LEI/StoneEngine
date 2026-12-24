@@ -111,11 +111,10 @@ public class MyCard : CompositeControl          // ← 组合控件
 - 组合控件布局固定时记得 `FitToContent()`（或显式设 `Size`），否则默认为 Panel 的 480×270。
 - 需要更复杂的垂直/水平弹性排布时，可组合 `Anchor` 让内部子控件随组合控件等比缩放。
 
-参考实现：引擎内置 `NumericUpDown`（可编辑数值 + 步进按钮 + 锚定布局 + 数值过滤）与
-`CompositeControlDemoScene`（`NumericUpDown`/`PlayerStatusCard` 多实例复用 + 启用/隐藏级联 +
-6 项自检）。
+参考实现：引擎内置 `NumericUpDown`（可编辑数值 + 步进按钮 + 锚定布局 + 数值过滤）。历史提交中的
+`CompositeControlDemoScene` 曾演示多实例复用与启用/隐藏级联；当前检出不含该模板场景。
 
-## 数据驱动组合控件（`.gui` 模板 + `Composite` 实例，v5）
+## 数据驱动组合控件（`.gui` 模板 + `Composite` 实例）
 
 与上面的代码式 `CompositeControl` 不同：内容来自 **`.gui` 模板资产**，由编辑器/Player 在构建期展开。
 
@@ -130,6 +129,41 @@ public class MyCard : CompositeControl          // ← 组合控件
   不覆盖实例级可见/启用；编辑器活预览只遍历会话树，克隆节点不重放属性。
 - 事件：克隆节点进入 map，`GuiControlEvents.AttachAll` 正常绑定；owner 仍是 GUIDesktop，
   模板内事件所有实例共享（MVP 不做实例级覆盖）。
+
+当前 `.gui` 格式版本为 `GuiTreeAsset.CurrentVersion = 6`：v5 加入模板组合字段，当前版本保留旧资产读取/迁移并容纳数据绑定扩展；保存时写当前版本。独立的 `twoWayBindings` 列表不替代旧的 `GuiBinding` 绑定表。
+
+## 数据绑定
+
+GUI 有两条**相互独立**的绑定链路，资产模型与运行时不要混用：
+
+### 1. 资产级 `GuiBinding`（旧绑定，仍支持）
+
+- 存在 `GuiNodeData` 的绑定表中，由 `GuiBindings` 轮询源并写入目标属性；路径可指向组件 `[SceneProperty]`，也可使用 `@global:<脚本类型全名>/<字段名>`、`@script:/<节点路径>/<脚本类型全名>/<字段名>` 指向脚本 `[ScriptField]`。
+- 节点脚本优先读取运行中的行为实例；编辑态无实例时回退读 `ScriptComponent.ScriptFieldValues`。
+- 目标如 `TrackBar` 的 `value` 在检查器中显示为“当前值”；整型目标收到浮点源时按 `AwayFromZero` 取整，bool 映射为 0/1。
+
+### 2. 独立双向数据源绑定（`TwoWayDataBinding`）
+
+位于 `GuiNodeData.TwoWayBindings`（JSON 键 `twoWayBindings`），由 `TwoWayDataBindingEngine` 驱动，独立于旧 `GuiBinding`：
+
+| 类型 | 位置 | 作用 |
+|---|---|---|
+| `TwoWayDataBinding` | `StoneEngine.GUI` | `Target`、`SourceKind`、`SourceKey`、`Member`、`NodePath`、`Mode`、`Trigger`、`Scale`、`Offset`、`Format` |
+| `TwoWayBindingMode` | 同上 | `OneWay`（源→控件，默认）、`TwoWay`、`OneWayToSource` |
+| `TwoWaySourceKind` | 同上 | `GlobalScriptField`、`NodeScriptField`、`ComponentProperty`、`NamedObject` |
+| `TwoWayUpdateTrigger` | 同上 | `Default`（文本失焦/回车，数值/勾选/选择立即）、`PropertyChanged`、`LostFocus` |
+| `TwoWayTargets` | 同上 | 可绑定目标目录及控件读写适配；常用目标有 `text`、`value`、`checked`、`selectedIndex` |
+| `TwoWayDataSources` | 同上 | 解析脚本 `[ScriptField]`、组件 `[SceneProperty]` 或 `Register(name, instance)` 注册的命名对象；支持嵌套成员路径、强类型转换与写回 |
+| `TwoWayValueConverter` | 同上 | 数值/文本/枚举转换，`Scale`/`Offset` 线性映射，集合转换辅助 |
+| `TwoWayBindingSession` / `TwoWayDataBindingEngine` | 同上 | 单条绑定会话；由 `Desktop.Update/Draw` 与 `UIDesktop`/`GuiLivePreview` 自动挂载和 Tick |
+
+- **编辑态保护**：`EditorScene` 中，组件与节点脚本源禁止回写（保护场景/脚本配置）；全局脚本与命名对象源可回写。
+- **防回环**：源写控件期间进入代码写入作用域，抑制控件事件反向写源；用户成功回写源的当帧优先，并以源规范值更新去抖缓存。
+- **热重载安全**：不跨帧缓存脚本实例或 `FieldInfo`；绑定按路径解析当前活实例/配置值。
+- **布局与目标**：缩放/偏移只作用于数值映射（反向为 `(控件值 - Offset) / Scale`，提交前须做有效性与强类型校验）；`Format` 只用于源→文本目标，反向回写忽略。
+- **资产生命周期**：绑定只存源定位与规则，不存运行值。`GuiNodeData.Clone`/清洗与 `.comc` 克隆会处理 `TwoWayBindings`；保存需标记工程脏。
+
+编辑器提供独立的“双向数据源绑定”折叠栏与源选择器，含脚本/组件/命名对象源与 `Scale`/`Offset` 编辑；这是与旧绑定并列的能力，不替换旧 `GuiBinding`。
 
 ## 扩展指引
 

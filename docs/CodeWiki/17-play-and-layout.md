@@ -7,23 +7,22 @@
 ```text
 src/
 ├─ Engine/
-│  ├─ StoneEngine.sln          # 引擎本体解决方案（20 个项目，含 Player）
+│  ├─ StoneEngine.sln          # 引擎本体解决方案（23 个项目，含 Player、Packaging、Launcher）
 │  ├─ StoneEngine.Utils/
 │  ├─ StoneEngine.Core/
 │  ├─ StoneEngine/             # L1 宿主 + 运行时
-│  ├─ StoneEngine.Rendering/ … StoneEngine.Save/
+│  ├─ StoneEngine.Rendering/ … StoneEngine.Video/、StoneEngine.Skeletal/、StoneEngine.Save/
 │  └─ StoneEngine.Player/      # 独立运行宿主（编辑器 F5 的产物）
 └─ Editor/
-   ├─ StoneEngine.Editor.sln   # 只含编辑器项目
+   ├─ StoneEngine.Editor.sln   # 只含产品编辑器与 Editor.SelfCheck
    └─ StoneEngine.Editor/
 ```
 
 - 引擎解决方案**不含编辑器**；编辑器解决方案**不含引擎项目节点**，引擎项目通过
   `ProjectReference` 传递构建。
-- 工具项目（`tools/StoneEngine.TilemapEditor` 以及 `tools/*`）
-  保持独立解决方案，不进入 `src`。
+- 工具项目（`tools/StoneEngine.TilemapEditor`、`ConsoleVerify`、`Scaffold`、`SpineImport`、`SelfCheck` 等）位于 `tools/`，不进入两个解决方案；瓦片地图编辑器有独立解决方案。
 - 仓库根 `Directory.Build.props` 会自动把 `STONE_ENGINE_ROOT` 推导为仓库根；
-  `src/Engine`、`src/Editor` 各有 `global.json`（8.0.422）。
+  `src/Engine`、`src/Editor` 与工具目录按需使用 `global.json`（8.0.422）。
 
 ## 2. Play 语义
 

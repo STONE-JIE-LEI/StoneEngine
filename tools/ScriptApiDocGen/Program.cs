@@ -554,7 +554,7 @@ namespace StoneEngine.ScriptApiDocGen
             sb.AppendLine("> 上表<b>不再产生任何编译期拦截</b>，`[EngineBottom]` 仅作为「这是引擎内部驱动入口」的文档标注。");
             sb.AppendLine("> 真正的访问限制改由 C# 可见性承担：内部驱动接口 `IUpdatableDriver`/`IFixedUpdateDriver` 为 `internal`");
             sb.AppendLine("> （脚本编译期看不到），外部请实现 `IUpdatable`/`IFixedUpdatable`；");
-            sb.AppendLine("> 集合属性 `Scene.Nodes`/`Node.Children`/`Node.Components` 为 `internal`，外部走 `StoneEngine.API` 的 `NodeAPI`/`ComponentAPI`。");
+            sb.AppendLine("> 集合属性 `Scene.Nodes`/`Node.Children`/`Node.Components` 为 `internal`，外部通过公共快照/语义方法访问（如 `Scene.GetNodes()`/`FindNode()`/`CreateNode()`，`Node.GetChildren()`/`GetComponents()`/`AddComponent`/`RemoveComponent`）。");
             sb.AppendLine("> 运行期 `ScriptBoundaryGuard` 仍会记录「脚本主动回调到底层入口」的诊断日志，但<b>不阻断</b>。");
             return sb.ToString();
         }

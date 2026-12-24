@@ -111,7 +111,7 @@ var result = new SceneGraphAssembler(registry).Build(game, graph);
 game.Scenes.Change(result.Root);      // ← 顺序不可颠倒
 ```
 
-**★ 顺序铁律**：`SceneManager.Add` 会拒绝 `ParentScene != null` 的场景。因此必须
+**★ 顺序铁律**：`SceneManager.AddScene` 会拒绝 `ParentScene != null` 的场景。因此必须
 **先**用 `AddSubScene` 把子场景挂到父上（此时所有场景都未初始化，只是登记父子关系），
 **再**把整棵树的**根**交给 `SceneManager`；根场景 `DoInitialize` 时会自动级联初始化/加载全部子场景。
 

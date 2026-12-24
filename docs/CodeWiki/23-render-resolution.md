@@ -7,14 +7,14 @@
 
 1. **实际窗口表面（唯一真源，不配置）**
    - Player：窗口客户区 / 后备缓冲（`GraphicsDevice.PresentationParameters.BackBuffer*`），可拖拽缩放/全屏。
-   - Editor：**保持既有编辑口径**（`AutoVirtualResolution=false`）：设计分辨率 = 工程初始窗口（`PlayWindow.WindowWidth/Height`）；编辑态世界相机空间仍取 `CameraBoundsOverride=视口 RT`，F6 仍按设计分辨率信箱进视口（见 §5 边界）。
+   - Editor：**保持编辑设计口径**（`AutoVirtualResolution=false`）：设计分辨率 = 工程初始窗口（`PlayWindow.WindowWidth/Height`）；编辑态自由视口的相机空间取 `CameraBoundsOverride=视口 RT`。F6 预览期间临时以 `Stretch` 把设计分辨率铺满视口 RT、清掉相机边界覆盖，使取景与 F5 同构（2026-12-22 最终修正，见 [36](36-editor-stability-batch-six.md)）。
 2. **虚拟（设计）分辨率 = 实际窗口**
    - `EngineGame.AutoVirtualResolution` 默认 `true`：Player/独立运行在 `LoadContent`、窗口 resize（`SyncBackBufferToWindow`）、`Update`/`Draw` 开头把 `VirtualResolution` 同步为**实际 BackBuffer 尺寸**（`SyncVirtualResolutionToBackBuffer`，public 可显式调用）。
   - "虚拟/缓冲=实际窗口"：Player 拖大窗口 = 看到更多世界（1 世界单位=1 像素 @zoom1）；世界虚拟分辨率/后备缓冲随实际窗口，不再有独立"虚拟分辨率/缓冲区大小"配置。GUI 布局画布见下。
    - Editor 构造后设 `AutoVirtualResolution=false`（`EditorApp` 构造函数），保持既有编辑视口/F6 的固定设计分辨率口径（最小回归）。
 3. **渲染分辨率（新增，唯一可调画面参数）**
   - 语义：**世界层离屏 RT 的内部分辨率**（A/B/CameraComposite + 相机栈合成 + 后处理链）。**不是整帧**；UI 仍在世界 blit 之后后置叠加到窗口表面、不进入世界 RT，**不受渲染分辨率影响**。
-  - **UI 布局画布（task-19 适配）**：Player 的 GUI 布局保持 **GUI 资产设计尺寸**（`.gui` 的 `DesignWidth/DesignHeight`，`UIDesktop.DesignWidth/Height`），按 `Desktop` 呈现变换缩放到实际 BackBuffer（Fit/Stretch 按 `AdapterMode`）；即窗口 resize 时世界虚拟分辨率跟随窗口，而 GUI 仍按 .gui 设计坐标排版/缩放（`Presentation = surface/design`，不再假设 1:1）。Editor 侧 `SyncGuiHost` 仍以 `VirtualResolution`（工程初始窗口=GUI 设计尺寸）为 GUI 设计画布，行为不变。
+   - **UI 布局画布（task-19 适配）**：Player 的 GUI 布局保持 **GUI 资产设计尺寸**（`.gui` 的 `DesignWidth/DesignHeight`，`UIDesktop.DesignWidth/Height`），按 `Desktop` 呈现变换缩放到实际 BackBuffer（Fit/Stretch 按 `AdapterMode`）；即窗口 resize 时世界虚拟分辨率跟随窗口，而 GUI 仍按 .gui 设计坐标排版/缩放（`Presentation = surface/design`，不再假设 1:1）。Editor 的 `SyncGuiHost` 也按 `UIDesktop.DesignWidth/Height` 配置设计画布（未配置时回退 `VirtualResolution`），编辑态与 F6 均用 Stretch 铺满视口。
    - 默认 `Native`（= 窗口/表面尺寸，100%），因此旧工程/旧清单行为不变。
 
 ## 2. 配置字段与持久化
@@ -55,7 +55,7 @@
   - 编辑器自由比例视口（`PresentTarget != null && CameraBoundsOverride`）：`renderRes = _engineGame.GetRenderResolutionFor(new Size2(PresentTarget.Width, PresentTarget.Height))`（Native=视口 RT 尺寸；Scale/FixedHeight 按视口表面套规则）；
   - 世界 RT `EnsureRenderTarget` 按尺寸自动重建（现有逻辑）；后处理/相机栈跟随世界 RT；
   - 新增只读诊断 `RenderManager.LastWorldRenderResolution`（最近一次 Draw 的世界层 RT 尺寸；自检/诊断用）。
-  - 渲染分辨率只改世界层 RT：`PresentRectInTarget`/`UIRenderer`/`Desktop` 呈现逻辑不随渲染分辨率变化；UI 表面仍是 BackBuffer/视口 RT，UI 设计画布按 §1（Player=GUI 资产设计尺寸；Editor=VirtualResolution）。
+  - 渲染分辨率只改世界层 RT：`PresentRectInTarget`/`UIRenderer`/`Desktop` 呈现逻辑不随渲染分辨率变化；UI 表面仍是 BackBuffer/视口 RT，UI 设计画布按 §1（Player 与 Editor 均优先使用 `UIDesktop.DesignWidth/Height`，缺省回退 `VirtualResolution`）。
 
 ## 4. 窗口配置与兼容
 
@@ -74,8 +74,8 @@
 ## 5. Editor 行为（最小回归优先；与 task-15 设计草案的差异）
 
 - 保持：
-  - 编辑态：世界相机空间 = 视口 RT（`CameraBoundsOverride`）；UI 设计画布 = `VirtualResolution`（= 工程初始窗口，`PlayWindow.VirtualWidth/Height` 派生）；呈现/信箱/自检断言不变。
-  - F6：`IsPlaying` 清 `CameraBoundsOverride`，世界/UI 按 `VirtualResolution`（工程初始窗口）信箱进视口（**没有**改成"视口尺寸=实际窗口"的大改）。
+  - 编辑态：自由视口的世界相机空间 = 视口 RT（`CameraBoundsOverride`）；UI 设计画布取 `UIDesktop.DesignWidth/Height`（缺省回退 `VirtualResolution`），按 Stretch 铺满视口 RT。
+   - F6：`IsPlaying` 清 `CameraBoundsOverride`，世界/UI 保持工程初始窗口设计分辨率与 Play 同构的相机取景，并把 `AdapterMode` 临时设为 `Stretch` 铺满视口 RT（不再按视口 RT 直接改 `VirtualResolution`）；停止预览后恢复工程适配模式。
   - `--gui-resize-test`、Editor 自检的视口/呈现断言保持基础口径。
 - 变化：
   - `ProjectSettingsPanel`：标题改「窗口（初始窗口大小）」；保留「初始窗口宽/高」DragInt（写 `WindowWidth/Height`）与**适配模式 Combo**（Player GUI 呈现/Editor/F6 设计画布适配；改动调用 `ApplyProjectWindowSettings`）；移除虚拟分辨率只读行。
@@ -86,7 +86,7 @@
   - 实时只读：`窗口表面 W×H → 世界渲染 W2×H2（百分比）`；若编辑视口 RT 与窗口表面不同，另显示 `编辑视口 RT → 世界渲染`；并说明「UI 后置叠加、不受渲染分辨率影响」「虚拟/缓冲=实际窗口」。
     - 改 `RenderingSettings.Current` 即时生效（`EngineGame.GetRenderResolutionFor` 每帧读取；世界 RT 下一帧重建）；保存/ F5 自动入快照。
   - `ViewportPanel` 视口诊断/HUD 增加「渲染分辨率」显示（编辑态按视口 RT 计算）；核心断言不变。
-  - `GuiEditorPanel` 设计尺寸仍取 `PlayWindow.VirtualWidth/Height`（= 初始窗口派生）；仅文案更新。
+  - `GuiEditorPanel` 的默认设计尺寸来自工程初始窗口；实际 `UIDesktop.DesignWidth/Height` 是 GUI 资产的布局画布，`SyncGuiHost` 按该画布同步呈现。
   - `EditorApp.SelfCheck`：`SelfCheckWindowAndPointerConsistency` 更新（不再给只读 Virtual 赋值）；新增 `SelfCheckRenderResolutionAndAutoWindow`（纯规则/Snapshot/`GetRenderResolutionFor`/`RenderScale` facade/真实 `LastWorldRenderResolution`/UI 不受影响/Auto 同步）。
   - `EditorApp` 构造设 `AutoVirtualResolution=false`。
 
@@ -106,15 +106,15 @@
 - **Editor selfcheck**（`tools/StoneEngine.SelfCheck` 或 `StoneEngine.Editor.exe --selfcheck --smoke=90`）：
   - 新增 `SelfCheckRenderResolutionAndAutoWindow`：规则/Snapshot/EngineGame helper/RenderScale facade；真实 `RenderManager.LastWorldRenderResolution` 与 `GetRenderResolutionFor(视口 RT)` 一致（Scale 50% / FixedHeight 360 / Native）；UIDesktop 设计画布/Presentation 不受渲染分辨率影响；`AutoVirtualResolution` true 时同步实际 BackBuffer、false 时保持。
   - **Player**：`--validate` / `--smoke=N` / `--probe`；`--gui-resize-test`（GUI_RESIZE_*：窗口 resize 后世界 virtual=实际窗口；GUI 按资产设计画布缩放呈现）；窗口拖拽/全屏手测。
-- **构建**：`StoneEngine.sln`、`StoneEngine.Editor.sln`、`StoneEngine.Editor.SelfCheck.csproj`、`ConsoleVerify` 0 error；ConsoleVerify 0 FAIL、Editor selfcheck 0 FAIL。
+   - **构建与基线**：本节列的是该功能实现时的验证范围。当前检出不含历史 `templates/`，`ConsoleVerify` / `SelfCheck` 可能因夹具缺失失败；提交时以 [CONTRIBUTING](../../CONTRIBUTING.md#验证) 的最新基线与实际日志为准。
 
 ## 8. 已知边界 / 未做（与 task-15 草案的差异）
 
-- **未做**"Editor 视口=实际窗口代理 / UI 随窗口重排（1:1）"的大改：Editor 仍固定设计分辨率（工程初始窗口）以保证编辑视口/F6/既有自检回归最小；因此 Editor F6（固定设计信箱）与 Player 运行期 resize（虚拟=实际窗口）语义不同——F6 更接近"Player 在初始窗口大小下的画面"。Player 的 GUI 由 task-19 适配为「GUI 资产设计画布 + Desktop 呈现缩放到实际窗口」（见 §6），世界与 UI 分别跟随窗口/缩放。
+- **未做**"Editor 视口=实际窗口代理 / UI 随窗口重排（1:1）"的大改：Editor 仍固定工程初始窗口作为设计分辨率；F6 以 Stretch 铺满视口 RT，相机取景与初始窗口的 Player 同构，但 Player 运行期 resize 后世界 `VirtualResolution` 仍会随实际窗口变化。Player 的 GUI 由 task-19 适配为「GUI 资产设计画布 + Desktop 呈现缩放到实际窗口」（见 §6），世界与 UI 分别跟随窗口/缩放。
 - 未做固定 W×H（任意宽高比）渲染分辨率 + 信箱；当前仅 Native/Scale/FixedHeight（宽高比恒随表面）。
 - 未新增缩放过滤（Point/Linear）设置：`BlitToScreen` 仍用 `SpriteRenderConfiguration.DefaultSamplerState`（默认 PointClamp）。亚原生比例时可按需后续加。
 - 未做整帧低分辨率（UI 也进 RT）；UI 始终后置叠加、不受渲染分辨率影响。Player 窗口 resize 时 GUI 以 .gui 设计画布为基准按 Desktop 呈现变换缩放（task-19 适配；非"UI 随窗口重排/1:1"）。
-- `AdapterMode` 由运行设置下拉框调整；Player 世界层无效果（宽高比恒等），但 GUI Desktop 呈现仍按它 Fit/Stretch；Editor F6 仍生效。
+- `AdapterMode` 由运行设置下拉框调整；Player 世界层通常无效果（Virtual=实际窗口，宽高比恒等），但 GUI Desktop 呈现仍按它 Fit/Stretch；Editor 编辑态与 F6 预览会使用或临时覆盖该模式。
 - `GameWindowSettings.VirtualWidth/Height` 保留为只读派生（兼容旧代码/Editor），不再落盘；旧 JSON 值忽略。
 - `GameStartConfig.VirtualResolution` 保留字段（Auto=true 时被实际窗口覆盖；Editor/Auto=false 宿主可用）。
 

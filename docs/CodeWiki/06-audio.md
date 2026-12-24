@@ -40,5 +40,5 @@ src.Play();   // 按需播放
   **不存 `_pendingPlayOnStart`**（播放意图不跨存档，加载后按需重新 Play）。
 - 音频通道等瞬态状态不入档。
 
-参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/` 各场景的音频接入。
+验证入口：`tools/StoneEngine.ConsoleVerify` 的音频/视频相关断言；当前检出不含历史 `templates/` 示例场景。
 示例工程仅供演示/回归，不是项目创建入口（创建统一走编辑器「新建项目」向导）。

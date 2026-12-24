@@ -1,6 +1,6 @@
 # 骨骼渲染 P4：动态缓冲复用 / 渲染统计 / DebugDraw（task-48，2026-12-20）
 
-> 关联：[25A 数据格式](25-skeletal-format-v1.md) · [25 方案](25-skeletal-animation.md) · [实施验收 §19 P4 收尾状态](reviews/25-skeletal-animation/implementation-status.md) · [SkeletalDemo README](../../templates/SkeletalDemo/README.md)。
+> 关联：[25A 数据格式](25-skeletal-format-v1.md) · [25 方案](25-skeletal-animation.md) · [实施验收 §19 P4 收尾状态](reviews/25-skeletal-animation/implementation-status.md)。`templates/SkeletalDemo` 属于历史提交，当前检出未包含。
 > 范围：`src/Engine/StoneEngine.Skeletal/Rendering/**`、`SkeletalMeshRenderer.cs`、新增 `SkeletalDebugDraw.cs`（`StoneEngine.Skeletal` 命名空间）。不改变 Skeleton 数据/运行时语义、旧 probe/渲染数据逐字节一致。
 
 ## 1. DynamicVertexBuffer / DynamicIndexBuffer 复用（`SkeletalMeshRenderer`）
@@ -78,4 +78,3 @@ foreach (var sr in selectedOrAllVisibleSkeletonRenderers)
 - **纯逻辑（可无头断言）**：`SkeletalDebugOverlay.BuildPlan(flags, nodes, selected)` → `SkeletalDebugOverlayPlan { Enabled, AllSkeletons, Layers, Targets }`；`CollectTargets(nodes|scene, selected, all)`（已绑定过滤）；`NormalizeLayers` / `BuildOptions` / `DrawTargets` / `DrawForEditor`。`DrawTargets` 对单个骨架异常只 `DebugLog.Warn` 一次（按节点 Guid 去重）并继续，不影响其它叠加或选中框。
 - **快捷键**：无专门快捷键（走 视图 菜单；菜单项会随工程保存开关状态）。
 - **限制/验证**：GPU 真帧绘制（`DebugDraw.World` 在视口 RT 上）属无头环境不可测项，由 Editor 视口手工验证（选一个 SkeletonRenderer 节点 → 视图→视口叠加→骨骼调试；切「全部骨架」、逐图层开关）；无头只断言配置/选择器/图层→线段映射（`SkeletalDebugOverlayTests.cs` P4D01–P4D06，Round 9 **6/6 PASS / `SKELDBG_ALL_PASS`**；2 骨夹具：Bones=1 / Joints=4 / BoneAxes=2 / Bones|Joints=5 / None=0 / All=7，Bones 段 Layer 全为 Bones）。仅编辑态视口；F6 运行态不叠加（不改变引擎运行语义）。不改 `SkeletalDebugDraw.cs`/`SkeletonRenderer`/Reader。
-

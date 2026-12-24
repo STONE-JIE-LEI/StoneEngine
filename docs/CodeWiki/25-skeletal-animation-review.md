@@ -1,5 +1,7 @@
 # 25-skeletal-animation 团队评审报告
 
+> 归档说明：这是实现前/验收前的团队评审记录，其中的缺陷编号、阶段计数和路径引用为当时快照，不应视为当前实现状态；当前能力见 [使用指南](25-skeletal-animation-guide.md) 与 [实施验收](reviews/25-skeletal-animation/implementation-status.md)。
+
 - **评审对象**：[25-skeletal-animation.md](25-skeletal-animation.md)（原稿 526 行）与架构示意图 [assets/25-skeletal-animation-architecture.png](assets/25-skeletal-animation-architecture.png)（SHA-256 `1990aa77…8e3e`，与用户附图归一化副本一致）。
 - **评审日期**：2026-12-19（Asia/Shanghai）。
 - **评审基线**：`main` @ `be7683a` + 工作树 128 项未提交改动（video 等既有改动即基线；未回滚、评审未改产品代码）。当前无 `StoneEngine.Skeletal` 实现、无 `.skel/.skatlas` 资产、无 `SpineImport`。

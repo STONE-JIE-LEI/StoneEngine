@@ -168,10 +168,9 @@ Services.AddService(typeof(IScriptSystemInitializer), new ScriptManagerInitializ
 
 ## 示例
 
-- `templates/EmptyProject/EmptyProject.Scripts/Scripts/Example.cs`：最小脚本。
-  `templates/AIDemo/CSharpProject-NET8.0/Scripts/` 另提供 `GuardBrain.cs`、`PlayerController.cs` 的 AI 示例脚本
-  （示例工程仅供演示/回归，不是项目创建入口）。
-- `tools/ScriptApiDocGen`：为脚本门面 API 生成文档。
+- 新建工程的脚本位于 `<工程根>/CSharpProject-NET8.0/Scripts/`；编辑器提供新建脚本/脚本模板对话框。当前检出不包含历史 `templates/` 示例工程。
+- 可运行的行为示例可参考 `tools/StoneEngine.ConsoleVerify` 内嵌的脚本编译/事件/绑定回归用例，以及 [CoreAPI：核心契约](../CoreAPI/02-contracts.md) 的脚本系统边界。
+- `tools/ScriptApiDocGen`：为脚本可见成员与宿主侧接口生成 [脚本 API 参考](11-script-api.md)。
 
 > 与存档：Script 模块当前无 Component 子类 → 存档参与者 N/A（脚本状态不含持久化责任，
 > 业务数据由游戏自己处理）。

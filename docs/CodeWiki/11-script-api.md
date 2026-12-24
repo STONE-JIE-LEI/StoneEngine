@@ -228,7 +228,7 @@ IO、反射、线程、网络、`unsafe` 全部可用。
 > 上表<b>不再产生任何编译期拦截</b>，`[EngineBottom]` 仅作为「这是引擎内部驱动入口」的文档标注。
 > 真正的访问限制改由 C# 可见性承担：内部驱动接口 `IUpdatableDriver`/`IFixedUpdateDriver` 为 `internal`
 > （脚本编译期看不到），外部请实现 `IUpdatable`/`IFixedUpdatable`；
-> 集合属性 `Scene.Nodes`/`Node.Children`/`Node.Components` 为 `internal`，外部走 `StoneEngine.API` 的 `NodeAPI`/`ComponentAPI`。
+> 集合属性 `Scene.Nodes`/`Node.Children`/`Node.Components` 为 `internal`，外部通过公共快照/语义方法访问（如 `Scene.GetNodes()`/`FindNode()`/`CreateNode()`，`Node.GetChildren()`/`GetComponents()`/`AddComponent`/`RemoveComponent`）。
 > 运行期 `ScriptBoundaryGuard` 仍会记录「脚本主动回调到底层入口」的诊断日志，但<b>不阻断</b>。
 <!-- generated:end:BottomZone -->
 
@@ -311,6 +311,7 @@ IO、反射、线程、网络、`unsafe` 全部可用。
 |------|------|------|
 | `BehaviourTypes` | `public static IReadOnlyList<Type> BehaviourTypes { get; }` | 当前已编译脚本程序集中的全部可用 ScriptBehaviour 派生类 （非抽象；按类型全名引用）。检查器「脚本类」下拉数据源；未加载程序集时为空列表。 |
 | `GlobalScripts` | `public static IReadOnlyList<Script> GlobalScripts { get; }` | 当前由 ScriptHost 实例化并驱动的全局脚本实例（Script 派生、非 ScriptBehaviour）。 全局脚本没有宿主节点，但它们是真实存在的实例，可作为 GUI 控件事件 / 动画事件的回调目标。 未初始化脚本系统时返回空列表。 |
+| `GlobalScriptTypes` | `public static IReadOnlyList<Type> GlobalScriptTypes { get; }` | 当前已编译脚本程序集中的全部可用全局脚本类（Script 派生、非 ScriptBehaviour、非抽象）。 这些类型由 ScriptHost 自动实例化；按类型全名排序，未加载程序集时为空列表。 |
 | `IsInitialized` | `public static bool IsInitialized { get; }` | 脚本系统是否已就绪。 |
 | `AttachBehaviour` | `public static bool AttachBehaviour(string scriptTypeFullName, StoneEngine.Nodes.Node node)` | 把行为脚本按类型全名挂载到节点（类型须在当前已加载的脚本程序集中，且派生自 ScriptBehaviour）。 |
 | `Reload` | `public static void Reload()` | 触发热重载（编译失败时保留旧脚本运行）。 |

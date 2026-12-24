@@ -105,6 +105,7 @@ rb.LinearDamping = 18f;
 - 物理自检：`Scaffold verify-component-timing` 阶段断言组件物理时序（挂场景前
   AddComponent 不崩、挂入后按序初始化）。
 
-参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/TilemapChunkStressTestScene.cs`
+验证入口：`tools/StoneEngine.ConsoleVerify` 的物理/场景断言与 `Scaffold verify-save` 的组件往返。
+历史 `templates/EngineFunctionTestProject` 中的压力场景在当前检出中未包含，仅作历史参考。
 （玩家 RigidBody2D + WASD 物理移动）、`2DSideScrollingDemoScene.cs`。
 示例工程仅供演示/回归，不是项目创建入口（创建统一走 StoneEngine Editor 新建项目向导）。

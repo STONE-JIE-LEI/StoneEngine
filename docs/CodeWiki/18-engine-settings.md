@@ -1,6 +1,6 @@
 # 18. 引擎级配置与组件检查器
 
-关联：`15-editor.md`（编辑器面板）、`17-play-and-layout.md`（F5/F6 与 `game.json`）。
+关联：[15-editor.md](15-editor.md)（编辑器面板）、[17-play-and-layout.md](17-play-and-layout.md)（F5/F6 与 `game.json`）；`EngineSettings`/`GameWindowSettings` 等公开类型见 [CoreAPI：数据与诊断](../CoreAPI/03-metadata-and-diagnostics.md)。
 
 ## 1. 定位
 

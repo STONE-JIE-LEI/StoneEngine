@@ -1,8 +1,8 @@
 # StoneEngine 2D 骨骼动画：使用指南与文档地图
 
 > 模块：`StoneEngine.Skeletal`（纯自研；0 PackageReference；不接入 Spine 或任何第三方运行时）
-> 维护状态：**Round 9 终局（2026-12-20 下午）· P0–P4 自动验收通过**。完整验收与豁免见 [implementation-status](reviews/25-skeletal-animation/implementation-status.md)。
-> API 签名全集：[25-skeletal-animation-api.md](25-skeletal-animation-api.md)（自动生成，107 个公开类型）。
+> 维护状态：本文整理自 Round 9（2026-12-20）验收资料，阶段数字、测试计数与证据路径属于历史快照；功能用法以当前源码、[CoreAPI](../CoreAPI/README.md) 与实跑结果为准。当前检出不包含 `templates/` 示例工程。
+> API 签名全集：[25-skeletal-animation-api.md](25-skeletal-animation-api.md)（由反射生成的公开类型参考）。
 
 ---
 
@@ -12,13 +12,13 @@
 |---|---|
 | 了解整体架构/阶段/验收口径 | [25 方案](25-skeletal-animation.md) · [团队评审](25-skeletal-animation-review.md) · [实施验收记录](reviews/25-skeletal-animation/implementation-status.md) |
 | 写/读 `.skel`、`.skatlas`、`.skelb` 数据 | [25A 数据格式 v1](25-skeletal-format-v1.md) |
-| 导入 Spine（4.0/4.1/4.2 二进制 `.skel`；4.3 二进制基础子集或旧 JSON） | **[29 Spine 二进制导入与版本选择](29-spine-binary-import.md)** · [26 Spine 导入器](26-spine-import.md) · 本文 `3.8 |
-| 播放/混合多轨动画 | [27 多轨状态机契约](27-skeletal-multitrack-state.md) · 本文 `3.3 |
-| 接入渲染 / 动态缓冲 / 统计 / DebugDraw | [25-P4 渲染](25-skeletal-p4-rendering.md) · 本文 `3.4 |
-| 查某个类/方法的签名 | [25-skeletal-animation-api.md](25-skeletal-animation-api.md)（本页 `4 有分组索引） |
-| 在编辑器看预览/导入 | 本文 `3.2、`3.8；[P4 渲染 `4](25-skeletal-p4-rendering.md)（Editor 视口骨骼叠加）· **[28 状态机模块 + 只读详情预览](28-skeletal-state-machine-and-viewer.md)** · **[29 Spine 二进制 .skel 导入（4.0/4.1/4.2）](29-spine-binary-import.md)** |
-| 用 `.asm` 图做骨骼动画状态机 | **[28 骨骼状态机模块](28-skeletal-state-machine-and-viewer.md)** · 本文 `3.8 |
-| 跑示例 / 压力测试 | [templates/SkeletalDemo/README.md](../../templates/SkeletalDemo/README.md) · [templates/SpineSombreroDemo/README.md](../../templates/SpineSombreroDemo/README.md)（免费 Spine 导入新工程） |
+| 导入 Spine（JSON，或 4.0–4.3 二进制子集） | **[29 Spine 二进制导入与版本选择](29-spine-binary-import.md)** · [26 Spine 导入器](26-spine-import.md) · 本文 3.8 |
+| 播放/混合多轨动画 | [27 多轨状态机契约](27-skeletal-multitrack-state.md) · 本文 3.3 |
+| 接入渲染 / 动态缓冲 / 统计 / DebugDraw | [25-P4 渲染](25-skeletal-p4-rendering.md) · 本文 3.4 |
+| 查某个类/方法的签名 | [25-skeletal-animation-api.md](25-skeletal-animation-api.md)（本页第 4 节有分组索引） |
+| 在编辑器看预览/导入 | 本文 3.2、3.8；[P4 渲染](25-skeletal-p4-rendering.md)（Editor 视口骨骼叠加）· **[28 状态机模块 + 只读详情预览](28-skeletal-state-machine-and-viewer.md)** · **[29 Spine 二进制导入](29-spine-binary-import.md)** |
+| 用 `.asm` 图做骨骼动画状态机 | **[28 骨骼状态机模块](28-skeletal-state-machine-and-viewer.md)** · 本文 3.8 |
+| 跑示例 / 压力测试 | 历史提交中的 `templates/SkeletalDemo`、`templates/SpineSombreroDemo`（当前检出未包含） |
 | 写测试 / 查夹具期望 | [TestAssets/Skeletal/README.md](../../tools/StoneEngine.ConsoleVerify/TestAssets/Skeletal/README.md) |
 | 查历次评审/验证/风险 | [reviews 索引](reviews/25-skeletal-animation/README.md)（01–07 + 实施验收） |
 | 看变更记录 | [CHANGELOG.md](../../CHANGELOG.md) · [根 README](../../README.md) |
@@ -49,12 +49,12 @@
 
 | 路径 | 内容 |
 |---|---|
-| [templates/SkeletalDemo/README.md](../../templates/SkeletalDemo/README.md) | **300 骨架压力示例**：48 骨/4 mesh 槽/共享 SkeletonData/单图集；`--smoke=600` 运行期 FPS/托管内存采集；run1–7 实测、`--validate`、限制与证据。 |
-| [templates/SpineSombreroDemo/README.md](../../templates/SpineSombreroDemo/README.md) | **免费 Spine 完整角色导入新工程**：Spine 4.2 Sombrero（16 骨/10 region/1 个 2s `idle`；PolyForm NC 仅非商业）→ 自研 SpineImport（8 元逐分量 curve、overshoot clamp）→ Stone；3 实例错峰 + `P/R/1/2/3`；`--validate`/`--smoke`/`--shot` 证据、来源与 SHA256。 |
+| `templates/SkeletalDemo/README.md`（历史提交） | **300 骨架压力示例**：48 骨/4 mesh 槽/共享 SkeletonData/单图集；`--smoke=600` 运行期 FPS/托管内存采集；run1–7 实测、`--validate`、限制与证据。当前检出未包含。 |
+| `templates/SpineSombreroDemo/README.md`（历史提交） | **Spine 4.2 Sombrero 导入示例**（16 骨/10 region/1 个 2s `idle`；PolyForm NC 仅非商业）→ 自研 SpineImport → Stone；当前检出未包含。 |
 | [TestAssets/Skeletal/README.md](../../tools/StoneEngine.ConsoleVerify/TestAssets/Skeletal/README.md) | 全部 `.skel` 夹具与逐条期望：`hero`/`hero_mesh`/`hero_ik`/`hero_fx`/`hero_path`/`hero_top`/`hero_physics`/`hero_clip` + bench 夹具；SKEL00–50 期望值。 |
 | [tools/StoneEngine.SpineImport](../../tools/StoneEngine.SpineImport) | 独立控制台导入器（0 第三方依赖）；`--self-test`（156 PASS）、golden 在 `Fixtures/golden`。 |
 | [tools/StoneEngine.ConsoleVerify](../../tools/StoneEngine.ConsoleVerify) | 全量自动验证：正常模式 `PASS 2452 / FAIL 5（既有 SD01/02/05/09/10）`；`--bench`（Release pass=9/fail=0/blocked=1）；`SkeletalTests.cs` / `SkeletalBinaryTests.cs` / `SkeletonViewerTests.cs` / `AnimationBridgeTests.cs` / `SkeletalBench.cs`。 |
-| [templates/README.md](../../templates/README.md) | 示例工程索引（含 SkeletalDemo）。 |
+| `templates/README.md`（历史提交） | 示例工程索引；当前检出未包含。 |
 | [CHANGELOG.md](../../CHANGELOG.md) · [根 README](../../README.md) · [docs/CodeWiki/README.md](README.md) | 变更、模块/工具索引与文档阅读路径。 |
 | 生成的 XML 文档 | `src/Engine/StoneEngine.Skeletal/bin/Debug/net8.0-windows/StoneEngine.Skeletal.xml`（源码 XML 注释；本 API 参考的摘要来源）。 |
 

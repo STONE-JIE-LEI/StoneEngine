@@ -13,7 +13,8 @@
 | `IControl.cs` / `ITextControl.cs` / `IFormControls.cs` | 控件契约接口 |
 | `Button/Label/CheckBox/...` | 内置控件（见下清单） |
 | `CompositeControl.cs` | 组合控件基座（WinForms UserControl 等价物）：构造期 `BuildLayout` 一步构建子控件、`Enabled/Visible` 级联单元语义、`FitToContent` |
-| `Binding.cs` / `BindingExtensions.cs` / `IValueConverter.cs` | 数据绑定（INotifyPropertyChanged ↔ 控件属性） |
+| `GuiBindings.cs` / `ScriptBindingSource.cs` | 资产级单向数据绑定（组件 `[SceneProperty]` / 脚本 `[ScriptField]` 源） |
+| `TwoWayDataBinding*.cs` / `TwoWayTargetAdapters.cs` / `TwoWayValueConverter.cs` | 独立双向数据源绑定（强类型转换、防回环、命名对象源、编辑态写保护） |
 | `UIRenderer.cs` / `UIDesktop.cs` / `UIInputLayer.cs` | 引擎侧桥接（RenderLayer.UI 渲染器、节点组件、输入层） |
 
 ## 1. 事件体系（可取消、带数据）
@@ -96,4 +97,4 @@ WinForms `UserControl` 等价物：把多个现有控件声明式组合成一个
 4. 事件用 `EventHandler<TXxxArgs>` 且支持 `Handled`；需要绑定外观的属性补 `RaiseBindablePropertyChanged`。
 5. 需要「多控件组合复用」时优先继承 `CompositeControl`（见 6.5 节），而不是逐控件过程式摆放。
 
-参考实现：`templates/EngineFunctionTestProject/2d-windows-dx11/GUITemplateDemoScene.cs`（控件图库 + [T]/[G]/[O] 三层主题热切换）与 `UIScene.cs`（TabControl/滚动/锚定/绑定专项）。
+控件/主题/数据绑定的无头回归见 `tools/StoneEngine.ConsoleVerify` 的 GUI 测试段；引擎内置 `NumericUpDown` 是组合控件示例。旧 WPF 风格 `Binding.cs`/`BindingExtensions.cs`/`IValueConverter.cs` 已移除。更完整的说明见 `docs/CodeWiki/10-gui.md`；历史模板场景不在当前检出中。
