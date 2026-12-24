@@ -1,6 +1,0 @@
-<Project>
-  <!-- 由 StoneEngine.Editor 生成：脚本 IDE 工程定位引擎源码根目录；可用 STONE_ENGINE_ROOT 覆盖。 -->
-  <PropertyGroup>
-    <STONE_ENGINE_ROOT Condition="'$(STONE_ENGINE_ROOT)' == ''">D:\StoneEngine</STONE_ENGINE_ROOT>
-  </PropertyGroup>
-</Project>
