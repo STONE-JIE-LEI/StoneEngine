@@ -537,18 +537,6 @@ namespace StoneEngine.Editor.CanvasEdit
             ImGuiNET.ImGui.PopID();
         }
 
-        private static void DuplicateSelected(CanvasEditSession session)
-        {
-            var shape = session.SelectedShape;
-            if (shape == null) return;
-
-            var copy = shape.Clone();
-            copy.Id = Guid.NewGuid().ToString("N");
-            copy.Name = string.IsNullOrEmpty(shape.Name) ? "副本" : shape.Name + " 副本";
-            copy.Translate(new Vector2(8f, 8f));
-            session.AddShape(copy);
-        }
-
         // ===== 选中图元属性 =====
 
         /// <summary>

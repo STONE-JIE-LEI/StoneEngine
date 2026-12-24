@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using System.Numerics;
 using ImGuiNET;
 using Microsoft.VisualBasic.FileIO;
@@ -41,6 +43,8 @@ namespace StoneEngine.Editor.UI
         private string _rootBoundary = string.Empty;
         private string _nameBuffer = string.Empty;
         private string _error = string.Empty;
+        private bool _deleteInProgress;
+        private readonly ConcurrentQueue<(bool Ok, string Error, string Path, bool IsDirectory)> _deleteResults = new();
 
         public FileOperationDialog(string popupId)
         {
@@ -124,6 +128,9 @@ namespace StoneEngine.Editor.UI
 
         private void DrawBody()
         {
+            // 异步回收站删除结果只在 modal 内收口：CloseAndComplete 里的 CloseCurrentPopup 必须在 popup 上下文内调用。
+            if (_deleteInProgress) DrainDeleteResults();
+            if (_mode == Mode.None) return;
             bool escape = ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape);
             switch (_mode)
             {
@@ -173,13 +180,23 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.TextColored(new Vector4(1f, 0.72f, 0.35f, 1f),
                         "将移入系统回收站，可在回收站中恢复（不是永久删除）。");
                     DrawError();
+                    if (_deleteInProgress)
+                    {
+                        ImGuiNET.ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f), "正在移到回收站，请稍候…（界面保持响应）");
+                        ImGuiNET.ImGui.BeginDisabled();
+                        ImGuiNET.ImGui.Button("移到回收站", new Vector2(130f, 0f));
+                        ImGuiNET.ImGui.SameLine();
+                        ImGuiNET.ImGui.Button("取消", new Vector2(100f, 0f));
+                        ImGuiNET.ImGui.EndDisabled();
+                        break;
+                    }
                     ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.62f, 0.22f, 0.2f, 1f));
                     ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.74f, 0.28f, 0.25f, 1f));
                     ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.55f, 0.18f, 0.16f, 1f));
                     bool confirm = ImGuiNET.ImGui.Button("移到回收站", new Vector2(130f, 0f));
                     ImGuiNET.ImGui.PopStyleColor(3);
                     ImGuiNET.ImGui.SameLine();
-                    if (ImGuiNET.ImGui.Button("取消", new Vector2(100f, 0f)) || escape) Close();
+                    if (!_deleteInProgress && (ImGuiNET.ImGui.Button("取消", new Vector2(100f, 0f)) || escape)) Close();
                     if (confirm) TryDelete();
                     break;
                 }
@@ -272,6 +289,7 @@ namespace StoneEngine.Editor.UI
 
         private void TryDelete()
         {
+            if (_deleteInProgress) return;
             string target = _targetPath;
             bool isFolder = Directory.Exists(target);
             if (!isFolder && !File.Exists(target))
@@ -279,13 +297,42 @@ namespace StoneEngine.Editor.UI
                 _error = "路径不存在";
                 return;
             }
-            if (!DeleteToRecycleBin(target, out string error))
+            // 2026-12-22：回收站删除是同步 Shell/VB 调用（首次还会 JIT + 加载 Microsoft.VisualBasic.FileIO + Shell 初始化），
+            // 在 ImGui 帧内直接调用会卡死编辑器数秒。改为 STA 后台线程执行，结果在下一帧 Draw 回到主线程统一收口
+            // （Completed/RefreshCatalog 仍在 UI 线程执行，不引入跨线程访问 UI）。
+            _deleteInProgress = true;
+            _error = string.Empty;
+            bool isDirLocal = isFolder;
+            var worker = new Thread(() =>
             {
-                _error = error;
-                return;
-            }
+                bool ok = false; string err = string.Empty;
+                try { ok = DeleteToRecycleBin(target, out err); }
+                catch (Exception ex) { err = "移到回收站失败：" + ex.Message; }
+                _deleteResults.Enqueue((ok, err, target, isDirLocal));
+            })
+            {
+                IsBackground = true,
+                Name = "StoneEngine.RecycleBinDelete",
+            };
+            try { worker.SetApartmentState(ApartmentState.STA); } catch { /* 非 Windows 忽略 */ }
+            worker.Start();
+        }
 
-            CloseAndComplete(new FileOperationResult(FileOperationKind.Delete, target, null, isFolder));
+        private void DrainDeleteResults()
+        {
+            while (_deleteResults.TryDequeue(out var r))
+            {
+                _deleteInProgress = false;
+                if (_mode != Mode.Delete) continue;
+                if (r.Ok)
+                {
+                    CloseAndComplete(new FileOperationResult(FileOperationKind.Delete, r.Path, null, r.IsDirectory));
+                }
+                else
+                {
+                    _error = r.Error.Length > 0 ? r.Error : "移到回收站失败";
+                }
+            }
         }
 
         private bool TryBuildTarget(out string target, out string error)

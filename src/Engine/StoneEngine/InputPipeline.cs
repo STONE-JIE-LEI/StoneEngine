@@ -35,6 +35,8 @@ namespace StoneEngine
     {
         private readonly List<IInputLayer> _layers = new();
         private readonly Dictionary<string, IInputLayer> _layerMap = new();
+        // 2026-12-22：层别名表（alias → 规范层名）。允许按类型名/自定义字符串查找同一层。
+        private readonly Dictionary<string, string> _layerAliases = new(StringComparer.Ordinal);
 
         private ConsumedInput _currentConsumed = new();
         private InputSnapshot _currentSnapshot;
@@ -63,10 +65,22 @@ namespace StoneEngine
             RegisterLayer(new GamePlayerInputLayer());
         }
 
-        /// <summary>按名称取输入层；未注册返回 null。</summary>
-        /// <param name="name">层名称（"DebugConsole"/"UI"/"GamePlayer"）。</param>
+        /// <summary>已注册的层别名列表（alias → 规范层名；含按类型名自动登记的别名）。</summary>
+        public IReadOnlyDictionary<string, string> LayerAliases => _layerAliases;
+
+        /// <summary>按名称或别名取输入层；未注册返回 null。</summary>
+        /// <param name="name">层规范名（"DebugConsole"/"UI"/"GamePlayer"）或已注册的别名（如 "GamePlayerInputLayer"）。</param>
         /// <returns>匹配层或 null。</returns>
-        public IInputLayer this[string name] => _layerMap.TryGetValue(name, out var layer) ? layer : null;
+        public IInputLayer this[string name]
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(name)) return null;
+                if (_layerMap.TryGetValue(name, out var layer)) return layer;
+                if (_layerAliases.TryGetValue(name, out string? canonical) && _layerMap.TryGetValue(canonical, out layer)) return layer;
+                return null;
+            }
+        }
 
         /// <summary>注册输入层（同名重复注册抛 <see cref="ArgumentException"/>），并按优先级排序。</summary>
         /// <param name="layer">层。</param>
@@ -78,7 +92,41 @@ namespace StoneEngine
 
             _layers.Add(layer);
             _layerMap[layer.Name] = layer;
+            // 自动登记类型名别名：new GamePlayerInputLayer()（Name="GamePlayer"）也可用 "GamePlayerInputLayer" 查到；
+            // 若与已有层名/别名冲突则跳过（规范层名优先），开发者仍可用 RegisterLayerAlias 显式登记自定义别名。
+            string typeAlias = layer.GetType().Name;
+            if (!string.Equals(typeAlias, layer.Name, StringComparison.Ordinal) && !_layerMap.ContainsKey(typeAlias) && !_layerAliases.ContainsKey(typeAlias))
+                _layerAliases[typeAlias] = layer.Name;
             _layers.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+        }
+
+        /// <summary>
+        /// 为已注册输入层登记自定义字符串别名（如 RegisterLayerAlias("GamePlayerInputLayer", "GamePlayer")）。
+        /// 别名在整个输入查询 API（索引器、GetLayer(string)、GetKeyDown(key, layerName) 等）中等价于规范层名。
+        /// </summary>
+        /// <param name="alias">别名（不得为空，不得与规范层名冲突）。</param>
+        /// <param name="layerName">目标层的规范 Name。</param>
+        /// <returns>新增成功返回 true；该别名已指向同一层时幂等返回 false。</returns>
+        public bool RegisterLayerAlias(string alias, string layerName)
+        {
+            if (string.IsNullOrWhiteSpace(alias)) throw new ArgumentException("输入层别名不能为空。", nameof(alias));
+            if (string.IsNullOrWhiteSpace(layerName)) throw new ArgumentException("目标输入层名不能为空。", nameof(layerName));
+            if (!_layerMap.ContainsKey(layerName)) throw new ArgumentException($"目标输入层 '{layerName}' 尚未注册。", nameof(layerName));
+            if (_layerMap.ContainsKey(alias)) throw new ArgumentException($"别名 '{alias}' 与已有输入层规范名冲突。", nameof(alias));
+            if (_layerAliases.TryGetValue(alias, out string? existing))
+            {
+                if (string.Equals(existing, layerName, StringComparison.Ordinal)) return false;
+                throw new ArgumentException($"别名 '{alias}' 已指向输入层 '{existing}'。", nameof(alias));
+            }
+            if (string.Equals(alias, layerName, StringComparison.Ordinal)) return false;
+            _layerAliases[alias] = layerName;
+            return true;
+        }
+
+        /// <summary>移除自定义/自动登记的层别名；不存在返回 false。</summary>
+        public bool UnregisterLayerAlias(string alias)
+        {
+            return !string.IsNullOrEmpty(alias) && _layerAliases.Remove(alias);
         }
 
         /// <summary>按名称注销输入层。</summary>
@@ -89,6 +137,10 @@ namespace StoneEngine
             if (!_layerMap.TryGetValue(name, out var layer)) return false;
             _layers.Remove(layer);
             _layerMap.Remove(name);
+            // 清理指向该层的所有别名，避免留下失效映射。
+            var stale = new List<string>();
+            foreach (var kv in _layerAliases) if (string.Equals(kv.Value, name, StringComparison.Ordinal)) stale.Add(kv.Key);
+            foreach (string alias in stale) _layerAliases.Remove(alias);
             return true;
         }
 

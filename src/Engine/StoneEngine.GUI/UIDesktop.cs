@@ -258,6 +258,7 @@ namespace StoneEngine.GUI
                 GuiControlEvents.AttachAll(_controlMap, () => MountNode, EventDispatcher ?? DefaultEventDispatcher);
                 // 数据绑定：源 = 组件 [SceneProperty]，每帧由 Desktop.Update/Draw 驱动。
                 GuiBindings.AttachAll(Desktop, _controlMap, () => MountNode, _textureResolver);
+                TwoWayDataBindingEngine.AttachAll(Desktop, _controlMap, () => MountNode);
             }
             catch (Exception ex)
             {

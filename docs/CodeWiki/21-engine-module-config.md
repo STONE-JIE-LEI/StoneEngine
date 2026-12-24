@@ -24,11 +24,12 @@ Player 动态加载、按模块裁剪构建输出，以及新建项目向导。
 渲染、脚本、资源管理**始终写入工程配置、脚本引用和游戏输出**；向导与模块设置窗口用
 灰置勾选 + 「必需」+ 原因展示，模型层也会强制补齐/校验，不能只靠 UI 灰置。
 
-### 1.3 可选模块（9 个）
+### 1.3 可选模块（10 个）
 
 | ID | 显示名 | 程序集 | 直接依赖（自动启用） | 脚本额外程序集 |
 |---|---|---|---|---|
 | `audio` | 音频 | `StoneEngine.Audio` | — | — |
+| `video` | 视频 | `StoneEngine.Video` | `audio` | — |
 | `physics` | 物理 | `StoneEngine.Physics` | — | `Aether.Physics2D` |
 | `animation` | 动画 | `StoneEngine.Animation` | — | — |
 | `particles` | 粒子 | `StoneEngine.Particles` | — | — |
@@ -41,6 +42,11 @@ Player 动态加载、按模块裁剪构建输出，以及新建项目向导。
 依赖来自模块当前真实的编译依赖（例如 Tilemap 的 `TileMapCollision2D` / `TileMapEventZone`、
 Save 的各模块存档参与者）。勾选依赖方的模块会自动启用依赖；取消被依赖项会级联禁用依赖方。
 `save` 的闭包较重（会带 6 个可选模块），这是实现上的真实依赖，不是 UI 误选。
+
+`video` 依赖 `audio`：`MediaPlayer` 通过 `AudioSystem.PlayDynamic` 把视频内音频接入现有音频声道池，
+并公开与 AudioSource 同口径的 Category/Volume/Pitch/Pan/Spatialized3D 属性。其托管代码不暴露 FFmpeg 类型，
+因此无需 `ScriptExtraAssemblies` 条目；原生 FFmpeg 8.1 LGPL 动态库由 NuGet `Joshooaj.FFmpeg.LGPL.win-x64`
+（仅 win-x64）提供，并随启用该模块的引擎包分发（详见 [24-video-playback.md](24-video-playback.md)）。
 
 公开 API 暴露第三方类型的模块需要在清单里声明 `ScriptExtraAssemblies`：目前 Physics 的
 `RigidBody2D.BodyType` / `AetherPhysics2DExpansion` 等暴露 `Aether.Physics2D`，所以启用 Physics
@@ -90,9 +96,9 @@ Roslyn scope 与缺失检查。
    Windows 设备名，1..64 字符）；工程根目录（必须绝对路径；已有目录必须为空；不存在时要求最近
    存在的祖先目录存在；校验只读、不建目录）；后缀 `.smgproj` 不得已存在。可以手动输入或「浏览…」
    （WinForms `FolderBrowserDialog`，只回填路径）。
-2. **引擎功能模块**：紧凑卡片网格——必要模块三张锁定卡（带「必需」徽标），9 个可选模块按 3 列展示，
+2. **引擎功能模块**：紧凑卡片网格——必要模块三张锁定卡（带「必需」徽标），10 个可选模块按 3 列展示，
    只显示名称与类别（有依赖时显示“依赖 N”）；长说明、必需原因与具体依赖只在下方信息条悬停显示。
-   顶部提供「仅必要（默认）」「全部模块」预设与右对齐的“已启用 N / 12”计数；依赖自动补齐/级联关闭
+   顶部提供「仅必要（默认）」「全部模块」预设与右对齐的“已启用 N / 13”计数；依赖自动补齐/级联关闭
    用一行绿色提示反馈。默认只启用必要模块。
 3. **确认创建**：显示名称、完整路径、工程文件路径、启用模块摘要。点击「创建项目」时再次校验
    磁盘状态，通过后走原 `EditorProject.Create` → 写 `Directory.Build.props`（`ProjectBuildProps.Ensure`）→
@@ -195,6 +201,10 @@ Editor 构建的 `PlayerHost/` 和 SelfContained `dotnet publish` 的原始输�
 每个可选模块在自身程序集里用 `[ModuleInitializer]` 自注册一个实现：
 
 - Audio/Physics/Triggers/Particles/AI/Save：注册各自 `I*Initializer` 服务；Audio 安装音频按名解析器；
+- Video：在 `IEngineModule.OnResourceManagerInitializing` 中登记 `VideoClipLoader` 与清单别名 `VideoClip`（须在内置清单解析前），
+ 并在 `OnSceneInitialized` 中按 `MediaPlayer.ClipName` 绑定视频；播放器自身随节点更新链推进，不占 `OnTick`；
+- 资源管理器新增钩子 `IEngineModule.OnResourceManagerInitializing(IResourceManager)`：在登记内置加载器之后、应用默认
+  `assets.json` 之前触发，供后续可选模块登记自己的加载器/清单别名；
 - Animation/AI/Tilemap/Triggers：`OnSceneInitialized` 调用已迁回各自模块的 Scene binder；
 - Particles：程序集加载时注册粒子场景序列化转换器；
 - GUI：Presentation Sync、`--no-ui`、`--gui-resize-test`、probe 的 GUI 段与 `GuiEventBridge`。
@@ -216,6 +226,7 @@ GUI 事件桥迁到 GUI 模块并保留公共 API。
    必要/可选、依赖、脚本额外第三方）；必要时递增 `CatalogVersion`。
 2. 模块程序集内新增 `IEngineModule` 实现并用 `[ModuleInitializer]` 注册；把该模块的
    Scene 绑定/服务注册/每帧钩子放进对应生命周期方法。
+   需要资源加载器/清单别名的模块实现 `OnResourceManagerInitializing` 并在那里登记。
 3. 确认可选模块不被基础/必要程序集静态引用：不要给 SceneAssets/Runtime/Script 加可选模块 ProjectReference
    （必要模块只能依赖基础设施与必要的其它模块；依赖可选模块的用例应迁到模块侧 hook/反射）。
 4. 如果模块公开暴露第三方类型，把程序集名加入 `ScriptExtraAssemblies`，并验证脚本工程 IDE 与

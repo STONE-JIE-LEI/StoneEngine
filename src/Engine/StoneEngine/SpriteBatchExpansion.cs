@@ -1048,18 +1048,6 @@ namespace StoneEngine
         }
 
         /// <summary>
-        /// 利用椭圆对称性，一次绘制四个象限的点。
-        /// </summary>
-        private static void PlotEllipsePoints(SpriteBatch spriteBatch, Vector2 center, int x, int y, Color color, float layerDepth)
-        {
-            // 注意：x, y 是相对于椭圆中心的偏移（非负）
-            DrawPixel(spriteBatch, center.X + x, center.Y + y, color, layerDepth);
-            DrawPixel(spriteBatch, center.X - x, center.Y + y, color, layerDepth);
-            DrawPixel(spriteBatch, center.X + x, center.Y - y, color, layerDepth);
-            DrawPixel(spriteBatch, center.X - x, center.Y - y, color, layerDepth);
-        }
-
-        /// <summary>
         /// 在指定坐标绘制一个像素点（使用 1x1 纹理）。
         /// </summary>
         private static void DrawPixel(SpriteBatch spriteBatch, float x, float y, Color color, float layerDepth)

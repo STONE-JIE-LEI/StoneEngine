@@ -269,15 +269,15 @@ public sealed partial class EditorApp : EngineGame
 		uint edge = ImGuiNET.ImGui.GetColorU32(new System.Numerics.Vector4(0.95f, 0.72f, 0.30f, 0.90f));
 		dl.AddRect(p0, p1, edge, 0f, ImGuiNET.ImDrawFlags.None, 2f);
 
-		const string Badge = "运行时预览";
-		System.Numerics.Vector2 badgeSize = ImGuiNET.ImGui.CalcTextSize(Badge);
+		string badge = PlayUseEditorCamera && _playEditorCamera != null ? "运行时预览 · 编辑器相机" : "运行时预览";
+		System.Numerics.Vector2 badgeSize = ImGuiNET.ImGui.CalcTextSize(badge);
 		System.Numerics.Vector2 bp0 = new System.Numerics.Vector2(p0.X + 12f, p0.Y + 12f);
 		System.Numerics.Vector2 bp1 = new System.Numerics.Vector2(
 			bp0.X + badgeSize.X + 20f, bp0.Y + badgeSize.Y + 12f);
 		dl.AddRectFilled(bp0, bp1,
 			ImGuiNET.ImGui.GetColorU32(new System.Numerics.Vector4(0f, 0f, 0f, 0.85f)), 6f);
 		dl.AddText(new System.Numerics.Vector2(bp0.X + 10f, bp0.Y + 6f),
-			ImGuiNET.ImGui.GetColorU32(new System.Numerics.Vector4(0.98f, 0.78f, 0.38f, 1f)), Badge);
+			ImGuiNET.ImGui.GetColorU32(new System.Numerics.Vector4(0.98f, 0.78f, 0.38f, 1f)), badge);
 	}
 
 	public void TogglePlay()
@@ -295,7 +295,8 @@ public sealed partial class EditorApp : EngineGame
 	// ==================== 独立取景（始终开启）====================
 	// ★ 2026-12-13 用户定调：视口**始终独立取景**（自由相机），不再提供"兼容性开关"。
 	//   理由：编辑视口本来就需要"看场景 + 看主相机取景框"；与运行时共用主相机会让视口只能看到
-	//   主相机画面，反而看不清取景范围。运行时（F5/F6/打包）仍然用游戏主相机，不受影响。
+	//   主相机画面，反而看不清取景范围。运行时（F5/F6/打包）默认仍用游戏主相机；
+	//   F6 可选择「视口预览使用编辑器相机作主相机」（PlayUseEditorCamera）来自由观察运行结果。
 	/// <summary>独立取景恒为 true（保留成员是为了兼容旧代码/自检；setter 不再改变行为）。</summary>
 	public bool IndependentViewCamera
 	{
@@ -305,15 +306,28 @@ public sealed partial class EditorApp : EngineGame
 
 	/// <summary>
 	/// 把当前编辑场景的自由相机挂到 <see cref="SceneManager.CameraOverride"/>（每帧 Rendered 调用）。
-	/// 切标签/切场景后 EditScene 换了实例，override 必须跟着换绑；F5/F6 期间必须摘掉，
-	/// 否则自由相机会被当成游戏主相机带进运行场景。
+	/// 切标签/切场景后 EditScene 换了实例，override 必须跟着换绑。
+	/// <para>
+	/// 编辑态始终使用自由相机独立取景；F6 视口预览默认仍由场景主相机渲染，
+	/// 仅当 <see cref="PlayUseEditorCamera"/> 开启时才把编辑栈里的自由相机挂到会话栈作主相机。
+	/// F5 独立运行与打包产物是另一个进程，不受此选项影响。
+	/// </para>
 	/// </summary>
 	private void SyncIndependentViewCamera()
 	{
 		if (Scenes == null) return;
 		if (IsPlaying)
 		{
-			if (Scenes.CameraOverride != null) Scenes.CameraOverride = null;
+			Camera2D? editorCamera = PlayUseEditorCamera ? _playEditorCamera : null;
+			if (editorCamera != null)
+			{
+				if (!ReferenceEquals(Scenes.CameraOverride, editorCamera))
+					Scenes.CameraOverride = editorCamera;
+			}
+			else if (Scenes.CameraOverride != null)
+			{
+				Scenes.CameraOverride = null;
+			}
 			return;
 		}
 
@@ -341,14 +355,38 @@ public sealed partial class EditorApp : EngineGame
 		Scenes.CameraOverride = free;
 	}
 
+	/// <summary>F6 会话对应的编辑场景/自由相机（播放期间 EditScene 为 null，编辑栈仍保留在进程中）。</summary>
+	private EditorScene? _playEditorScene;
+	private Camera2D? _playEditorCamera;
+
+	/// <summary>
+	/// 视口预览（F6）运行时是否使用编辑器自由相机作为主相机。
+	/// <para>
+	/// 默认关闭（使用场景主相机，与 Player 行为一致）；开启后会话栈的
+	/// <see cref="SceneManager.CameraOverride"/> 指向编辑场景的自由相机，
+	/// 渲染、脚本与输入读取的 <see cref="SceneManager.ActiveCamera"/> 都是这台相机。
+	/// 运行期间可随时切换，退出预览后恢复编辑视口取景。
+	/// </para>
+	/// </summary>
+	public bool PlayUseEditorCamera
+	{
+		get => Flags.PlayUseEditorCamera;
+		set
+		{
+			if (Flags.PlayUseEditorCamera == value) return;
+			Flags.PlayUseEditorCamera = value;
+			SyncIndependentViewCamera();
+		}
+	}
+
 	public void StartPlay()
 	{
 		if (IsPlaying || Workspace == null)
 		{
 			return;
 		}
-		// ★ 独立取景是纯编辑期视图：进入 F6/F5 前必须把相机 override 清掉，
-		//   否则自由相机会被当成游戏主相机带进运行场景（自由相机不是游戏对象）。
+		// ★ 进入 F6 前先摘掉编辑栈上的 override（编辑栈会被冻结）；会话栈是否重新挂编辑器自由相机
+		//   由 PlayUseEditorCamera 显式决定，绝不把编辑栈的 override 状态隐式带进运行场景。
 		if (Scenes != null) Scenes.CameraOverride = null;
 		// 预览态不编辑画布内容：先进后出会留下"左键归画布但场景已换"的悬空作用域。
 		ExitCanvasContent(SceneViewport.CanvasScopeExitReason.PlayStarted);
@@ -364,7 +402,13 @@ public sealed partial class EditorApp : EngineGame
 				DebugLog.Warn("[播放] 预览中止：" + previewError);
 				return;
 			}
+			// 记录编辑栈的自由相机：预览期间 EditScene 为 null，但开启「使用编辑器相机」时仍需引用它。
+			EditorScene? playEditorScene = EditScene;
 			IsPlaying = true;
+			_playEditorScene = playEditorScene;
+			_playEditorCamera = playEditorScene?.FreeCamera;
+			// F6 运行时预览：虚拟分辨率跟随视口 RT 表面（与 Player AutoVirtualResolution 同口径，铺满无信箱）。
+			SyncCameraSpaceOverride();
 			// 运行期 AI 叠加诊断按「每次 F6 播放会话」重新计数（供自检断言本次会话确实绘制；StopPlay 后保留最后值）。
 			AIOverlay.ResetRuntimeStats();
 			// ★ 落盘闸门必须在 TryFlushForPreview 之后打开：那一步要把编辑态落盘，
@@ -391,11 +435,16 @@ public sealed partial class EditorApp : EngineGame
 			editorStack.Enabled = false;
 			BindSceneStack(_playSceneStack);
 			Scenes.Change(_playBuild.Root);
+			SyncIndependentViewCamera();
 			InputPipeline.GetLayer<GamePlayerInputLayer>().Enabled = true;
 		}
 		catch (Exception exception)
 		{
 			IsPlaying = false;
+			_playEditorScene = null;
+			_playEditorCamera = null;
+			RestoreEditVirtualResolution();
+			SyncCameraSpaceOverride();
 			SetPlayWriteBlock(false);
 			if (TriggerSystem.Instance != null)
 			{
@@ -403,6 +452,7 @@ public sealed partial class EditorApp : EngineGame
 			}
 			EndPreviewEngineSettings();
 			DisposePlaySceneStack();
+			SyncIndependentViewCamera();
 			DebugLog.Error("[播放] 启动播放失败（已回退编辑模式）", exception);
 		}
 	}
@@ -500,28 +550,6 @@ public sealed partial class EditorApp : EngineGame
 		}
 	}
 
-	private static SceneDocumentGraph CloneGraph(SceneDocumentGraph graph)
-	{
-		return new SceneDocumentGraph(Clone(graph.Root), graph.Warnings);
-		static SceneGraphNode Clone(SceneGraphNode node)
-		{
-			SceneSubSceneRef refCopy = ((node.Reference == null) ? null : new SceneSubSceneRef
-			{
-				Path = node.Reference.Path,
-				Name = node.Reference.Name,
-				Order = node.Reference.Order,
-				Enabled = node.Reference.Enabled,
-				DeclaresMainCamera = node.Reference.DeclaresMainCamera
-			});
-			SceneGraphNode copy = new SceneGraphNode(DocSnapshotCommand.Clone(node.Document), node.FilePath, refCopy, node.IsMissing, node.ReferencedPath);
-			foreach (SceneGraphNode child in node.Children)
-			{
-				copy.AddChild(Clone(child));
-			}
-			return copy;
-		}
-	}
-
 	public void StopPlay()
 	{
 		if (!IsPlaying)
@@ -531,6 +559,11 @@ public sealed partial class EditorApp : EngineGame
 		try
 		{
 			IsPlaying = false;
+			_playEditorScene = null;
+			_playEditorCamera = null;
+			// 退出 F6 预览：虚拟分辨率恢复为工程设计分辨率（编辑视口再由 SyncCameraSpaceOverride 设自由空间覆盖）。
+			RestoreEditVirtualResolution();
+			SyncCameraSpaceOverride();
 			SetPlayWriteBlock(false);
 			if (TriggerSystem.Instance != null)
 			{

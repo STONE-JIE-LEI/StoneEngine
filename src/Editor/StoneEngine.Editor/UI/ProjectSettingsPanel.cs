@@ -56,7 +56,7 @@ namespace StoneEngine.Editor.UI
 
             var window = project.PlayWindow ??= new GameWindowSettings();
 
-            ImGuiNET.ImGui.TextDisabled("入口场景（F5 独立运行从它开始）");
+            ImGuiNET.ImGui.TextDisabled("入口场景");
             string entryLabel = string.IsNullOrWhiteSpace(project.EntryScene) ? "（未设置）" : project.EntryScene;
             if (ImGuiNET.ImGui.BeginCombo("##entryScene", entryLabel))
             {
@@ -73,7 +73,7 @@ namespace StoneEngine.Editor.UI
             }
 
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextDisabled("窗口（初始窗口大小）");
+            ImGuiNET.ImGui.TextDisabled("窗口");
             string title = window.Title ?? string.Empty;
             if (ImGuiNET.ImGui.InputText("窗口标题", ref title, 256))
                 window.Title = title;
@@ -92,10 +92,6 @@ namespace StoneEngine.Editor.UI
                 window.WindowHeight = wh;
                 designChanged = true;
             }
-            ImGuiNET.ImGui.TextDisabled(
-                "运行期虚拟分辨率/后备缓冲始终 = 实际窗口大小（可拖拽缩放/全屏，虚拟分辨率随之同步）。");
-            ImGuiNET.ImGui.TextDisabled(
-                "画面清晰度/性能请在「引擎设置 → 渲染管线 → 渲染分辨率」调整（UI 始终按窗口原生像素绘制）。");
             if (designChanged) _app.ApplyProjectWindowSettings();
 
             string[] adapters = { "LetterBox（保持比例）", "Stretch（拉伸铺满）" };
@@ -127,13 +123,12 @@ namespace StoneEngine.Editor.UI
                 p => string.Equals(p, window.GraphicsProfile, StringComparison.OrdinalIgnoreCase)));
             if (ImGuiNET.ImGui.Combo("图形配置", ref profileIndex, profiles, profiles.Length))
                 window.GraphicsProfile = profiles[profileIndex];
-            ImGuiNET.ImGui.TextDisabled("图形配置仅影响 F5/独立运行，编辑器预览不变。");
 
             int fps = window.TargetFrameRate;
             if (ImGuiNET.ImGui.DragInt("目标帧率", ref fps, 1f, 0, 1000)) window.TargetFrameRate = fps;
 
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextDisabled("构建配置（M1a）");
+            ImGuiNET.ImGui.TextDisabled("构建配置");
             project.NormalizeBuildProfiles();
             string[] profileNames = project.BuildProfiles.Select(p => p.Name).ToArray();
             int buildProfileIndex = Math.Max(0, Array.FindIndex(profileNames,
@@ -227,12 +222,6 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.Checkbox("同时生成 ZIP 包", ref packageAsZip))
                 profile.PackageAsZip = packageAsZip;
 
-            ImGuiNET.ImGui.TextDisabled("输出固定为受保护三包：<项目名>.exe（引擎包+启动器）/ .gpkg（游戏资产）/ .spak（脚本）。");
-            ImGuiNET.ImGui.TextDisabled("不再生成 Content/Scenes/Scripts 明文目录；脚本、资产、引擎均加密，面板不再提供明文脚本或普通文件夹输出。");
-            ImGuiNET.ImGui.TextDisabled("图标进入资产包并写入 game.json/build-info；ZIP 只压缩三包、不含 Saves。");
-            ImGuiNET.ImGui.TextDisabled("裁剪按场景引用做保守闭包；脚本动态资源名可能漏扫，启用后请实测。");
-            ImGuiNET.ImGui.TextDisabled("自包含/单文件需本机 .NET SDK 与 Player 源码；构建输出始终走三包（脚本密钥由 Launcher 运行时注入）。");
-            ImGuiNET.ImGui.TextDisabled("单文件暂不支持运行时脚本（含加密包）；有脚本请关闭单文件。");
             if (!string.IsNullOrEmpty(_app.LastBuildSummary))
                 ImGuiNET.ImGui.TextWrapped(_app.LastBuildSummary);
 

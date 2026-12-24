@@ -227,6 +227,12 @@ namespace StoneEngine.Nodes
         /// <summary>时间缩放系数变化时触发。</summary>
         public event EventHandler<EventArgs> TimeScaleChanged;
 
+        /// <summary>
+        /// 本帧由 <see cref="NodeTree"/> 在驱动前写入的累计有效时间缩放（场景/祖先节点 × 自身，相对真实时间）。
+        /// 节点更新时通过 <see cref="ITimeScaleAware"/> 通知组件；默认 1（未参与节点树驱动时）。
+        /// </summary>
+        internal float CurrentEffectiveTimeScale { get; set; } = 1f;
+
         /// <summary>时间缩放模式变化时触发。</summary>
         public event EventHandler<EventArgs> TimeScaleModeChanged;
 
@@ -821,7 +827,11 @@ namespace StoneEngine.Nodes
                 if (comp is IUpdatableDriver driver)
                 {
                     if (comp is IUpdatableSettings s ? s.Enabled : true)
+                    {
+                        if (comp is ITimeScaleAware timeScaleAware)
+                            timeScaleAware.OnEffectiveTimeScale(CurrentEffectiveTimeScale);
                         driver.Update(gameTime);
+                    }
                 }
             }
             for (int i = 0; i < snapshot.Length; i++)
@@ -830,11 +840,18 @@ namespace StoneEngine.Nodes
                 if (comp == null || comp is IUpdatableDriver) continue; // 内部已驱动
                 if (comp is IUpdatable external)
                 {
-                    if (external.Enabled) external.Update(gameTime);
+                    if (external.Enabled)
+                    {
+                        if (comp is ITimeScaleAware timeScaleAware)
+                            timeScaleAware.OnEffectiveTimeScale(CurrentEffectiveTimeScale);
+                        external.Update(gameTime);
+                    }
                 }
                 else if (comp is IUpdateable legacy && legacy.Enabled)
                 {
                     // 兼容：MonoGame 组件契约（历史组件仍在用，非本引擎契约）
+                    if (comp is ITimeScaleAware timeScaleAware)
+                        timeScaleAware.OnEffectiveTimeScale(CurrentEffectiveTimeScale);
                     legacy.Update(gameTime);
                 }
             }
@@ -873,7 +890,11 @@ namespace StoneEngine.Nodes
                 {
                     
                     if (comp is IFixedUpdateableSettings s ? s.Enabled : true)
+                    {
+                        if (comp is ITimeScaleAware timeScaleAware)
+                            timeScaleAware.OnEffectiveTimeScale(CurrentEffectiveTimeScale);
                         fixedDriver.FixedUpdate(gameTime);
+                    }
                 }
             }
             for (int i = 0; i < snapshot.Length; i++)
@@ -882,11 +903,18 @@ namespace StoneEngine.Nodes
                 if (comp == null || comp is IFixedUpdateDriver) continue; // 内部已驱动
                 if (comp is IFixedUpdatable external)
                 {
-                    if (external.Enabled) external.FixedUpdate(gameTime);
+                    if (external.Enabled)
+                    {
+                        if (comp is ITimeScaleAware timeScaleAware)
+                            timeScaleAware.OnEffectiveTimeScale(CurrentEffectiveTimeScale);
+                        external.FixedUpdate(gameTime);
+                    }
                 }
                 else if (comp is IFixedUpdateable legacy && legacy.Enabled)
                 {
                     // 兼容：旧的合体契约（Obsolete），新代码请实现 IFixedUpdatable
+                    if (comp is ITimeScaleAware timeScaleAware)
+                        timeScaleAware.OnEffectiveTimeScale(CurrentEffectiveTimeScale);
                     legacy.FixedUpdate(gameTime);
                 }
             }
@@ -1096,18 +1124,6 @@ namespace StoneEngine.Nodes
         protected virtual void OnUpdateOrderChanged(object sender, EventArgs e)
         {
             UpdateOrderChanged?.Invoke(sender, e);
-        }
-
-        private void DisposeChildren(Node parent)
-        {
-            foreach (var child in parent.Children)
-            {
-                ((StoneEngine.Core.IEngineDisposable)child).Dispose();
-                if(child.Children.Count > 0)
-                {
-                    DisposeChildren(child);
-                }
-            }
         }
 
         private void Components_Added(object? sender, ComponentCollectionEventArgs e)

@@ -1027,10 +1027,14 @@ public sealed partial class EditorApp : EngineGame
 			project.ShowLightOverlay = Flags.ShowLightOverlay;
 			project.ShowParticleBounds = Flags.ShowParticleBounds;
 			project.ShowCameraFrustum = Flags.ShowCameraFrustum;
+			project.PlayUseEditorCamera = Flags.PlayUseEditorCamera;
 			project.ShowAudioListener = Flags.ShowAudioListener;
 			project.ShowCanvasOverlay = Flags.ShowCanvasOverlay;
 			project.ShowCanvasShapeOutlines = Flags.ShowCanvasShapeOutlines;
 			project.ShowAIDebug = Flags.ShowAIDebug;
+			project.ShowSkeletonDebug = Flags.ShowSkeletonDebug;
+			project.ShowSkeletonDebugAll = Flags.ShowSkeletonDebugAll;
+			project.SkeletonDebugLayers = (int)Flags.SkeletonDebugLayers;
 			// GUI / 画布编辑偏好
 			project.GuiHideGridOnGui = Flags.GuiHideGridOnGui;
 			project.GuiHideWhenNotSelected = Flags.GuiHideWhenNotSelected;
@@ -1077,10 +1081,14 @@ public sealed partial class EditorApp : EngineGame
 			Flags.ShowLightOverlay = project.ShowLightOverlay;
 			Flags.ShowParticleBounds = project.ShowParticleBounds;
 			Flags.ShowCameraFrustum = project.ShowCameraFrustum;
+			Flags.PlayUseEditorCamera = project.PlayUseEditorCamera;
 			Flags.ShowAudioListener = project.ShowAudioListener;
 			Flags.ShowCanvasOverlay = project.ShowCanvasOverlay;
 			Flags.ShowCanvasShapeOutlines = project.ShowCanvasShapeOutlines;
 			Flags.ShowAIDebug = project.ShowAIDebug;
+			Flags.ShowSkeletonDebug = project.ShowSkeletonDebug;
+			Flags.ShowSkeletonDebugAll = project.ShowSkeletonDebugAll;
+			Flags.SkeletonDebugLayers = ((StoneEngine.Skeletal.SkeletalDebugLayer)project.SkeletonDebugLayers) & StoneEngine.Skeletal.SkeletalDebugLayer.All;
 			Flags.GuiHideGridOnGui = project.GuiHideGridOnGui;
 			Flags.GuiHideWhenNotSelected = project.GuiHideWhenNotSelected;
 			Flags.ShowGuiToolbox = project.ShowGuiToolbox;
@@ -1181,6 +1189,9 @@ public sealed partial class EditorApp : EngineGame
 		current.PseudoNormalStrength = Project.Rendering.PseudoNormalStrength >= 0f
 			? Project.Rendering.PseudoNormalStrength : 0f;
 		current.ShadowQuality = StoneEngine.Core.RenderingSettingsSnapshot.NormalizeShadowQuality(Project.Rendering.ShadowQuality);
+		// 2026-12-22：补齐快照中此前打开工程时未恢复的两项（HDR 场景链 / 模板位）。
+		current.HdrEnabled = Project.Rendering.HdrEnabled;
+		current.StencilEnabled = Project.Rendering.StencilEnabled;
 
 		StoneEngine.Core.ColorSpaceMode projectSpace =
 			ParseRenderingEnum(Project.Rendering.ColorSpace, StoneEngine.Core.ColorSpaceMode.SrgbLegacy);
@@ -1266,6 +1277,56 @@ public sealed partial class EditorApp : EngineGame
 		}
 	}
 
+	/// <summary>把当前运行时 RenderingSettings 捕获到 Project.Rendering（唯一真源；不落盘）。</summary>
+	public void CaptureRenderingSettingsToProject()
+	{
+		if (Project == null) return;
+		StoneEngine.Core.RenderingSettingsSnapshot snap = StoneEngine.Core.RenderingSettingsSnapshot.From(StoneEngine.Core.RenderingSettings.Current);
+		// 色彩空间 / HDR 是启动期决定（--linear），面板也不可编辑：自动保存不能把已保存的 Linear 工程
+		// 因为本次以 Legacy 启动就悄悄覆盖回 Legacy（否则只是打开再保存一次就把工程配置改坏）。
+		if (Project.Rendering != null)
+		{
+			snap.ColorSpace = Project.Rendering.ColorSpace;
+			snap.HdrEnabled = Project.Rendering.HdrEnabled;
+		}
+		Project.Rendering = snap;
+	}
+
+	/// <summary>
+	/// 「引擎设置」面板的「应用工程保存值 / 恢复引擎默认」：把 Project.Rendering 的可见效果同步回当前会话。
+	/// ColorSpace / HDR / Stencil 涉及 RT 格式与纹理解码，运行期不能热切换 ⇒ 保留当前值并返回说明；
+	/// 其余（曝光/Tonemap/渲染分辨率/光照/阴影）即时生效。
+	/// </summary>
+	public string? ApplyProjectRenderingSettingsForPanel()
+	{
+		if (Project?.Rendering == null) return null;
+		StoneEngine.Core.RenderingSettings current = StoneEngine.Core.RenderingSettings.Current;
+		StoneEngine.Core.RenderingSettingsSnapshot snap = Project.Rendering;
+		bool restartNeeded = !string.Equals(snap.ColorSpace, current.ColorSpace.ToString(), StringComparison.OrdinalIgnoreCase)
+			|| snap.HdrEnabled != current.HdrEnabled || snap.StencilEnabled != current.StencilEnabled;
+		// AmbientLightEnabled 通过 Light2DRenderer 属性 setter 写入，才能同步 _ambientVirtualLight.Enabled；
+		// 直接改 Current 会绕过 setter（环境光开了但虚拟光仍 disabled → 不生效）。
+		try
+		{
+			if (RenderManager is StoneEngine.Rendering.RenderManager renderManager
+			    && renderManager.GetRenderer<StoneEngine.Rendering.Lighting.Light2DRenderer>() is { } lightRenderer)
+				lightRenderer.AmbientLightEnabled = snap.AmbientLightEnabled;
+		}
+		catch { /* 渲染器未注册时忽略，Current 赋值仍生效 */ }
+		current.Exposure = snap.Exposure > 0f ? snap.Exposure : 1f;
+		current.Tonemap = ParseRenderingEnum(snap.Tonemap, StoneEngine.Core.TonemapMode.Reinhard);
+		current.RenderResolutionMode = snap.RenderResolutionMode;
+		current.RenderResolutionScale = snap.RenderResolutionScale;
+		current.RenderResolutionHeight = snap.RenderResolutionHeight;
+		current.NormalizeRenderResolution();
+		current.DirectionalShadowDistance = snap.DirectionalShadowDistance >= 4 ? snap.DirectionalShadowDistance : 512;
+		current.AmbientLightEnabled = snap.AmbientLightEnabled;
+		current.AmbientLightColor = ParseSnapshotColor(snap.AmbientLightColor);
+		current.PseudoNormalStrength = snap.PseudoNormalStrength >= 0f ? snap.PseudoNormalStrength : 0f;
+		current.ShadowQuality = StoneEngine.Core.RenderingSettingsSnapshot.NormalizeShadowQuality(snap.ShadowQuality);
+		return restartNeeded ? "色彩空间/HDR/模板位需重启编辑器生效（其余渲染设置已应用）" : null;
+	}
+
 	/// <summary>把当前运行时渲染设置写入工程并落盘（热键 Ctrl+Alt+S / 运行设置面板）。</summary>
 	public void SaveRenderingSettingsToProject()
 	{
@@ -1274,7 +1335,7 @@ public sealed partial class EditorApp : EngineGame
 			ShowToast("未打开工程，无法保存渲染设置", 2f);
 			return;
 		}
-		Project.Rendering = StoneEngine.Core.RenderingSettingsSnapshot.From(StoneEngine.Core.RenderingSettings.Current);
+		CaptureRenderingSettingsToProject();
 		Project.Save();
 		StoneEngine.Core.RenderingSettings s = StoneEngine.Core.RenderingSettings.Current;
 		StoneEngine.Core.DebugLog.Info($"[渲染] 已写入工程：{s.ColorSpace} / {s.Tonemap} / exposure={s.Exposure:0.##}");
@@ -1307,14 +1368,11 @@ public sealed partial class EditorApp : EngineGame
 		width = Math.Clamp(width, 64, 4096);
 		height = Math.Clamp(height, 64, 4096);
 
-		// ★ 不再把设计分辨率改写成视口面板尺寸（2026-12-11 修正）。
-		//   历史实现让 VirtualResolution == 视口 RT 像素，本意是"编辑器视口不做信箱"，
-		//   但 VirtualResolution 同时是<b>相机坐标系尺寸</b>与<b>呈现信箱比例基准</b>：
-		//   面板 1024×640 一改，相机可见世界范围就跟着变，而 Player 用工程配置 1280×720
-		//   ⇒ 同一场景在编辑器与运行时的世界可见范围不同 ⇒ "编辑器里排好、一 Play 就变样"。
-		//   现在设计分辨率恒定取工程配置（见 ApplyProjectWindowSettings），视口只决定<b>呈现目标</b>：
-		//   RenderManager 按设计分辨率宽高比把世界 RT 信箱缩放进该目标，与 Player 走同一条公式。
-		//   面板比例 ≠ 设计比例时会出现黑边——这是 WYSIWYG 的正确表现，不是缺陷。
+		// ★ 视口面板尺寸只决定「呈现目标」尺寸，不直接改写编辑态设计分辨率。
+		//   编辑态：CameraBoundsOverride=视口 RT（自由比例 1:1 铺满、世界 RT 按视口尺寸）；
+		//   F6 运行时预览：VirtualResolution=视口 RT（Player 的 AutoVirtualResolution 口径：虚拟=窗口，铺满无信箱）。
+		//   （历史实现曾在 EnsureViewportTarget 里无条件改写 VirtualResolution，导致编辑画面随面板缩放。）
+		//   两者都由 SyncCameraSpaceOverride() 统一维护；停止预览恢复工程 PlayWindow 设计分辨率。
 
 		if (_viewportTarget != null && Math.Abs(_viewportTarget.Width - width) <= 2 && Math.Abs(_viewportTarget.Height - height) <= 2)
 		{
@@ -1368,14 +1426,39 @@ public sealed partial class EditorApp : EngineGame
 	}
 
 	/// <summary>
-	/// 维护编辑态自由比例视口的相机空间覆盖：编辑态且存在视口 RT 时 = 视口 RT 尺寸（1 单位=1 像素@zoom1、
-	/// 调整面板不改变场景缩放、无信箱）；F6 预览 / 停止预览 / 无视口 RT 时为 null（回到设计分辨率 WYSIWYG）。
+	/// 维护视口的相机空间/虚拟分辨率口径：
+	/// <para>编辑态且存在视口 RT：<see cref="EngineGame.CameraBoundsOverride"/> = 视口 RT 尺寸（1 单位=1 像素@zoom1、
+	/// 调整面板不改变场景缩放、无信箱）；<see cref="EngineGame.VirtualResolution"/> 保持工程设计分辨率（供设计取景框/UI 基准）。</para>
+	/// <para>F6 运行时预览：<c>Player</c> 默认 <see cref="EngineGame.AutoVirtualResolution"/>=true（虚拟分辨率=实际窗口），
+	/// 预览的“运行时窗口表面”就是视口 RT ⇒ 临时把 <see cref="EngineGame.VirtualResolution"/> 设为视口 RT 尺寸
+	/// （相机取景/世界 RT/UI 与 Player 同口径，画面铺满视口无信箱；改变视口大小=Player 拖拽窗口，看更多/更少世界而非缩放）。</para>
 	/// </summary>
 	private void SyncCameraSpaceOverride()
 	{
-		CameraBoundsOverride = (!IsPlaying && _viewportTarget != null)
+		if (IsPlaying)
+		{
+			// 2026-12-22 最终口径（与 Play 相机取景完全同构 + 拉伸铺满视口）：
+			//   VR 始终=工程 PlayWindow 设计分辨率（1280×720），相机 bounds/zoom 与 Play 相同；
+			//   仅把 AdapterMode 临时设为 Stretch：把整张 1280×720 设计画面按视口比例拉伸铺满 RT（无黑边、无裁切、无额外世界）；
+			//   视口/Play 同为 16:9 时就是逐像素等比一致；视口更宽时只是横向按比例铺满（与 UI 同一 Stretch 变换，控件/世界不错位）。
+			//   编辑态仍用工程 AdapterMode（LetterBox=信箱）；停止预览时 RestoreEditVirtualResolution 恢复。
+			if (Project?.PlayWindow != null && Project.PlayWindow.VirtualWidth > 0 && Project.PlayWindow.VirtualHeight > 0)
+				VirtualResolution = new StoneEngine.Core.Size2(Project.PlayWindow.VirtualWidth, Project.PlayWindow.VirtualHeight);
+			CameraBoundsOverride = null;
+			AdapterMode = StoneEngine.ViewportAdapterMode.Stretch;
+			return;
+		}
+		CameraBoundsOverride = (_viewportTarget != null)
 			? new StoneEngine.Core.Size2(_viewportTarget.Width, _viewportTarget.Height)
 			: (StoneEngine.Core.Size2?)null;
+	}
+	/// <summary>结束 F6 预览后把虚拟分辨率恢复为工程设计分辨率（<c>PlayWindow.WindowWidth/Height</c>）。</summary>
+	private void RestoreEditVirtualResolution()
+	{
+		if (Project?.PlayWindow != null)
+		{
+			ApplyProjectWindowSettings();
+		}
 	}
 
 	/// <summary>视口 RT 刚重建/改尺寸，需要立刻补渲染一帧（否则静态画面会停在用旧矩形渲的那一帧）。</summary>
@@ -1557,6 +1640,10 @@ public sealed partial class EditorApp : EngineGame
 		SyncCustomEnumOptionsToProject(save: false);
 		PostProcessingDirty = false;
 		SyncEditorStateToProject();
+		// 2026-12-22 修复：主「保存到工程」此前不写 RenderingSettings.Current 的快照（只保存 scene/engine 组件），
+		// 重新打开工程时 Project.Rendering（旧值/默认 Native）又覆盖当前渲染设置 → 用户看到“假保存”。
+		// 现在保存工程与「保存渲染设置到工程」同源：总是先抓取当前渲染设置快照再落盘。
+		CaptureRenderingSettingsToProject();
 		project.Save();
 		// 保存后提示一次引用问题（不弹窗；同一个数量只提示一次，避免每次保存都刷屏）。
 		int compositeIssues = RefreshCompositeReferenceIssues();

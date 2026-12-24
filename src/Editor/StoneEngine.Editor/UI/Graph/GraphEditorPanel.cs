@@ -303,10 +303,10 @@ namespace StoneEngine.Editor.UI.Graph
             }
             else
             {
-                row.ValueType = nameof(StoneEngine.Animation.AnimationValueType.Float);
-                row.Mode = "==";
-                row.Value = "0";
-                row.Param = FirstParameterOfType(StoneEngine.Animation.AnimationParameterType.Float);
+                // 2026-12-22：FSM 参数条件默认行按首个非 Trigger 变量初始化（Bool 变量 → ValueType=Bool / 值 true），
+                // 不再固定生成 `(未命名) == 0`（Float），否则用户在下拉框里看到变量名却没真正选中、只能看数值比较。
+                row = StoneEngine.Editor.UI.Graph.StateMachineGraphHost.CreateDefaultParameterCondition(
+                    StoneEngine.Animation.StateMachineAssetIO.ParseParameters(_document.DomainPayload));
             }
             rows.Add(row);
 
@@ -1538,6 +1538,26 @@ namespace StoneEngine.Editor.UI.Graph
             // 已声明变量的类型表（变量下拉与值编辑器都按它走）
             var declaredTypes = DeclaredParameterTypes();
 
+            // 2026-12-22：若条件引用了已声明变量但 ValueType 仍是旧默认 Float（历史/错误默认行），按变量声明类型归一化，
+            // 让 Bool 变量走 == / != + true/false 下拉、数值变量才出现大小比较。
+            if (!row.IsTrigger && !string.IsNullOrEmpty(row.Param)
+                && declaredTypes.TryGetValue(row.Param, out StoneEngine.Animation.AnimationParameterType declaredParamType)
+                && declaredParamType != StoneEngine.Animation.AnimationParameterType.Trigger)
+            {
+                string expectedType = StoneEngine.Editor.UI.Graph.StateMachineGraphHost.ParameterValueType(declaredParamType).ToString();
+                bool typeMismatch = !string.Equals(expectedType, row.ValueType, StringComparison.OrdinalIgnoreCase);
+                IReadOnlyList<string> ops = StoneEngine.Editor.UI.Graph.StateMachineGraphHost.AllowedOperators(
+                    Enum.TryParse(row.ValueType, true, out StoneEngine.Animation.AnimationValueType curVt) ? curVt : StoneEngine.Animation.AnimationValueType.Float);
+                bool modeInvalid = !ContainsOrdinal(ops, row.Mode);
+                if (typeMismatch || modeInvalid)
+                {
+                    row.ValueType = expectedType;
+                    if (typeMismatch) row.Value = GenericConditionDefaultValue(expectedType);
+                    row.Mode = "==";
+                    WriteConditionRow(edge, def, rows, _conditionIndex, row);
+                }
+            }
+
             if (row.IsTrigger)
             {
                 // —— 触发器条件：只有"选一个 trigger 变量" ——
@@ -1586,24 +1606,39 @@ namespace StoneEngine.Editor.UI.Graph
                 }
                 else
                 {
-                    // 未声明的引用也要能显示出来（不静默改写用户数据），故附加一项
-                    var labels = new List<string>(comparableNames);
-                    int sel = comparableNames.IndexOf(row.Param ?? string.Empty);
-                    if (sel < 0 && !string.IsNullOrEmpty(row.Param))
+                    // 2026-12-22：row.Param 为空时必须显示占位「请选择变量」而不是默认显示第一个变量却未写入 row（旧 bug：
+                    // Combo 视觉上选中了 IsAttack1Bool，但 row.Param 仍为空 → 摘要 (未命名)==0，值控件仍是 Float 数值）。
+                    var labels = new List<string>();
+                    var values = new List<string>();
+                    if (string.IsNullOrEmpty(row.Param)) { labels.Add("（请选择变量）"); values.Add(string.Empty); }
+                    for (int ni = 0; ni < comparableNames.Count; ni++) { labels.Add(comparableNames[ni]); values.Add(comparableNames[ni]); }
+                    if (!string.IsNullOrEmpty(row.Param) && !comparableNames.Contains(row.Param))
                     {
-                        labels.Add(row.Param + "（未声明）");
-                        sel = labels.Count - 1;
+                        labels.Add(row.Param + "（未声明）"); values.Add(row.Param);
                     }
-                    else if (sel < 0) sel = 0;
+                    int sel = 0;
+                    for (int ni = 0; ni < values.Count; ni++)
+                        if (string.Equals(values[ni], row.Param ?? string.Empty, StringComparison.Ordinal)) { sel = ni; break; }
 
                     string varBefore = edge.Payload;
                     ImGuiNET.ImGui.SetNextItemWidth(-1f);
                     if (ImGuiNET.ImGui.Combo("##cond_var", ref sel, labels.ToArray(), labels.Count))
                     {
-                        row.Param = comparableNames[Math.Clamp(sel, 0, comparableNames.Count - 1)];
-                        // ★ 值类型跟随变量声明 ⇒ 值编辑器与运行期解释口径一致
-                        if (declaredTypes.TryGetValue(row.Param, out var dt))
-                            row.ValueType = StateMachineGraphHost.ParameterValueType(dt).ToString();
+                        string picked = values[Math.Clamp(sel, 0, values.Count - 1)];
+                        string newValueType = picked.Length > 0 && declaredTypes.TryGetValue(picked, out var dt)
+                            ? StateMachineGraphHost.ParameterValueType(dt).ToString()
+                            : row.ValueType;
+                        bool typeChanged = !string.Equals(newValueType, row.ValueType, StringComparison.OrdinalIgnoreCase);
+                        row.Param = picked;
+                        // ★ 值类型跟随变量声明 ⇒ Bool 自动得到 true/false 下拉 + 仅 == / !=；数值才显示大小比较。
+                        row.ValueType = newValueType;
+                        if (typeChanged)
+                        {
+                            row.Value = GenericConditionDefaultValue(newValueType);
+                            var opsNow = StateMachineGraphHost.AllowedOperators(
+                                Enum.TryParse(newValueType, true, out StoneEngine.Animation.AnimationValueType nvt) ? nvt : StoneEngine.Animation.AnimationValueType.Float);
+                            if (!ContainsOrdinal(opsNow, row.Mode)) row.Mode = "==";
+                        }
                         WriteConditionRow(edge, def, rows, _conditionIndex, row);
                     }
                     CommitEdgePayload(edge, varBefore);
@@ -1963,7 +1998,9 @@ namespace StoneEngine.Editor.UI.Graph
                         // ★ 资源引用下拉右侧的「编辑」按钮（与检查器同一判据：AssetEditorRegistry）。
                         //   只有"编辑器内可打开且能保存"的种类才有；保存后由 EditorApp.NotifyAssetChanged
                         //   自动重装所有引用组件，无需回到这里手动赋值。
-                        bool canEditAsset = !string.IsNullOrEmpty(curAsset)
+                        // 骨骼动画名不是 .anim 资产：只有目录里确实存在同名的 .anim 时才给「编辑」按钮（否则点了也找不到资产）。
+                        var editAssetEntry = string.IsNullOrEmpty(curAsset) ? null : _app.Catalog.Find(curAsset);
+                        bool canEditAsset = editAssetEntry != null && editAssetEntry.Kind == def.AssetKind
                             && Data.AssetEditorRegistry.ShouldShowEditButton(def.AssetKind);
                         // ★ Combo 不能用全宽：全宽 + SameLine 的按钮会被挤出面板（既有铁律：顺序布局 + 显式留位）
                         ImGuiNET.ImGui.SetNextItemWidth(canEditAsset
@@ -1980,7 +2017,7 @@ namespace StoneEngine.Editor.UI.Graph
                             ImGuiNET.ImGui.PushID($"asset_edit_{def.Name}");
                             if (ImGuiNET.ImGui.SmallButton("编辑"))
                             {
-                                var entry = _app.Catalog.Find(curAsset);
+                                var entry = editAssetEntry;
                                 if (entry == null)
                                     StoneEngine.Core.DebugLog.Warn($"[资源] 目录里找不到《{curAsset}》，无法打开编辑器");
                                 else if (!Data.AssetEditorRegistry.TryOpen(def.AssetKind, entry.Uri, out string why))

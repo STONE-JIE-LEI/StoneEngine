@@ -108,12 +108,5 @@ namespace StoneEngine.SceneAssets
             StoneEngine.Rendering.Canvas.CanvasAssetLoader.BindTextures(rm, asset, warnings);
         }
 
-
-        /// <summary>为文本图元注入字体（失败回退内置字体，保证能画出来）。</summary>
-        private static void BindTextFonts(IResourceManager rm, CanvasShapeAsset asset, List<string>? warnings)
-        {
-            StoneEngine.Rendering.Canvas.CanvasAssetLoader.BindTextFonts(rm, asset, warnings);
-        }
-
     }
 }

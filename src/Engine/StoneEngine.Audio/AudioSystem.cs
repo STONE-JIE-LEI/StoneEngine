@@ -291,6 +291,32 @@ namespace StoneEngine.Audio
             return PlayInternal(clip, category, volume, pitch, 0f, loop, true, worldPos, minDist, maxDist);
         }
 
+        /// <summary>
+        /// 接入一个由外部（如 <c>MediaPlayer</c>）创建并持续提交 PCM 的 <see cref="DynamicSoundEffectInstance"/>。
+        /// 返回的 <see cref="SoundChannel"/> 与普通音效一样参与分类/主音量、静音、暂停/恢复与淡变管理；
+        /// 音频源播完（实例 State=Stopped）后由 <see cref="Update"/> 自动回收并 Dispose 该实例。
+        /// <para><paramref name="autoPlay"/>=false 允许调用方先预填缓冲再通过返回声道 Play，避免起播欠载。</para>
+        /// </summary>
+        public SoundChannel? PlayDynamic(DynamicSoundEffectInstance instance,
+            AudioCategoryName category = AudioCategoryName.SFX,
+            float volume = 1f, float pitch = 0f, float pan = 0f, bool autoPlay = true)
+        {
+            if (instance == null || instance.IsDisposed) return null;
+
+            SoundChannel channel = _channelPool.Count > 0 ? _channelPool.Dequeue() : new SoundChannel();
+            channel.Bind(instance, category);
+            channel.Volume = volume;
+            channel.Pitch = pitch;
+            channel.Pan = pan;
+            _activeChannels.Add(channel);
+
+            float catVol = _categories[category].EffectiveVolume;
+            float masterVol = _categories[AudioCategoryName.Master].EffectiveVolume;
+            channel.ApplyCategoryVolume(catVol, masterVol);
+            if (autoPlay) channel.Play();
+            return channel;
+        }
+
         private SoundChannel PlayInternal(AudioClip clip, AudioCategoryName category,
             float volume, float pitch, float pan, bool loop,
             bool is3D, Vector2 worldPos, float minDist, float maxDist)

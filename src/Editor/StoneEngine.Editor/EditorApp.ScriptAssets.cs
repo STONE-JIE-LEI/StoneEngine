@@ -395,31 +395,6 @@ public sealed partial class EditorApp : EngineGame
 		ScriptCreationKind kind = ScriptCreationKind.Behaviour)
 		=> ScriptTemplateService.Render(ScriptTemplateService.DefaultTemplate(kind), projectName, className);
 
-	private static string SanitizeIdentifier(string name)
-	{
-		if (string.IsNullOrEmpty(name))
-		{
-			return "Project";
-		}
-		StringBuilder sb = new StringBuilder();
-		for (int i = 0; i < name.Length; i++)
-		{
-			char c = name[i];
-			StringBuilder stringBuilder = sb;
-			char value;
-			if (i != 0)
-			{
-				value = ((char.IsLetterOrDigit(c) || c == '_') ? c : '_');
-			}
-			else
-			{
-				value = (char.IsLetter(c) ? c : '_');
-			}
-			stringBuilder.Append(value);
-		}
-		return (sb.Length == 0) ? "Project" : sb.ToString();
-	}
-
 	public void OpenSceneDialog()
 	{
 		using OpenFileDialog dlg = new OpenFileDialog
@@ -881,6 +856,9 @@ public sealed partial class EditorApp : EngineGame
 		}
 	}
 
+	/// <summary>资产目录重载完成（2026-12-22）：供内容面板/预览面板同步刷新选项与文件列表。</summary>
+	public event Action? CatalogRefreshed;
+
 	public void RefreshCatalog()
 	{
 		if (Project == null)
@@ -909,6 +887,7 @@ public sealed partial class EditorApp : EngineGame
 			RefreshCompositeControls();
 			// 目录变了 → 引用问题数跟着刷新（菜单项角标/保存提示读这个缓存，避免每帧扫描）。
 			RefreshCompositeReferenceIssues();
+			CatalogRefreshed?.Invoke();
 		}
 		catch (Exception ex)
 		{

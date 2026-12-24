@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine;
 using StoneEngine.Core;
+using StoneEngine.Modules;
 
 namespace StoneEngine.Resources
 {
@@ -61,6 +62,12 @@ namespace StoneEngine.Resources
             RegisterLoader<byte[]>(new ByteArrayLoader());
             RegisterLoader<string>(new StringLoader());
             RegisterLoader<Atlas>(new AtlasLoader());
+            // 可选模块（如 Video）向资源管理器登记各自加载器/清单别名；必须在默认清单应用之前。
+            try { EngineModuleRegistry.OnResourceManagerInitializing(this); }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ResourceManager] 可选模块加载器登记失败：{ex.Message}");
+            }
             TryLoadDefaultManifest();
         }
 

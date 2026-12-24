@@ -1,0 +1,22 @@
+{
+  "skeleton": {
+    "hash": "stone-spineimport-badversion-v1",
+    "spine": "5.0.1",
+    "x": 0,
+    "y": 0,
+    "width": 8,
+    "height": 8
+  },
+  "bones": [
+    {
+      "name": "root"
+    }
+  ],
+  "slots": [],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {}
+    }
+  ]
+}

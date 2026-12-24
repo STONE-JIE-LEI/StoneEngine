@@ -1,0 +1,277 @@
+{
+  "skeleton": {
+    "hash": "stone-spineimport-hero-ik4.3-v1",
+    "spine": "4.3.12",
+    "x": 0,
+    "y": 0,
+    "width": 320,
+    "height": 200,
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "upper",
+      "parent": "root",
+      "x": 20,
+      "y": 70,
+      "length": 40
+    },
+    {
+      "name": "lower",
+      "parent": "upper",
+      "x": 40,
+      "y": 0,
+      "length": 30
+    },
+    {
+      "name": "end",
+      "parent": "lower",
+      "x": 30,
+      "y": 0
+    },
+    {
+      "name": "ik_target",
+      "parent": "root",
+      "x": 55,
+      "y": 45
+    },
+    {
+      "name": "head",
+      "parent": "root",
+      "x": 140,
+      "y": 40,
+      "length": 20
+    },
+    {
+      "name": "head_target",
+      "parent": "root",
+      "x": 160,
+      "y": 80
+    },
+    {
+      "name": "anchor",
+      "parent": "root",
+      "x": 210,
+      "y": 40,
+      "rotation": 20,
+      "scaleX": 1.5,
+      "scaleY": 0.8
+    },
+    {
+      "name": "src",
+      "parent": "anchor",
+      "x": 12,
+      "y": -8,
+      "rotation": 25,
+      "scaleX": 1.2,
+      "scaleY": 0.8,
+      "shearY": 10
+    },
+    {
+      "name": "la_a",
+      "parent": "root",
+      "x": 20,
+      "y": 120,
+      "rotation": -10
+    },
+    {
+      "name": "lf_a",
+      "parent": "root",
+      "x": 60,
+      "y": 120,
+      "rotation": 5,
+      "scaleX": 1.1,
+      "scaleY": 0.9
+    },
+    {
+      "name": "lf_b",
+      "parent": "root",
+      "x": 90,
+      "y": 120,
+      "rotation": -20,
+      "scaleX": 0.8,
+      "scaleY": 1.2,
+      "shearY": 15
+    },
+    {
+      "name": "wf_a",
+      "parent": "root",
+      "x": 30,
+      "y": 150,
+      "rotation": 10
+    },
+    {
+      "name": "wf_b",
+      "parent": "anchor",
+      "x": 30,
+      "y": 10,
+      "rotation": 12
+    },
+    {
+      "name": "wr_a",
+      "parent": "root",
+      "x": 60,
+      "y": 150
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "root",
+      "attachment": "body"
+    },
+    {
+      "name": "marker",
+      "bone": "head",
+      "attachment": "marker"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "type": "region",
+            "x": 16,
+            "y": 8,
+            "width": 32,
+            "height": 16
+          }
+        },
+        "marker": {
+          "marker": {
+            "type": "region",
+            "path": "tip",
+            "x": 8,
+            "y": 0,
+            "width": 16,
+            "height": 16
+          }
+        }
+      }
+    }
+  ],
+  "constraints": [
+    {
+      "type": "transform",
+      "name": "xf_world_abs",
+      "order": 40,
+      "target": "src",
+      "bones": [
+        "wf_a",
+        "wf_b"
+      ],
+      "rotation": 20,
+      "x": 5,
+      "y": -10,
+      "scaleX": 0.25,
+      "scaleY": 0.25,
+      "shearY": 5,
+      "rotateMix": 0.5,
+      "translateMix": 1,
+      "scaleMix": 0.5,
+      "shearMix": 1,
+      "local": false,
+      "relative": false
+    },
+    {
+      "type": "ik",
+      "name": "ik_leg",
+      "order": 10,
+      "bones": [
+        "upper",
+        "lower"
+      ],
+      "target": "ik_target",
+      "mix": 1,
+      "bendPositive": true,
+      "compress": true,
+      "stretch": true,
+      "uniform": true,
+      "softness": 0
+    },
+    {
+      "type": "transform",
+      "name": "xf_local_rel",
+      "order": 20,
+      "target": "head",
+      "bones": [
+        "lf_a",
+        "lf_b"
+      ],
+      "rotation": 15,
+      "x": 4,
+      "y": -6,
+      "scaleX": 0.25,
+      "scaleY": -0.5,
+      "shearY": 10,
+      "rotateMix": 0.5,
+      "translateMix": 1,
+      "scaleMix": 0.5,
+      "shearMix": 1,
+      "local": true,
+      "relative": true
+    },
+    {
+      "type": "ik",
+      "name": "ik_head",
+      "order": 0,
+      "bones": [
+        "head"
+      ],
+      "target": "head_target",
+      "mix": 1,
+      "bendPositive": false,
+      "compress": false,
+      "stretch": false,
+      "uniform": false,
+      "softness": 0
+    },
+    {
+      "type": "transform",
+      "name": "xf_world_rel",
+      "order": 30,
+      "target": "upper",
+      "bones": [
+        "wr_a"
+      ],
+      "rotation": 10,
+      "x": 8,
+      "y": 4,
+      "scaleX": 0.25,
+      "scaleY": -0.25,
+      "shearY": 8,
+      "rotateMix": 1,
+      "translateMix": 1,
+      "scaleMix": 1,
+      "shearMix": 1,
+      "local": false,
+      "relative": true
+    },
+    {
+      "type": "transform",
+      "name": "xf_local_abs",
+      "order": 40,
+      "target": "src",
+      "bones": [
+        "la_a"
+      ],
+      "rotation": 30,
+      "x": 7,
+      "y": 3,
+      "scaleX": 0.1,
+      "scaleY": 0.2,
+      "shearY": 12,
+      "rotateMix": 1,
+      "translateMix": 1,
+      "scaleMix": 1,
+      "shearMix": 1,
+      "local": true,
+      "relative": false
+    }
+  ]
+}

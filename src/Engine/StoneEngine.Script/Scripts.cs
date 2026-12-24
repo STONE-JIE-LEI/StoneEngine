@@ -57,6 +57,37 @@ namespace StoneEngine.Script
             }
         }
 
+        /// <summary>
+        /// 当前已编译脚本程序集中的全部可用全局脚本类（<see cref="API.Script"/> 派生、非 ScriptBehaviour、非抽象）。
+        /// 这些类型由 ScriptHost 自动实例化；按类型全名排序，未加载程序集时为空列表。
+        /// </summary>
+        public static IReadOnlyList<System.Type> GlobalScriptTypes
+        {
+            get
+            {
+                var assembly = _manager?.Host.Assembly;
+                if (assembly == null) return Array.Empty<System.Type>();
+                static bool IsGlobal(System.Type? t) => t != null && t.IsClass && !t.IsAbstract
+                    && typeof(API.Script).IsAssignableFrom(t)
+                    && !typeof(API.ScriptBehaviour).IsAssignableFrom(t);
+                try
+                {
+                    return assembly.GetTypes()
+                        .Where(t => IsGlobal(t))
+                        .OrderBy(t => t.FullName, StringComparer.Ordinal)
+                        .ToList();
+                }
+                catch (System.Reflection.ReflectionTypeLoadException ex)
+                {
+                    return (ex.Types ?? Array.Empty<System.Type>())
+                        .Where(IsGlobal)
+                        .Select(t => t!)
+                        .OrderBy(t => t.FullName, StringComparer.Ordinal)
+                        .ToList();
+                }
+            }
+        }
+
         /// <summary>触发热重载（编译失败时保留旧脚本运行）。</summary>
         public static void Reload() => _manager?.Reload();
 

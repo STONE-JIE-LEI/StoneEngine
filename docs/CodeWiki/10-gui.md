@@ -12,7 +12,7 @@
 | `UIDrawContext.cs` | 安全绘制门面（批次 + 裁剪栈 + 基元）|
 | `UITheme.cs` / `UIThemeData.cs` / `ThemeColor.cs` | 主题门面 / 可序列化主题数据 / XML 颜色包装 |
 | `IControl.cs` 等 | 控件契约接口 |
-| `Binding.cs` 系列 | 数据绑定（INotifyPropertyChanged ↔ 控件属性）|
+| `GuiBindings.cs` / `TwoWayDataBindingEngine.cs` 系列 | 资产级单向数据绑定 / 双向数据源绑定 |
 | `UIRenderer.cs` / `UIDesktop.cs` / `UIInputLayer.cs` | 引擎侧桥接（RenderLayer.UI 渲染器、节点组件、输入层）|
 | `GuiTreeAsset.cs` / `GuiPropertySchema.cs` / `GuiControlEvents.cs` | `.gui` 资产模型/序列化、类型属性 schema、控件事件 |
 | `GuiComposite.cs` / `GuiCompositeInstance.cs` | 数据驱动组合模板解析器 / 组合实例容器 |

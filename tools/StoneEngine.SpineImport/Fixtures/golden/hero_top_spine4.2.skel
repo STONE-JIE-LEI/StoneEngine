@@ -1,0 +1,242 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero_top.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 64,
+    "height": 64,
+    "fps": 30,
+    "hash": "stone-spineimport-hero-top-v1"
+  },
+  "bones": [
+    {
+      "name": "root"
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "root",
+      "attachment": "body",
+      "color": "ffffffff",
+      "dark": "ff8040ff"
+    },
+    {
+      "name": "badge",
+      "bone": "root",
+      "attachment": "badge",
+      "color": "80ffffff",
+      "dark": "ffffffff"
+    },
+    {
+      "name": "add",
+      "bone": "root",
+      "attachment": "add",
+      "blend": "additive",
+      "color": "ff8000ff",
+      "dark": "8040c0ff"
+    },
+    {
+      "name": "mul",
+      "bone": "root",
+      "attachment": "mul",
+      "blend": "multiply",
+      "color": "ffffffff"
+    },
+    {
+      "name": "scr",
+      "bone": "root",
+      "attachment": "scr",
+      "blend": "screen",
+      "color": "ffffffff"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "type": "region",
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 8
+          }
+        },
+        "badge": {
+          "badge": {
+            "type": "region",
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 8
+          }
+        },
+        "add": {
+          "add": {
+            "type": "region",
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 8
+          }
+        },
+        "mul": {
+          "mul": {
+            "type": "region",
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 8
+          }
+        },
+        "scr": {
+          "scr": {
+            "type": "region",
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 8
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "top": {
+      "slots": {
+        "body": {
+          "rgba2": [
+            {
+              "time": 0,
+              "value": [
+                1,
+                0.5,
+                0.25,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "value": [
+                0,
+                0,
+                1,
+                1
+              ]
+            },
+            {
+              "time": 1,
+              "value": [
+                1,
+                0.5,
+                0.25,
+                1
+              ]
+            }
+          ],
+          "rgb": [
+            {
+              "time": 0,
+              "value": [
+                1,
+                1,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "value": [
+                0,
+                1,
+                0
+              ]
+            },
+            {
+              "time": 1,
+              "value": [
+                1,
+                1,
+                1
+              ]
+            }
+          ],
+          "alpha": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.5,
+              "value": 0.5
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ]
+        },
+        "badge": {
+          "rgba": [
+            {
+              "time": 0,
+              "value": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "value": [
+                1,
+                1,
+                0,
+                1
+              ]
+            },
+            {
+              "time": 1,
+              "value": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          ],
+          "rgb2": [
+            {
+              "time": 0,
+              "value": [
+                1,
+                1,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "value": [
+                0,
+                0,
+                1
+              ]
+            },
+            {
+              "time": 1,
+              "value": [
+                1,
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

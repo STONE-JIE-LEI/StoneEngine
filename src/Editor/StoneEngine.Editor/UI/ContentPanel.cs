@@ -26,6 +26,7 @@ namespace StoneEngine.Editor.UI
         private readonly Action<string>? _openGuiEditor;
         private readonly Action<string>? _openCompositeEditor;
         private readonly Action<string>? _openThemeEditor;
+        private readonly Action<string>? _openSkeletonViewer;
         private readonly FileOperationDialog _dialogs;
 
         private FileTreeView? _folders;        // 左栏：仅文件夹层级
@@ -40,7 +41,7 @@ namespace StoneEngine.Editor.UI
             Action<string>? openAnimEditor = null, Action<string>? openNewAnimFromSepa = null,
             Action<string>? openStateMachineEditor = null, Action<string>? openGuiEditor = null,
             Action<string>? openCompositeEditor = null, Action<string>? openThemeEditor = null,
-            EditorIconRegistry? icons = null)
+            Action<string>? openSkeletonViewer = null, EditorIconRegistry? icons = null)
         {
             _app = app;
             _icons = icons;
@@ -52,7 +53,11 @@ namespace StoneEngine.Editor.UI
             _openGuiEditor = openGuiEditor;
             _openCompositeEditor = openCompositeEditor;
             _openThemeEditor = openThemeEditor;
+            _openSkeletonViewer = openSkeletonViewer;
             _dialogs = new FileOperationDialog("content_fileop") { Completed = OnFileOperationCompleted };
+            // 2026-12-22：任何来源的目录刷新（删除/导入/预览自动重载）都同步文件网格与选项，
+            // 不再只有本面板按钮才刷新（外部改文件后底部按钮/列表仍是旧选项）。
+            _app.CatalogRefreshed += RefreshViews;
         }
 
         public void Draw()
@@ -221,7 +226,7 @@ namespace StoneEngine.Editor.UI
             string? full = _selected != null ? GetSelectedFullPath() : null;
             if (full != null && !File.Exists(full)) _selected = null;
             if (_files != null) _files.SelectedPath = _selected != null ? full : null;
-            _folders!.SelectedPath = _selectedFolder;
+            if (_folders != null) _folders.SelectedPath = _selectedFolder;
         }
 
         private void DrawFolderPane()
@@ -290,6 +295,8 @@ namespace StoneEngine.Editor.UI
             else if (IsCompositeControl(asset)) _openCompositeEditor?.Invoke(asset.Uri);
             else if (IsNodeTemplate(asset)) _app.OpenTemplateTab(asset.Uri, focus: true);
             else if (IsTheme(asset)) _openThemeEditor?.Invoke(asset.Uri);
+            // P4：骨骼资产（.skel/.skelb / .skatlas 归 Skeleton 类）→ 只读骨骼预览（不保存关键帧）。
+            else if (IsSkeleton(asset)) _openSkeletonViewer?.Invoke(asset.Uri);
             else OpenWithDefaultApplication(asset.Uri);
         }
 
@@ -344,6 +351,7 @@ namespace StoneEngine.Editor.UI
             if (IsCompositeControl(asset)) return "双击编辑组合控件";
             if (IsNodeTemplate(asset)) return "双击编辑模板 · 可拖到层级/视口实例化";
             if (IsTheme(asset)) return "双击编辑主题";
+            if (IsSkeleton(asset)) return "双击打开骨骼预览（只读：动画/皮肤/插槽/时间轴/事件标记/调试叠加）";
             return "双击用默认方式打开";
         }
 
@@ -421,10 +429,15 @@ namespace StoneEngine.Editor.UI
                     _openCompositeEditor?.Invoke(asset.Uri);
                     ImGuiNET.ImGui.CloseCurrentPopup();
                 }
+                else if (IsSkeleton(asset) && ImGuiNET.ImGui.MenuItem("骨骼预览（只读）"))
+                {
+                    _openSkeletonViewer?.Invoke(asset.Uri);
+                    ImGuiNET.ImGui.CloseCurrentPopup();
+                }
                 else if (!asset.IsTexture && !IsSepa(asset) && !IsAnim(asset)
                          && !IsStateMachine(asset) && !IsGui(asset) && !IsNodeTemplate(asset)
                          && !IsCompositeControl(asset) && !IsTheme(asset) && !IsNavGrid(asset)
-                         && !IsAIStateMachine(asset)
+                         && !IsAIStateMachine(asset) && !IsSkeleton(asset)
                          && ImGuiNET.ImGui.MenuItem("用默认应用打开"))
                 {
                     OpenWithDefaultApplication(asset.Uri);
@@ -679,6 +692,12 @@ namespace StoneEngine.Editor.UI
         private static bool IsNodeTemplate(AssetCatalog.AssetEntry asset)
             => asset.Kind == AssetCatalog.AssetKind.NodeTemplate;
 
+        /// <summary>骨骼资产（.skel JSON / .skelb 二进制容器；双击→只读骨骼预览）。</summary>
+        private static bool IsSkeleton(AssetCatalog.AssetEntry asset)
+            => asset.Kind == AssetCatalog.AssetKind.Skeleton
+               || string.Equals(asset.Extension, ".skel", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(asset.Extension, ".skelb", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>垂直分隔把手：拖拽调整分栏比例，悬停/拖动高亮 + 水平缩放光标。</summary>
         private void DrawSplitter(string id, ref float ratio, float availX, float availH,
             float minRatio, float maxRatio)
@@ -775,6 +794,8 @@ namespace StoneEngine.Editor.UI
                 ".sepa" => "图集分割",
                 ".setmx" => "瓦片地图",
                 ".wav" or ".ogg" or ".mp3" or ".flac" => "音频",
+                ".mp4" or ".m4v" or ".mov" or ".webm" or ".mkv" or ".avi" or ".wmv" or ".flv"
+                    or ".mpg" or ".mpeg" or ".ts" or ".m2ts" or ".ogv" or ".3gp" => "视频",
                 ".ttf" or ".otf" => "字体",
                 ".cvsh" => "矢量画布",
                 ".cs" => "C# 脚本",

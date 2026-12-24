@@ -168,6 +168,12 @@ namespace StoneEngine.GUI
         public List<GuiBinding>? Bindings { get; set; }
 
         /// <summary>
+        /// 双向数据源绑定（独立新功能：脚本 [ScriptField] / 组件 [SceneProperty] / 命名代码对象 ↔ 控件）。
+        /// 与上方 <see cref="Bindings"/>（旧单向数据绑定）互不影响；空 = 无绑定。
+        /// </summary>
+        public List<TwoWayDataBinding>? TwoWayBindings { get; set; }
+
+        /// <summary>
         /// 类型专属属性（键 = <see cref="GuiPropertyDef.Key"/>，值 = 不变文化字符串）。
         /// 空/缺键 = 用控件或主题默认值（不要把默认值写进资产）。
         /// v1 旧档没有这个字段，读入后为 null；为 null/空时序列化器不写该键。
@@ -206,6 +212,11 @@ namespace StoneEngine.GUI
             {
                 copy.Bindings = new List<GuiBinding>(Bindings.Count);
                 foreach (GuiBinding binding in Bindings) copy.Bindings.Add(binding.Clone());
+            }
+            if (TwoWayBindings != null)
+            {
+                copy.TwoWayBindings = new List<TwoWayDataBinding>(TwoWayBindings.Count);
+                foreach (TwoWayDataBinding tw in TwoWayBindings) copy.TwoWayBindings.Add(tw.Clone());
             }
             // 覆盖补丁也要深拷贝：克隆树被就地烘焙/打补丁，共享字典会污染模板与其它实例。
             if (Overrides != null)
@@ -456,6 +467,26 @@ namespace StoneEngine.GUI
                     bindings.Add(binding);
                 }
                 node.Bindings = bindings.Count == 0 ? null : bindings;
+            }
+            // 双向数据源绑定（独立字段）：同目标只保留第一条；空列表转 null，不升资产版本。
+            if (node.TwoWayBindings != null)
+            {
+                var twList = new List<TwoWayDataBinding>();
+                var twTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (TwoWayDataBinding tw in node.TwoWayBindings)
+                {
+                    if (tw == null) continue;
+                    tw.Target = (tw.Target ?? string.Empty).Trim();
+                    if (tw.Target.Length == 0 || !twTargets.Add(tw.Target)) continue;
+                    tw.SourceKey = (tw.SourceKey ?? string.Empty).Trim();
+                    tw.Member = (tw.Member ?? string.Empty).Trim();
+                    tw.NodePath = TwoWayNodePath.TryParse(tw.NodePath, out TwoWayNodePath? np, out _) && np != null
+                        ? np.ToText()
+                        : (tw.NodePath ?? string.Empty).Trim();
+                    tw.Format = string.IsNullOrWhiteSpace(tw.Format) ? null : tw.Format.Trim();
+                    twList.Add(tw);
+                }
+                node.TwoWayBindings = twList.Count == 0 ? null : twList;
             }
             foreach (var child in node.Children) Normalize(child);
         }
@@ -990,6 +1021,7 @@ namespace StoneEngine.GUI
             // ★ .comc 模板内不支持绑定：克隆节点的绑定清空（否则每个实例都会按同一条绝对路径重复求值，
             //   多个实例写同一个源/目标会互相打脸）。实例节点自身的 Bindings 不受影响。
             root.Bindings = null;
+            root.TwoWayBindings = null;
             root.Name = QualifiedCompositeName(prefix, root);
             if (root.FontSize > 0f) root.FontSize = Math.Max(1f, root.FontSize * fontScale);
             // ★ 保留组合控件根自己的 BackgroundColor / InputTransparent / autoScroll：
@@ -1004,6 +1036,7 @@ namespace StoneEngine.GUI
             foreach (GuiNodeData child in node.Children ?? new List<GuiNodeData>())
             {
                 child.Bindings = null; // 同上：模板内绑定不随克隆生效
+                child.TwoWayBindings = null;
                 child.X = (int)MathF.Round(child.X * sx);
                 child.Y = (int)MathF.Round(child.Y * sy);
                 child.Width = Math.Max(1, (int)MathF.Round(child.Width * sx));
@@ -1188,7 +1221,8 @@ namespace StoneEngine.GUI
             if (control is TabPage tabPage)
             {
                 string label = string.IsNullOrWhiteSpace(data.Text) ? data.Name : data.Text;
-                if (!string.IsNullOrWhiteSpace(label) && !GuiBindings.IsTargetBound(data, GuiBindableTargets.TextKey))
+                if (!string.IsNullOrWhiteSpace(label) && !GuiBindings.IsTargetBound(data, GuiBindableTargets.TextKey)
+                    && !TwoWayDataBindingEngine.IsTargetBound(data, GuiBindableTargets.TextKey))
                     tabPage.Text = label;
                 if (data.FontSize > 0f) tabPage.FontSize = data.FontSize * t.UniformScale;
                 if (!string.IsNullOrWhiteSpace(data.BackgroundColor)
@@ -1246,7 +1280,8 @@ namespace StoneEngine.GUI
             }
 
             // 文本写入被绑定接管时不写资产值（否则每次 Apply 都会把绑定值冲掉）。
-            bool textBound = GuiBindings.IsTargetBound(data, GuiBindableTargets.TextKey);
+            bool textBound = GuiBindings.IsTargetBound(data, GuiBindableTargets.TextKey)
+                             || TwoWayDataBindingEngine.IsTargetBound(data, GuiBindableTargets.TextKey);
             // 文本写入：按控件语义分派（顺序重要，见下）。
             if (textBound)
             {

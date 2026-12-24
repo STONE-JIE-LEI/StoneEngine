@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>StoneEngine.SpineImport</RootNamespace>
+    <AssemblyName>StoneEngine.SpineImport</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <Description>纯自研最小 Spine 4.x JSON → StoneEngine .skel/.skatlas 导入器（无任何 Spine/第三方运行时依赖）</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 仅引用自研 StoneEngine.Skeletal（用于 SkeletonJsonReader.Parse 读回自检/输出校验）；不链接任何 Spine 或第三方运行时。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Skeletal\StoneEngine.Skeletal.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 自编测试夹具（Spine 4.x 风格的 JSON / 4.x atlas / golden 输出）；构建时复制到输出。 -->
+    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using XnaKeys = Microsoft.Xna.Framework.Input.Keys;
 using XnaPoint = Microsoft.Xna.Framework.Point;
 using XnaKeyboardState = Microsoft.Xna.Framework.Input.KeyboardState;
@@ -108,6 +109,14 @@ namespace StoneEngine.Core
         void RegisterLayer(IInputLayer layer);
         bool UnregisterLayer(string name);
         T GetLayer<T>() where T : class, IInputLayer;
+        /// <summary>按规范层名或别名取层；未注册返回 null。</summary>
+        IInputLayer GetLayer(string layerName);
+        /// <summary>已注册的层别名（alias → 规范层名；含按类型名自动登记的别名）。</summary>
+        IReadOnlyDictionary<string, string> LayerAliases { get; }
+        /// <summary>为已注册层登记自定义别名；已指向同层时幂等返回 false。</summary>
+        bool RegisterLayerAlias(string alias, string layerName);
+        /// <summary>移除层别名；不存在返回 false。</summary>
+        bool UnregisterLayerAlias(string alias);
         IConsumedInput CurrentConsumed { get; }
         InputSnapshot CurrentSnapshot { get; }
     }

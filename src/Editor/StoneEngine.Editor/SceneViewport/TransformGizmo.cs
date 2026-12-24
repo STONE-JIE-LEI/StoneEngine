@@ -58,6 +58,14 @@ namespace StoneEngine.Editor.SceneViewport
         /// </summary>
         private bool _screenSpace;
 
+        /// <summary>2026-12-22：中心移动专用实例（只画/只拾取节点原点处的小矩形，绝不叠加完整 Transform 三轴 Gizmo）。</summary>
+        private bool _centerOnly;
+
+        private const float CenterHandleSize = 14f; // 独立中心小矩形（屏幕像素）
+
+        /// <summary>切换为“仅中心小矩形移动手柄”。GizmoController 用独立实例，避免把整套 Transform Gizmo 叠加到组件 Gizmo 上。</summary>
+        public void SetCenterOnly(bool enabled) => _centerOnly = enabled;
+
         /// <summary>设置坐标系（每个节点前由 <see cref="GizmoController"/> 调用一次）。</summary>
         public void SetScreenSpace(bool enabled) => _screenSpace = enabled;
 
@@ -86,6 +94,11 @@ namespace StoneEngine.Editor.SceneViewport
 
             float dx = mouseScreen.X - screenPos.X;
             float dy = mouseScreen.Y - screenPos.Y;
+
+            // 0) 独立中心小矩形（仅移动，不含三轴/旋转/缩放）；其他组件 Gizmo 选中时专用。
+            if (_centerOnly)
+                return Math.Abs(dx) <= CenterHandleSize * 0.5f + 5f && Math.Abs(dy) <= CenterHandleSize * 0.5f + 5f
+                    ? GizmoMode.MoveXY : GizmoMode.None;
 
             // 1) 中心方块（自由移动）
             if (Math.Abs(dx) <= ScaleBoxSize * 0.7f && Math.Abs(dy) <= ScaleBoxSize * 0.7f)
@@ -277,6 +290,14 @@ namespace StoneEngine.Editor.SceneViewport
             Vector2 worldPos = t.GetWorldPosition2D();
             // Screen 模式下 g 是"屏幕坐标系"，长度按 1:1；World 模式按相机缩放换算
             float worldAxisLen = ToGizmoLength(cam, AxisLength);
+            if (_centerOnly)
+            {
+                float cw = ToGizmoLength(cam, CenterHandleSize);
+                var cbox = new RectangleF(worldPos.X - cw * 0.5f, worldPos.Y - cw * 0.5f, cw, cw);
+                g.DrawRectangle(cbox, _mode == GizmoMode.MoveXY ? Color.Yellow : new Color(120, 210, 255), ToGizmoLength(cam, 2.5f));
+                return;
+            }
+
             float worldThick = ToGizmoLength(cam, AxisThickness);
             float worldRotRadius = ToGizmoLength(cam, RotateRadius);
             float worldBox = ToGizmoLength(cam, ScaleBoxSize);

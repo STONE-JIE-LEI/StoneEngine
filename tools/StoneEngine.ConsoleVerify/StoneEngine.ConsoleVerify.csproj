@@ -24,7 +24,9 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Video\StoneEngine.Video.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Skeletal\StoneEngine.Skeletal.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
     <!-- AI 引擎验收（AITests）：NavGrid/A*/Chase/FSM/感知/组件/接线 -->
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.AI\StoneEngine.AI.csproj" />
@@ -36,6 +38,13 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.ImGui\StoneEngine.ImGui.csproj" />
     <!-- 编辑器：用于验证编辑器内纯逻辑（图模块的坐标/命中/防环/序列化等） -->
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Editor\StoneEngine.Editor\StoneEngine.Editor.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 视频解码回归夹具：9 个 160x90 / 30fps / 1.5s 的短视频（由测试生成，总 <1MB）。 -->
+    <None Include="TestAssets\Video\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 骨骼动画回归夹具（P1 SKEL 断言）：hero.skel / hero.atlas.skatlas / 页纹理 png 等。 -->
+    <None Include="TestAssets\Skeletal\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

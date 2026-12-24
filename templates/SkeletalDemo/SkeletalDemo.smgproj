@@ -1,0 +1,264 @@
+{
+  "FormatVersion": 2,
+  "Name": "SkeletalDemo",
+  "Scenes": [
+    "MainScene.scene.json"
+  ],
+  "EntryScene": "MainScene.scene.json",
+  "PlayWindow": {
+    "Title": "SkeletalDemo \u2014 300 SkeletonRenderer (48 bones, shared SkeletonData)",
+    "WindowWidth": 1280,
+    "WindowHeight": 720,
+    "AdapterMode": "LetterBox",
+    "AllowResizing": true,
+    "Vsync": false,
+    "TargetFrameRate": 60,
+    "FullScreen": false,
+    "HardwareModeSwitch": false,
+    "GraphicsProfile": "HiDef"
+  },
+  "LastOpenSceneTabs": [],
+  "EngineSettings": {
+    "Version": 1,
+    "Components": {
+      "StoneEngine.SceneManager": {
+        "ScenesEnabled": true,
+        "SceneUpdateOrder": 0
+      },
+      "StoneEngine.Audio.AudioSystem": {
+        "MasterVolume": 1,
+        "SfxVolume": 1,
+        "MusicVolume": 1,
+        "VoiceVolume": 1,
+        "UiVolume": 1,
+        "MasterMuted": false,
+        "SfxMuted": false,
+        "MusicMuted": false,
+        "VoiceMuted": false,
+        "UiMuted": false
+      },
+      "StoneEngine.InputPipeline": {
+        "DebugConsoleInputEnabled": true,
+        "UiInputEnabled": true,
+        "GamePlayerInputEnabled": true
+      },
+      "StoneEngine.Script.ScriptManager": {
+        "ScriptsEnabled": true
+      },
+      "StoneEngine.Physics.PhysicsController": {
+        "Enabled": true,
+        "Gravity": [
+          0,
+          313.6
+        ],
+        "PixelsPerMeterValue": 32,
+        "UpdateOrder": 1073741823,
+        "InterpolationEnabled": false
+      },
+      "StoneEngine.Particles.ParticleWorld": {
+        "ParticlesEnabled": true,
+        "EmissionScale": 1,
+        "MaxTotalParticles": 0,
+        "ClearOnSceneChange": false
+      }
+    }
+  },
+  "PostProcessing": {
+    "Version": 1,
+    "Effects": []
+  },
+  "Rendering": {
+    "ColorSpace": "SrgbLegacy",
+    "HdrEnabled": false,
+    "Tonemap": "Reinhard",
+    "Exposure": 1,
+    "RenderResolutionMode": "Native",
+    "RenderResolutionScale": 1,
+    "RenderResolutionHeight": 720,
+    "StencilEnabled": false,
+    "DirectionalShadowDistance": 512,
+    "AmbientLightEnabled": false,
+    "AmbientLightColor": "25,25,25",
+    "PseudoNormalStrength": 0,
+    "ShadowQuality": "Soft"
+  },
+  "BuildProfiles": [
+    {
+      "Name": "Default",
+      "Version": "1.0.0",
+      "ProductName": "",
+      "PruneUnusedAssets": false,
+      "SelfContained": false,
+      "SingleFile": false,
+      "ScriptMode": 1,
+      "IconPath": "",
+      "PackageAsZip": false,
+      "Distribution": 1
+    }
+  ],
+  "ActiveBuildProfileName": "Default",
+  "EnabledModules": [
+    "rendering",
+    "script",
+    "resources",
+    "animation",
+    "skeletal"
+  ],
+  "ShowWelcomeOnOpen": false,
+  "LayerSettings": [
+    {
+      "Name": "Background",
+      "Order": 0,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Default",
+      "Order": 50,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Foreground",
+      "Order": 100,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "Lighting",
+      "Order": 200,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": true,
+      "NeedsInput": true,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.Lighting.ILight2D"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "PostProcessing",
+      "Order": 250,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": false,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.PostProcessing.PostProcessingPass"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "OutputTransform",
+      "Order": 260,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": true,
+      "ApplyCameraTransform": false,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [
+        "StoneEngine.Rendering.Presentation.OutputTransformPass"
+      ],
+      "ExcludedTypes": []
+    },
+    {
+      "Name": "UI",
+      "Order": 300,
+      "Visible": true,
+      "ProcessMode": 1,
+      "OutputToTexture": false,
+      "ApplyCameraTransform": false,
+      "NeedsInput": false,
+      "YSortEnabled": false,
+      "ParallaxX": 1,
+      "ParallaxY": 1,
+      "AllowedTypes": [],
+      "ExcludedTypes": []
+    }
+  ],
+  "CustomLayers": [],
+  "CustomEnumOptions": {},
+  "CustomTilePalettes": {},
+  "UseCustomScriptTemplateBehaviour": false,
+  "CustomScriptTemplateBehaviour": "",
+  "UseCustomScriptTemplateGlobal": false,
+  "CustomScriptTemplateGlobal": "",
+  "ShowHierarchy": true,
+  "ShowInspector": true,
+  "ShowContentView": false,
+  "ShowConsole": true,
+  "ShowScenePanel": false,
+  "ShowProjectBrowser": true,
+  "ShowSavePanel": false,
+  "ShowPostProcessing": false,
+  "ShowProjectSettings": false,
+  "ShowEngineSettings": false,
+  "ShowThemeEditor": false,
+  "ShowAIWorkbench": false,
+  "ShowLayerManager": false,
+  "ShowEnumOptions": false,
+  "ShowWelcomeOnEditStart": false,
+  "ShowGrid": true,
+  "GridColorRgb": 16777215,
+  "ShowTileGrid": true,
+  "GuiHideGridOnGui": true,
+  "GuiHideWhenNotSelected": true,
+  "ShowGuiToolbox": true,
+  "ContentSplitRatio": 0.58,
+  "ShowPhysicsDebug": false,
+  "ShowTriggerOverlay": false,
+  "ShowLightOverlay": false,
+  "ShowParticleBounds": false,
+  "ShowCameraFrustum": false,
+  "PlayUseEditorCamera": false,
+  "ShowAudioListener": false,
+  "ShowCanvasOverlay": true,
+  "ShowCanvasShapeOutlines": false,
+  "ShowAIDebug": false,
+  "ShowSkeletonDebug": false,
+  "ShowSkeletonDebugAll": false,
+  "SkeletonDebugLayers": 127,
+  "GuiShowDesignFrame": true,
+  "GuiShowControlOutlines": false,
+  "GuiSnapEnabled": true,
+  "GuiSnapStep": 8,
+  "CanvasSnapEnabled": true,
+  "ShowCanvasSnapAnchors": true,
+  "CanvasGridStep": 0,
+  "CanvasSnapThresholdPx": 8
+}

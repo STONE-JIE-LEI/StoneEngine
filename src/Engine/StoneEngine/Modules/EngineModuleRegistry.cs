@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
+using StoneEngine.Core;
 
 namespace StoneEngine.Modules
 {
@@ -26,6 +27,12 @@ namespace StoneEngine.Modules
 
         /// <summary>场景资产完成装载、可选功能 binder 应挂接时调用。</summary>
         void OnSceneInitialized(EngineGame game, Scene scene, bool isRootScene, List<string> warnings) { }
+
+        /// <summary>
+        /// 资源管理器初始化时调用（在内置加载器登记之后、默认 assets.json 清单应用之前）。
+        /// 可选模块可在此登记自己的资产类型加载器与清单别名。
+        /// </summary>
+        void OnResourceManagerInitializing(IResourceManager resources) { }
 
         /// <summary>每帧 Tick（在场景/引擎更新之后）。</summary>
         void OnTick(EngineGame game, GameTime gameTime) { }
@@ -85,6 +92,11 @@ namespace StoneEngine.Modules
         public static void OnSceneInitialized(EngineGame game, Scene scene, bool isRootScene, List<string> warnings)
         {
             foreach (var module in Modules) module.OnSceneInitialized(game, scene, isRootScene, warnings);
+        }
+
+        public static void OnResourceManagerInitializing(IResourceManager resources)
+        {
+            foreach (var module in Modules) module.OnResourceManagerInitializing(resources);
         }
 
         public static void OnTick(EngineGame game, GameTime gameTime)

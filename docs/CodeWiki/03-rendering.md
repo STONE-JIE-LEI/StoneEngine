@@ -26,6 +26,7 @@ DebugDraw/精灵图集）。
 ```
 
 - `RingBuffer`/双缓冲 RT 链式传递避免闪烁。
+- **同层多批次（2026-12-20 修复）**：`RenderGroup` 在同一层的第 2 个批次起会在层内 `GetNextOutputTarget()` ping-pong；`RenderLayerChain` 必须用 **RenderGroup 返回后的当前 target** 与 `finalInfo.OutputTarget` 比较判断“本层是否写了 RT”，不能用进层时捕获的 `outputTarget`。否则 `Default` 层同时有 `SkeletonRenderer` + `SpriteRenderer`（两个批次）时会被误判“未写本层 RT”，每帧误报 `RT 自我采样` 并多切一次缓冲（画面仍会被自动纠正，但日志刷屏）。修复在 `RenderManager.RenderLayerChain`（`wroteOwnTarget` 比较对象）。
 - `RenderManager.Rendered`：**在 blit 之后触发**，批视口已是整块后备缓冲（窗口像素空间）
   —— 在此绘制"屏幕空间叠层"时坐标=后备缓冲像素；画"世界空间叠层"要用
   `Camera2D.GetViewToScreenMatrix()`（折叠视口变换），否则窗口≠虚拟分辨率（信箱黑边）

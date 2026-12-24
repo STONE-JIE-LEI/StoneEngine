@@ -1,0 +1,173 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero_mesh.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 128,
+    "height": 96,
+    "fps": 30,
+    "hash": "stone-fixture-hero-clip-p3a2b-v1"
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "arm",
+      "parent": "root",
+      "x": 10,
+      "y": 5,
+      "rotation": 15
+    }
+  ],
+  "slots": [
+    {
+      "name": "pre",
+      "bone": "root",
+      "attachment": "badge",
+      "blend": "normal"
+    },
+    {
+      "name": "clipA",
+      "bone": "arm",
+      "attachment": "cut1",
+      "blend": "normal"
+    },
+    {
+      "name": "in1",
+      "bone": "root",
+      "attachment": "badge",
+      "blend": "normal"
+    },
+    {
+      "name": "in2",
+      "bone": "root",
+      "attachment": "tag",
+      "blend": "normal"
+    },
+    {
+      "name": "stop",
+      "bone": "root",
+      "attachment": "badge",
+      "blend": "normal"
+    },
+    {
+      "name": "clipB",
+      "bone": "root",
+      "attachment": "cut2",
+      "blend": "normal"
+    },
+    {
+      "name": "tail",
+      "bone": "root",
+      "attachment": "tag",
+      "blend": "normal"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "pre": {
+          "badge": {
+            "type": "region",
+            "x": 0,
+            "y": 0,
+            "width": 16,
+            "height": 16
+          }
+        },
+        "clipA": {
+          "cut1": {
+            "type": "clipping",
+            "endSlot": "stop",
+            "vertices": [
+              {
+                "x": -16,
+                "y": -16
+              },
+              {
+                "x": 40,
+                "y": -16
+              },
+              {
+                "x": 40,
+                "y": 16
+              },
+              {
+                "x": -16,
+                "y": 16
+              }
+            ]
+          }
+        },
+        "in1": {
+          "badge": {
+            "type": "region",
+            "x": 20,
+            "y": 10,
+            "width": 16,
+            "height": 16
+          }
+        },
+        "in2": {
+          "tag": {
+            "type": "region",
+            "x": 30,
+            "y": 10,
+            "width": 8,
+            "height": 8
+          }
+        },
+        "stop": {
+          "badge": {
+            "type": "region",
+            "x": 70,
+            "y": 10,
+            "width": 16,
+            "height": 16
+          }
+        },
+        "clipB": {
+          "cut2": {
+            "type": "clipping",
+            "vertices": [
+              {
+                "x": 50,
+                "y": 20
+              },
+              {
+                "x": 80,
+                "y": 20
+              },
+              {
+                "x": 80,
+                "y": 50
+              },
+              {
+                "x": 65,
+                "y": 35
+              },
+              {
+                "x": 50,
+                "y": 50
+              }
+            ]
+          }
+        },
+        "tail": {
+          "tag": {
+            "type": "region",
+            "x": 65,
+            "y": 32,
+            "width": 8,
+            "height": 8
+          }
+        }
+      }
+    }
+  ],
+  "animations": {}
+}

@@ -28,7 +28,24 @@
         "Components": [
           {
             "Type": "StoneEngine.Components.Transform",
-            "Properties": {}
+            "Properties": {
+              "Position": [
+                0,
+                0,
+                0
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
           },
           {
             "Type": "StoneEngine.Rendering.Camera2D",
@@ -48,6 +65,182 @@
               "Enabled": true,
               "Name": "Camera2D",
               "UserTag": ""
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "wooden_tabletop",
+        "Guid": "f4e806f9-1bdd-4e00-9bf0-54cae5bc65c0",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                -73.815186,
+                53.14685,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "Scale": [
+                2,
+                2,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "TextureName": "Assets/wooden_tabletop",
+              "Order": 1,
+              "Layer": "Default",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": false,
+              "Color": "#ffffffff",
+              "Depth": 0,
+              "Opacity": 1,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeAbsolute": [
+                700,
+                500
+              ],
+              "SizeMode": "None",
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": [],
+              "TextureFilter": "Inherit"
+            }
+          }
+        ],
+        "Children": [],
+        "IsTemplateRoot": false,
+        "TemplateRevision": 0
+      },
+      {
+        "Name": "\u83F1\u5F62",
+        "Guid": "059ef8a1-2a5e-4192-95b4-765f4a385bd0",
+        "Id": 0,
+        "Enabled": true,
+        "IsReadOnly": false,
+        "TimeScaleMode": "Multiply",
+        "TimeScale": 1,
+        "Properties": {},
+        "Components": [
+          {
+            "Type": "StoneEngine.Components.Transform",
+            "Properties": {
+              "Position": [
+                -596.9496,
+                135.69638,
+                0
+              ],
+              "Rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "Scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "Type": "StoneEngine.Rendering.Sprites.Sprite",
+            "Properties": {
+              "TextureName": "EngineContent/Shapes/diamond",
+              "Order": 2,
+              "Color": "#ffffffff",
+              "SizeMode": "Absolute",
+              "SizeAbsolute": [
+                120,
+                120
+              ],
+              "TextureFilter": "Linear",
+              "Layer": "Default",
+              "Enabled": true,
+              "Name": "Sprite",
+              "UserTag": "",
+              "Anchor": "Center",
+              "CastsShadow": false,
+              "Depth": 0,
+              "Opacity": 1,
+              "Pivot": [
+                0.5,
+                0.5
+              ],
+              "Position": [
+                0,
+                0
+              ],
+              "Rotation": 0,
+              "Scale": [
+                1,
+                1
+              ],
+              "SizeRelativeOriginal": [
+                1,
+                1
+              ],
+              "SizeRelativeSource": [
+                1,
+                1
+              ],
+              "SpriteEffects": "None",
+              "Visible": true,
+              "NineSliceLeft": 0,
+              "NineSliceTop": 0,
+              "NineSliceRight": 0,
+              "NineSliceBottom": 0,
+              "NineSliceCenter": "Stretch",
+              "MaterialEnabled": false,
+              "MaterialParams": []
             }
           }
         ],

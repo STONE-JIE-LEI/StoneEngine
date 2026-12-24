@@ -163,6 +163,7 @@ namespace StoneEngine.Editor.UI
             DrawOverrideTargetPicker();
             // 绑定源选择器同样独立起窗（禁 BeginPopupModal：会锁死 ImGui 输入）。
             DrawBindingSourcePicker();
+            DrawTwoWaySourcePicker(); // 独立「双向数据源绑定」源选择器
         }
 
         /// <summary>
@@ -241,9 +242,7 @@ namespace StoneEngine.Editor.UI
                 : $"控件 - {primary.Type}（{primary.Name}）";
             if (ImGuiNET.ImGui.CollapsingHeader(controlTitle + "##control", ImGuiTreeNodeFlags.DefaultOpen))
             {
-                if (primary == null)
-                    ImGuiNET.ImGui.TextDisabled("在控件树/视口选择控件；右键控件树可添加、删除、排序、对齐。");
-                else
+                if (primary != null)
                     DrawProperties();
             }
             ImGuiNET.ImGui.PopID();
@@ -306,8 +305,6 @@ namespace StoneEngine.Editor.UI
             // ★ 屏幕界面：直接生效；组合控件（.comc）：仅当实例选择「外观自持」时才作用于实例
             //   （默认继承宿主），独立预览始终按本资产外观渲染。
             {
-            if (_compositeMode)
-                ImGuiNET.ImGui.TextDisabled("仅当实例选择「外观自持」时生效；默认继承宿主主题/字体。");
             ImGuiNET.ImGui.Spacing();
             string theme = _session.Asset?.Theme ?? string.Empty;
             FieldLabel("主题", "内置主题或 Content 下 .uith 主题资产；空 = 跟随全局。");
@@ -328,8 +325,6 @@ namespace StoneEngine.Editor.UI
                     if (ImGuiNET.ImGui.Selectable(entry.DisplayName + "###theme_asset_" + entry.Name, selected))
                         SetAssetTheme(entry.Name);
                 }
-                if (themeAssets.Count > 0)
-                    ImGuiNET.ImGui.TextDisabled("主题资产：Content 下 .uith（XML）");
                 ImGuiNET.ImGui.EndCombo();
             }
             if (ImGuiNET.ImGui.Button("导出当前主题…", new System.Numerics.Vector2(fullWidth, 0f))) ExportCurrentTheme();
@@ -514,29 +509,6 @@ namespace StoneEngine.Editor.UI
                 _session.Commands.Push(new DesignSizeCommand(asset, _designTrackedW, _designTrackedH, width, height));
             }
             _session.NotifyProperties($"设计尺寸：{width}×{height}");
-        }
-
-        /// <summary>设计尺寸拖拽的撤销会话：激活帧记旧值，失焦帧入栈一条命令。</summary>
-        private void TrackDesignSize(int beforeW, int beforeH)
-        {
-            if (ImGuiNET.ImGui.IsItemActivated())
-            {
-                _designTrackedW = beforeW;
-                _designTrackedH = beforeH;
-            }
-            if (!ImGuiNET.ImGui.IsItemDeactivatedAfterEdit()) return;
-            GuiTreeAsset? asset = _session.Asset;
-            if (asset == null || _designTrackedW < 0) return;
-            if (asset.DesignWidth == _designTrackedW && asset.DesignHeight == _designTrackedH)
-            {
-                _designTrackedW = -1;
-                _designTrackedH = -1;
-                return;
-            }
-            _session.Commands.Push(new DesignSizeCommand(asset, _designTrackedW, _designTrackedH,
-                asset.DesignWidth, asset.DesignHeight));
-            _designTrackedW = -1;
-            _designTrackedH = -1;
         }
 
         private void DrawTree()
@@ -765,6 +737,12 @@ namespace StoneEngine.Editor.UI
                 && ImGuiNET.ImGui.CollapsingHeader(
                     $"数据绑定（{node.Bindings?.Count ?? 0}）##gui_bindings", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawBindings(node);
+            // 双向数据源绑定：独立新功能，与上方旧「数据绑定」互不影响。
+            if (!GuiComposite.IsTemplateInstance(node)
+                && ImGuiNET.ImGui.CollapsingHeader(
+                    $"双向数据源绑定（{node.TwoWayBindings?.Count ?? 0}）##gui_two_way_bindings",
+                    ImGuiTreeNodeFlags.DefaultOpen))
+                DrawTwoWayBindings(node);
         }
 
         private bool _guiSliceOpen;
@@ -820,8 +798,6 @@ namespace StoneEngine.Editor.UI
             TextField("名称", "name", node, () => node.Name, v => node.Name = v, "重命名控件", 128);
             if (isRoot && _compositeMode)
             {
-                ImGuiNET.ImGui.TextDisabled("组合控件根面板：位置 (0,0) · 尺寸 = 设计尺寸（可在视口拖拽边/角调整）；" +
-                                            "背景色空 = 主题默认。");
                 BoolField("输入穿透", "rootInputTransparent", node,
                     () => node.InputTransparent ?? false,
                     v => node.InputTransparent = v);
@@ -833,11 +809,9 @@ namespace StoneEngine.Editor.UI
             }
             else if (isRoot)
             {
-                ImGuiNET.ImGui.TextDisabled("根面板：位置 (0,0) · 大小 = 设计画布 · 输入穿透/透明/无边框。");
             }
             else if (GuiControlFactory.IsNonVisual(node.Type))
             {
-                ImGuiNET.ImGui.TextDisabled("提示层：不渲染、不参与布局；运行时由悬停控件的「悬停提示」触发。");
             }
             else if (isTabPage)
             {
@@ -857,10 +831,6 @@ namespace StoneEngine.Editor.UI
                     IntField("宽", "w", node, () => node.Width, v => node.Width = Math.Max(1, v), 1, 16384);
                     IntField("高", "h", node, () => node.Height, v => node.Height = Math.Max(1, v), 1, 16384);
                 }
-            }
-            if (isTabControl)
-            {
-                ImGuiNET.ImGui.TextDisabled("子树是页（TabPage）；右键可「添加页」；页标签请在页节点上改（不在本控件上）。");
             }
 
             if (!isRoot)
@@ -958,10 +928,7 @@ namespace StoneEngine.Editor.UI
             {
                 // ★ 根面板的边框被构建器强制 None（铺满表面 + 无边框）⇒ 不给可编辑行，避免「改了没用」。
                 if (isRoot && string.Equals(def.Key, "borderStyle", StringComparison.Ordinal))
-                {
-                    ImGuiNET.ImGui.TextDisabled("根面板固定无边框（构建期强制 None），此项不可改。");
                     continue;
-                }
                 if (!string.IsNullOrEmpty(def.VisibleWhenKey))
                 {
                     GuiPropertyDef? dependency = GuiPropertySchema.Find(node.Type, def.VisibleWhenKey);
@@ -1028,9 +995,6 @@ namespace StoneEngine.Editor.UI
                     "未设置组合控件：实例是空容器。");
             }
             DrawOverrideSection(node);
-            ImGuiNET.ImGui.TextWrapped(
-                "组合控件内部控件/事件在「编辑组合控件」中修改；实例只决定整体位置、尺寸、缩放策略与启用/可见，" +
-                "个别差异用上面的「实例覆盖」（只存差异，模板更新对未覆盖项继续生效）。");
         }
 
         /// <summary>事件：当前类型 + 基类可用的全部事件（只存方法名，运行时解析 [EventCallback]）。</summary>
@@ -1038,7 +1002,6 @@ namespace StoneEngine.Editor.UI
         {
             IReadOnlyList<(string Key, string Label)> eventDefs = GuiEventKeys.For(node.Type);
             if (eventDefs.Count == 0) return;
-            ImGuiNET.ImGui.TextDisabled("基类事件（指针/键盘/焦点/尺寸）与控件专属事件都可绑定；空 = 不绑定。");
             IReadOnlyList<StoneEngine.SceneAssets.EventMethodOption> options =
                 InspectorPanel.EventCallbackOptions(() => Array.Empty<Type>());
             foreach ((string key, string label) in eventDefs)
@@ -1141,7 +1104,6 @@ namespace StoneEngine.Editor.UI
                 _bbcodePendingSelEnd = -1;
             }
 
-            ImGuiNET.ImGui.TextDisabled("富文本工具栏：选中文本后应用；未选中则插入到光标处（可再次点击去包裹）。");
             if (ImGuiNET.ImGui.SmallButton("B##rtb")) WrapBbcode(node, "[b]", "[/b]", "粗体");
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.SmallButton("I##rti")) WrapBbcode(node, "[i]", "[/i]", "斜体");
@@ -1818,7 +1780,7 @@ namespace StoneEngine.Editor.UI
                                 Choose(control.Name);
                         }
                         if (controls.Count == 0)
-                            ImGuiNET.ImGui.TextDisabled("Content 下还没有 .comc 组合控件（Toolbox → 创建组合控件）");
+                            ImGuiNET.ImGui.TextDisabled("无组合控件");
                         ImGuiNET.ImGui.EndCombo();
                     }
                     if (!string.IsNullOrEmpty(current) && selectedInfo == null)

@@ -28,11 +28,13 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Utils\StoneEngine.Utils.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Video\StoneEngine.Video.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Script\StoneEngine.Script.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Physics\StoneEngine.Physics.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Skeletal\StoneEngine.Skeletal.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Tilemap\StoneEngine.Tilemap.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.GUI\StoneEngine.GUI.csproj" />

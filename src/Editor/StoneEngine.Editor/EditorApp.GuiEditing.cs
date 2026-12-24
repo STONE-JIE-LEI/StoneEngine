@@ -398,10 +398,10 @@ public sealed partial class EditorApp : EngineGame
 			Math.Max(1, target.Width), Math.Max(1, target.Height));
 		var designSize = new Microsoft.Xna.Framework.Point(
 			Math.Max(1, designRes.Width), Math.Max(1, designRes.Height));
-		StoneEngine.GUI.GuiScaleMode scaleMode =
-			AdapterMode == ViewportAdapterMode.Stretch
-				? StoneEngine.GUI.GuiScaleMode.Stretch
-				: StoneEngine.GUI.GuiScaleMode.Fit;
+		// 2026-12-22 最终：编辑态视口与 F6 预览统一用 Stretch 铺满视口（GUI 与相机/世界同一呈现比例）。
+		// 旧行为编辑态 Fit 设计画布 → 宽视口下控件整体向内缩/留黑边（用户实测：未运行时控件明显往里缩）；
+		// 现在编辑态也铺满；视口与设计/Play 同为 16:9 时即 1:1 等比。
+		StoneEngine.GUI.GuiScaleMode scaleMode = StoneEngine.GUI.GuiScaleMode.Stretch;
 		bool rectValid = ViewportScreenRect.Width > 0 && ViewportScreenRect.Height > 0;
 		// 指针：窗口像素 → 视口 RT 像素只差一个面板原点；设计坐标换算交给 Desktop 的呈现变换逆矩阵。
 		var pointerOffset = new Microsoft.Xna.Framework.Point(
@@ -416,8 +416,13 @@ public sealed partial class EditorApp : EngineGame
 			UIDesktop? uid = node.GetComponent<UIDesktop>();
 			Desktop? desktop = uid?.Desktop;
 			if (desktop == null) continue;
-			// 统一入口：呈现表面 + 设计画布 + 缩放模式（尺寸/模式都没变时零开销）⇒ UI 与世界同一套呈现变换。
-			desktop.ConfigurePresentation(surfaceSize, designSize, scaleMode);
+			// 2026-12-22：设计画布必须与 Player 同源 —— 取 GUI 资产自己的设计尺寸（uid.DesignWidth/Height），
+			// 而不是全局 VirtualResolution。旧逻辑在 F6 把 VR 改成视口 RT 后，1280×720 的控件树被按 899×455
+			// 排版 → 右侧/底部控件整体消失；Player 用资产设计尺寸所以正常。
+			Microsoft.Xna.Framework.Point desktopDesign = designSize;
+			if (uid != null && uid.DesignWidth > 0 && uid.DesignHeight > 0)
+				desktopDesign = new Microsoft.Xna.Framework.Point(uid.DesignWidth, uid.DesignHeight);
+			desktop.ConfigurePresentation(surfaceSize, desktopDesign, scaleMode);
 			if (rectValid)
 			{
 				desktop.PointerOffset = pointerOffset;

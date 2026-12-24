@@ -68,9 +68,6 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.90f, 0.55f, 0.35f, 1f),
                     "未安装存档系统");
-                ImGuiNET.ImGui.TextWrapped(
-                    "缺少 ISaveSystemInitializer 接线。编辑器构造函数已注册该初始化器，" +
-                    "若仍看不到说明 EngineGame.InitializeComponents 没有消费它（这是运行期静默禁用的典型症状）。");
                 return;
             }
 
@@ -112,12 +109,8 @@ namespace StoneEngine.Editor.UI
 
             if (!canWrite)
             {
-                // 明确写出原因，别让用户以为是按钮坏了
                 ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.95f, 0.75f, 0.30f, 1f),
                     "存档 / 读档需在视口预览模式下进行（F6）");
-                ImGuiNET.ImGui.TextWrapped(
-                    "原因：编辑场景含 EditorCamera 等随机 Guid 的非游戏节点，读档时匹配不上会不断新建它们。" +
-                    "存档是运行期玩法状态，引擎也按预览场景（骨架 Guid 稳定）设计。");
             }
 
             // ★ 忙时（异步保存进行中）锁定写操作：三阶段流水线期间再次保存/加载是未定义行为
@@ -164,7 +157,7 @@ namespace StoneEngine.Editor.UI
         private void DrawSlotTable(ISaveSystem system)
         {
             var slots = system.EnumerateSlots();
-            ImGuiNET.ImGui.TextDisabled($"已存在 {slots.Count} 个槽位（点行查看详情）");
+            ImGuiNET.ImGui.TextDisabled($"已存在 {slots.Count} 个槽位");
 
             const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders |
                                           ImGuiTableFlags.SizingStretchProp;
@@ -291,14 +284,9 @@ namespace StoneEngine.Editor.UI
                         "    读取存档内容失败：" + ex.Message);
                 }
             }
-            else
-            {
-                ImGuiNET.ImGui.TextDisabled("    存档内容统计不可用（ISaveSystem 未暴露该接口）");
-            }
-
             string thumb = slot.ThumbnailPath ?? meta?.ThumbnailFile ?? string.Empty;
             if (!string.IsNullOrEmpty(thumb))
-                ImGuiNET.ImGui.TextDisabled($"    缩略图 {thumb}（预览需将 PNG 载入 GPU，暂未实现）");
+                ImGuiNET.ImGui.TextDisabled($"    缩略图 {thumb}");
         }
 
         // ==================== 状态 ====================

@@ -42,6 +42,13 @@ using P2Node = StoneEngine.Editor.UI.Graph.GraphNode;
 using P2Edge = StoneEngine.Editor.UI.Graph.GraphEdge;
 using P2Doc = StoneEngine.Editor.UI.Graph.GraphDocument;
 
+// P4：--bench 只跑 SKELB 基准段（不混全量断言）；显式退出码 0/1；普通模式行为不变。
+if (args.Any(a => a == "--bench"))
+{
+    Environment.ExitCode = StoneEngine.ConsoleVerify.SkeletalBench.Run(args);
+    return;
+}
+
 int fail = 0;
 void Check(bool cond, string label, string detail = "")
 {
@@ -53,7 +60,52 @@ void Check(bool cond, string label, string detail = "")
 //   漏掉的话粒子渐变/曲线会被静默序列化成空对象 —— M3 的往返测试会直接暴露。
 ParticlesSceneSerialization.RegisterSceneConverters();
 
+// 2026-12-22：InputPipeline 层别名机制（类型名自动别名 + 开发者自定义别名；索引器/GetLayer 查询等价规范名）。
+{
+    var pipe = new StoneEngine.InputPipeline(null);
+    bool canonical = pipe.GetLayer("GamePlayer") is StoneEngine.GamePlayerInputLayer;
+    bool autoAlias = pipe.GetLayer("GamePlayerInputLayer") is StoneEngine.GamePlayerInputLayer && ReferenceEquals(pipe["GamePlayer"], pipe["GamePlayerInputLayer"]);
+    bool added = pipe.RegisterLayerAlias("GamePlayerInput", "GamePlayer");
+    bool customLookup = pipe.GetLayer("GamePlayerInput") is StoneEngine.GamePlayerInputLayer && ReferenceEquals(pipe["GamePlayer"], pipe["GamePlayerInput"]);
+    bool idem = !pipe.RegisterLayerAlias("GamePlayerInput", "GamePlayer");
+    bool removed = pipe.UnregisterLayerAlias("GamePlayerInput");
+    bool removedThenNull = pipe.GetLayer("GamePlayerInput") == null;
+    bool aliasListed = pipe.LayerAliases.ContainsKey("GamePlayerInputLayer");
+    Check(canonical && autoAlias && added && customLookup && idem && removed && removedThenNull && aliasListed,
+        "INPUT-ALIAS 2026-12-22 InputPipeline 层别名：GamePlayerInputLayer 自动等价 GamePlayer；RegisterLayerAlias 自定义别名可查且幂等；UnregisterLayerAlias 后为 null",
+        $"canonical={canonical} auto={autoAlias} added={added} custom={customLookup} idem={idem} removed={removed} nullAfter={removedThenNull}");
+}
+
 // ① 探针筛选：[EventCallback] 标注的 8 个合规方法
+
+// 2026-12-22：GlobalExceptionGuard 全局异常捕获（日志/最近列表/订阅者隔离/解包）。
+{
+    var guardSeen = new List<StoneEngine.Core.GameExceptionInfo>();
+    Action<StoneEngine.Core.GameExceptionInfo> good = info => guardSeen.Add(info);
+    Action<StoneEngine.Core.GameExceptionInfo> bad = _ => throw new Exception("listener-boom");
+    StoneEngine.Core.GlobalExceptionGuard.ClearRecent();
+    StoneEngine.Core.GlobalExceptionGuard.ExceptionCaptured += good;
+    StoneEngine.Core.GlobalExceptionGuard.ExceptionCaptured += bad;
+    try
+    {
+        var thrown = new InvalidOperationException("global-guard-probe");
+        var gi = StoneEngine.Core.GlobalExceptionGuard.Capture(thrown, "UnitTest.Source", "ctx");
+        var agg = new AggregateException(new InvalidOperationException("aggregate-inner"));
+        var gi2 = StoneEngine.Core.GlobalExceptionGuard.Capture(agg, "UnitTest.Aggregate");
+        bool guardOk = gi != null && ReferenceEquals(gi.Exception, thrown) && gi.Source == "UnitTest.Source" && gi.Context == "ctx"
+            && guardSeen.Count == 2 && StoneEngine.Core.GlobalExceptionGuard.RecentExceptions.Any(x => ReferenceEquals(x, gi))
+            && StoneEngine.Core.GlobalExceptionGuard.CapturedCount >= 2
+            && gi2 != null && gi2.Exception.Message == "aggregate-inner";
+        Check(guardOk, "EXC-GUARD 2026-12-22 GlobalExceptionGuard：捕获并记录 Exception/Source/Context、单内层 Aggregate 解包、Recent 列表、抛出异常的订阅者被隔离且不阻断其余订阅者",
+            $"seen={guardSeen.Count} captured={StoneEngine.Core.GlobalExceptionGuard.CapturedCount} agg={gi2?.Exception.Message}");
+    }
+    finally
+    {
+        StoneEngine.Core.GlobalExceptionGuard.ExceptionCaptured -= good;
+        StoneEngine.Core.GlobalExceptionGuard.ExceptionCaptured -= bad;
+        StoneEngine.Core.GlobalExceptionGuard.ClearRecent();
+    }
+}
 var probeMethods = ScriptEventMethodReflection.EnumerateEventMethods(typeof(AnimEventReflectionProbe)).ToList();
 var probeNames = probeMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
 var expect = new[] { "ProbeEngineEvent", "ProbeEngineNode", "ProbeFloat", "ProbeInt", "ProbeNoArg", "ProbeNode", "ProbeString" };
@@ -1736,6 +1788,15 @@ Check(m3Remove.RemoveConditionAt(0) && m3Remove.Conditions.Count == 0 && !m3Remo
           && !StoneEngine.Editor.UI.Graph.StateMachineGraphHost.CanCompare(
               StoneEngine.Animation.AnimationParameterType.Trigger),
         "★ M6 值类型映射 / 运算符过滤（Bool 只给 == !=；触发器不能用于参数比较）", "-");
+    var dfltRow = StoneEngine.Editor.UI.Graph.StateMachineGraphHost.CreateDefaultParameterCondition(new[]
+    {
+        new StoneEngine.Animation.AnimationParameter("Jump", StoneEngine.Animation.AnimationParameterType.Trigger),
+        new StoneEngine.Animation.AnimationParameter("IsAttack1Bool", StoneEngine.Animation.AnimationParameterType.Bool),
+        new StoneEngine.Animation.AnimationParameter("Speed", StoneEngine.Animation.AnimationParameterType.Float),
+    });
+    Check(dfltRow.Param == "IsAttack1Bool" && dfltRow.ValueType == "Bool" && dfltRow.Mode == "==" && dfltRow.Value == "true",
+        "★ M6b FSM 新建参数条件默认行：跳过 Trigger，按首个 Bool 变量生成 IsAttack1Bool == true（不再固定 (未命名)==0 Float）",
+        $"param={dfltRow.Param} type={dfltRow.ValueType} mode={dfltRow.Mode} value={dfltRow.Value}");
     Span<float> v4Vec = stackalloc float[4];
     Check(StoneEngine.Editor.UI.Graph.GraphConditionList.TryParseVector("1,-2.5", 2, v4Vec)
           && Math.Abs(v4Vec[0] - 1f) < 0.001f && Math.Abs(v4Vec[1] + 2.5f) < 0.001f
@@ -4860,14 +4921,19 @@ Check(actionHandler.CanHandle(new StoneEngine.Editor.UI.SceneActionContext(
         null!, Guid.Empty, "X", null, probeAlpha)),
     "①' 处理器只认领 GenerateCollider", "-");
 
-// ② 依赖判定（纯函数）
-var depMissing = StoneEngine.Core.SceneActionReflection.EvaluateDependencies(colliderAction, _ => false);
+// ② 依赖判定（纯函数）：普通 RequiresAnyOf 仍给“缺少依赖 + 一键补齐”；RigidBody2D.GenerateCollider 属可选能力（Optional）
+var probeNeedsSprite = probeActions.First(a => a.Name == "NeedsSprite");
+var depMissing = StoneEngine.Core.SceneActionReflection.EvaluateDependencies(probeNeedsSprite, _ => false);
 Check(!depMissing.Satisfied
       && depMissing.MissingTypeName == "StoneEngine.Rendering.Sprites.Sprite"
       && depMissing.FixLabel == "添加 Sprite" && depMissing.CanFix
       && depMissing.Hint.Contains("Sprite", StringComparison.Ordinal),
-    "② 缺依赖 ⇒ 不满足 + 给出补齐类型/文案（一键补齐可用）",
+    "② 普通 RequiresAnyOf 缺依赖 ⇒ 不满足 + 给出补齐类型/文案（一键补齐可用）",
     $"missing={depMissing.MissingTypeName} fix={depMissing.FixLabel}");
+var depOptional = StoneEngine.Core.SceneActionReflection.EvaluateDependencies(colliderAction, _ => false);
+Check(colliderAction.Optional && !depOptional.Satisfied && depOptional.Hint.Length == 0 && !depOptional.CanFix,
+    "② RigidBody2D.GenerateCollider 为可选入口：无 Sprite/Text ⇒ 仅隐藏（不显示缺少依赖、不要求补组件）",
+    $"optional={colliderAction.Optional} hint='{depOptional.Hint}' canFix={depOptional.CanFix}");
 Check(StoneEngine.Core.SceneActionReflection
         .EvaluateDependencies(colliderAction, n => n == "StoneEngine.Rendering.Sprites.Sprite").Satisfied,
     "② 有 Sprite（无 Text）⇒ 满足（OR 语义）", "-");
@@ -4973,6 +5039,16 @@ try { noWorldBody.SyncColliderFromMirror(); }
 catch (Exception ex) { syncThrew = true; Console.WriteLine($"      [sync] {ex.GetType().Name}: {ex.Message}"); }
 Check(!syncThrew && noWorldBody.ColliderShape == StoneEngine.Physics.ColliderShapeType.None,
     "⑤ 未进物理世界 ⇒ SyncColliderFromMirror 不抛（全部延迟到 InitializePhysics）", "-");
+
+var freshBoxBody = new StoneEngine.Physics.RigidBody2D();
+freshBoxBody.ColliderShape = StoneEngine.Physics.ColliderShapeType.Box;
+freshBoxBody.SyncColliderFromMirror();
+var freshCircleBody = new StoneEngine.Physics.RigidBody2D();
+freshCircleBody.ColliderShape = StoneEngine.Physics.ColliderShapeType.Circle;
+freshCircleBody.SyncColliderFromMirror();
+Check(freshBoxBody.BoxSize == new XnaVector2(100f, 100f) && MathF.Abs(freshCircleBody.CircleRadius - 100f) < 1e-4f,
+    "⑤ 首次确认形状（None→Box/Circle）不再用被清零的尺寸：BoxSize=100×100、CircleRadius=100",
+    $"box={freshBoxBody.BoxSize} r={freshCircleBody.CircleRadius}");
 
 var boxBody = new StoneEngine.Physics.RigidBody2D();
 boxBody.AddCollider(new StoneEngine.Physics.BoxCollider2D(24f, 12f).SetOffset(new XnaVector2(3f, -2f)));
@@ -14493,7 +14569,594 @@ try
     Check(bindTargets && bindIsBound,
         "GUIBIND 目标目录：TabControl 无 text / Button 有 text / NotWritable 排除 / IsTargetBound 大小写归一",
         $"targets={bindTargets} isBound={bindIsBound}");
+
+    // TrackBar / NumericUpDown 的 value 在绑定目录里必须显示「当前值」（不能沿用设计期的「初始值」），
+    // 且浮点脚本源写入整数 TrackBar.Value 前做四舍五入取整（否则 "0.5" 被 ParseInt 变成 0）。
+    bool tbValueListed = StoneEngine.GUI.GuiBindableTargets.For("TrackBar")
+        .Any(t => t.Key == "value" && t.Label == "当前值")
+        && StoneEngine.GUI.GuiBindableTargets.Label("TrackBar", "value") == "当前值"
+        && StoneEngine.GUI.GuiBindableTargets.For("NumericUpDown")
+            .Any(t => t.Key == "value" && t.Label == "当前值")
+        && StoneEngine.GUI.GuiBindableTargets.Label("HorizontalProgressBar", "value") == "当前值"
+        && StoneEngine.GUI.GuiBindableTargets.Label("Button", "text") == "文本";
+    bool tbFloatWrite = false;
+    string tbFloatDetail = "未执行";
+    try
+    {
+        var tbBar = new StoneEngine.GUI.Controls.TrackBar { Minimum = 0, Maximum = 100, TickFrequency = 1 };
+        StoneEngine.GUI.GuiPropertyDef tbValueDef =
+            StoneEngine.GUI.GuiPropertySchema.Find("TrackBar", "value")!;
+        bool ApplySource(object? src)
+        {
+            object? coerced = StoneEngine.GUI.GuiBindings.CoerceValueForTarget(tbValueDef, src);
+            if (!StoneEngine.GUI.GuiBindingValueFormat.TryFormat(coerced, null, out string s, out _)) return false;
+            tbValueDef.Apply(tbBar, s, null);
+            return true;
+        }
+        bool w1 = ApplySource(0.5f) && tbBar.Value == 1;       // 0.5 四舍五入 → 1（旧链路 ParseInt("0.5") 得 0）
+        bool w2 = ApplySource(2.6f) && tbBar.Value == 3;       // 2.6 → 3
+        bool w3 = ApplySource(7) && tbBar.Value == 7;          // 整数源保持精确
+        bool w4 = ApplySource(true) && tbBar.Value == 1;       // bool 源 → 1
+        tbFloatWrite = tbValueListed && w1 && w2 && w3 && w4;
+        tbFloatDetail = $"listed={tbValueListed} 0.5→{(w1 ? "1" : "X")} 2.6→{(w2 ? "3" : "X")} 7={w3} bool={w4}";
+    }
+    catch (Exception tbEx)
+    {
+        tbFloatDetail = tbEx.GetType().Name + ": " + tbEx.Message;
+    }
+    Check(tbFloatWrite, "GUIBIND TrackBar 当前值：绑定目录显示「当前值」+ 浮点/bool 源写入整数 Value 正确",
+        tbFloatDetail);
     Check(bindResolve, "GUIBIND 真实解析：节点→组件→[SceneProperty] 取值，改值后重新解析拿到新值", bindResolveDetail);
+
+    // —— ㉒+ GUI 脚本字段绑定源：@global: / @script: 路径、v6 模型往返、真实编译脚本解析、编辑态回退、热替换实例安全 ——
+    bool sbPathGlobal = StoneEngine.GUI.GuiBindingPath.TryParse(
+            "@global:BindProbeNs.FlowGlobal/Flow", out StoneEngine.GUI.GuiBindingPath? sbpGlobal, out _)
+        && sbpGlobal != null && sbpGlobal.Kind == StoneEngine.GUI.GuiBindingSourceKind.GlobalScriptField
+        && sbpGlobal.ScriptTypeFullName == "BindProbeNs.FlowGlobal" && sbpGlobal.PropertyName == "Flow"
+        && sbpGlobal.Nodes.Count == 0
+        && StoneEngine.GUI.GuiBindingPath.Normalize(sbpGlobal.ToText()) == "@global:BindProbeNs.FlowGlobal/Flow";
+    bool sbPathNodeAbs = StoneEngine.GUI.GuiBindingPath.TryParse(
+            "@script:/Hero/Sub/BindProbeNs.HeroScript/Speed", out StoneEngine.GUI.GuiBindingPath? sbpNode, out _)
+        && sbpNode != null && sbpNode.Kind == StoneEngine.GUI.GuiBindingSourceKind.NodeScriptField
+        && sbpNode.Absolute && sbpNode.Nodes.SequenceEqual(new[] { "Hero", "Sub" })
+        && sbpNode.ScriptTypeFullName == "BindProbeNs.HeroScript" && sbpNode.PropertyName == "Speed"
+        && sbpNode.ToText() == "@script:/Hero/Sub/BindProbeNs.HeroScript/Speed";
+    bool sbPathNodeRel = StoneEngine.GUI.GuiBindingPath.TryParse(
+            "@script:BindProbeNs.HeroScript/Speed", out StoneEngine.GUI.GuiBindingPath? sbpRel, out _)
+        && sbpRel != null && !sbpRel.Absolute && sbpRel.Nodes.Count == 0 && sbpRel.PropertyName == "Speed";
+    bool sbPathNorm = StoneEngine.GUI.GuiBindingPath.Normalize("  @script:\\Hero//BindProbeNs.HeroScript/Speed  ")
+            == "@script:/Hero/BindProbeNs.HeroScript/Speed"
+        && StoneEngine.GUI.GuiBindingPath.Normalize("@global: BindProbeNs.FlowGlobal / Flow ")
+            == "@global:BindProbeNs.FlowGlobal/Flow";
+    bool sbPathBad = !StoneEngine.GUI.GuiBindingPath.TryParse("@global:OnlyType", out _, out _)
+        && !StoneEngine.GUI.GuiBindingPath.TryParse("@script:OnlyType", out _, out _)
+        && !StoneEngine.GUI.GuiBindingPath.TryParse("@script:/Hero/A B", out _, out _)
+        && !StoneEngine.GUI.GuiBindingPath.TryParse("", out _, out _);
+
+    var sbAsset = new StoneEngine.GUI.GuiTreeAsset
+    {
+        Name = "SbBind",
+        DesignWidth = 200,
+        DesignHeight = 100,
+        Root = StoneEngine.GUI.GuiNodeData.Create("Panel", 0, 0, 200, 100),
+    };
+    var sbLabel = StoneEngine.GUI.GuiNodeData.Create("Label", 0, 0, 120, 20);
+    sbLabel.Bindings = new List<StoneEngine.GUI.GuiBinding>
+    {
+        new() { Target = "text", Path = "@global:BindProbeNs.FlowGlobal/Flow", Format = "流速 {0:0.##}" },
+    };
+    var sbBar = StoneEngine.GUI.GuiNodeData.Create("TrackBar", 0, 0, 120, 20);
+    sbBar.Bindings = new List<StoneEngine.GUI.GuiBinding>
+    {
+        new() { Target = "value", Path = "@script:/Hero/BindProbeNs.HeroScript/Speed" },
+    };
+    sbAsset.Root!.Children.Add(sbLabel);
+    sbAsset.Root.Children.Add(sbBar);
+    string sbJson = StoneEngine.GUI.GuiTreeSerializer.ToJson(sbAsset);
+    StoneEngine.GUI.GuiTreeAsset? sbBack = StoneEngine.GUI.GuiTreeSerializer.FromJson(sbJson);
+    StoneEngine.GUI.GuiBinding? sbBackB0 = sbBack?.Root?.Children[0].Bindings?[0];
+    StoneEngine.GUI.GuiBinding? sbBackB1 = sbBack?.Root?.Children[1].Bindings?[0];
+    bool sbModelRound = sbBack != null && sbBack.Version == 6 && sbBackB0 != null && sbBackB1 != null
+        && sbBackB0.Path == "@global:BindProbeNs.FlowGlobal/Flow" && sbBackB0.Format == "流速 {0:0.##}"
+        && sbBackB1.Path == "@script:/Hero/BindProbeNs.HeroScript/Speed" && sbBackB1.Format == null;
+    StoneEngine.GUI.GuiBinding sbClonedB = sbBackB0!.Clone();
+    bool sbCloneSame = sbClonedB.SameAs(sbBackB0) && !ReferenceEquals(sbClonedB, sbBackB0);
+    sbClonedB.Path = "@global:Other/Field";
+    bool sbCloneDiff = !sbClonedB.SameAs(sbBackB0) && sbBackB0.Path == "@global:BindProbeNs.FlowGlobal/Flow";
+
+    bool sbResolveOk = false;
+    bool sbFallbackOk = false;
+    bool sbErrorsOk = false;
+    bool sbComponentCoexist = false;
+    string sbResolveDetail = "未执行";
+    try
+    {
+        var sbCompiler = new StoneEngine.Script.ScriptCompiler();
+        var sbUnits = new List<StoneEngine.Script.ScriptSourceUnit>
+        {
+            new StoneEngine.Script.ScriptSourceUnit("BindProbe.cs", @"
+using StoneEngine.Script;
+using StoneEngine.Script.API;
+namespace BindProbeNs
+{
+    public sealed class FlowGlobal : Script
+    {
+        [ScriptField] public float Flow = 1.5f;
+        [ScriptField] public string Label = ""全局"";
+        [ScriptField] private float Hidden = 9f;
+        protected override void OnUpdate(float dt) { }
+    }
+    public sealed class HeroScript : ScriptBehaviour
+    {
+        [ScriptField] public float Speed = 2500f;
+        [ScriptField] public int Level = 3;
+        protected override void OnUpdate(float dt) { }
+    }
+}"),
+        };
+        StoneEngine.Script.ScriptCompilation sbCompilation = sbCompiler.CompileFromMemory(sbUnits);
+        if (!sbCompilation.Success || sbCompilation.PeBytes == null)
+        {
+            sbResolveDetail = "脚本编译失败：" + string.Join("; ",
+                sbCompilation.Errors.Select(e => e.ErrorCode + " " + e.Message));
+        }
+        else
+        {
+            var sbAlc = new System.Runtime.Loader.AssemblyLoadContext("SbBindProbe", isCollectible: true);
+            System.Reflection.Assembly sbAsm;
+            using (var sbMs = new System.IO.MemoryStream(sbCompilation.PeBytes))
+                sbAsm = sbAlc.LoadFromStream(sbMs);
+            Type sbGlobalType = sbAsm.GetType("BindProbeNs.FlowGlobal", throwOnError: true)!;
+            Type sbBehType = sbAsm.GetType("BindProbeNs.HeroScript", throwOnError: true)!;
+
+            var sbGlobalObj = (StoneEngine.Script.API.Script)System.Activator.CreateInstance(sbGlobalType)!;
+            var sbBehObj = (StoneEngine.Script.API.ScriptBehaviour)System.Activator.CreateInstance(sbBehType)!;
+            var sbGlobals = new List<StoneEngine.Script.API.Script> { sbGlobalObj };
+
+            // 挂载到节点：root("Root") → Hero("Hero") → Sub("Sub")；Hero 节点带 ScriptComponent 配置。
+            var sbRoot = new StoneEngine.Nodes.Node("Root");
+            var sbHero = new StoneEngine.Nodes.Node("Hero");
+            var sbSub = new StoneEngine.Nodes.Node("Sub");
+            sbRoot.AddChild(sbHero);
+            sbHero.AddChild(sbSub);
+            var sbSc = sbHero.AddComponent<StoneEngine.Script.API.ScriptComponent>();
+            sbSc.ScriptTypeFullName = "BindProbeNs.HeroScript";
+            sbSc.ScriptFieldValues = new Dictionary<string, System.Text.Json.JsonElement?>
+            {
+                ["Speed"] = System.Text.Json.JsonDocument.Parse("123.5").RootElement.Clone(),
+            };
+
+            // 可变的「当前实例」槽：模拟节点脚本首次运行挂载实例、以及热重载后换实例。
+            StoneEngine.Script.API.ScriptBehaviour? sbLiveSlot = null;
+            var sbSource = new StoneEngine.GUI.ScriptBindingSource(
+                () => sbGlobals.ToArray(),
+                (typeName, node) => ReferenceEquals(node, sbHero)
+                    && typeName == "BindProbeNs.HeroScript" ? sbLiveSlot : null,
+                () => new[] { sbGlobalType, sbBehType });
+            var sbProvider = new StoneEngine.GUI.DefaultGuiBindingSource(sbSource);
+
+            // 1) 全局脚本字段：直接解析活实例，字段值变化后再次解析拿到新值
+            bool sbParsedG = StoneEngine.GUI.GuiBindingPath.TryParse(
+                "@global:BindProbeNs.FlowGlobal/Flow", out StoneEngine.GUI.GuiBindingPath? sbPathG, out _);
+            bool sbG1 = sbParsedG && sbProvider.TryResolve(sbSub, sbPathG!, out object? sbValG1, out _)
+                        && (sbValG1 is float f1 && Math.Abs(f1 - 1.5f) < 0.001f);
+            sbGlobalType.GetField("Flow")!.SetValue(sbGlobalObj, 2.75f);
+            bool sbG2 = sbProvider.TryResolve(sbSub, sbPathG!, out object? sbValG2, out _)
+                        && (sbValG2 is float f2 && Math.Abs(f2 - 2.75f) < 0.001f);
+            // 组件路径与脚本路径共存于同一组合解析器（默认 Provider = null 时也走组合源）
+            sbHero.GetComponent<StoneEngine.Script.API.ScriptComponent>()!.UserTag = "共存";
+            bool sbParsedComp = StoneEngine.GUI.GuiBindingPath.TryParse(
+                "ScriptComponent/UserTag", out StoneEngine.GUI.GuiBindingPath? sbPathComp, out _);
+            sbComponentCoexist = sbParsedComp && sbProvider.TryResolve(sbHero, sbPathComp!, out object? sbValC, out _)
+                && Equals(sbValC, "共存");
+
+            // 2) 节点脚本：编辑态无活实例 → 回退场景配置值；无配置值字段 → 返回 true + null（暂无值，不报错）
+            sbLiveSlot = null;
+            bool sbParsedN = StoneEngine.GUI.GuiBindingPath.TryParse(
+                "@script:/Hero/BindProbeNs.HeroScript/Speed", out StoneEngine.GUI.GuiBindingPath? sbPathN, out _);
+            bool sbParsedLvl = StoneEngine.GUI.GuiBindingPath.TryParse(
+                "@script:/Hero/BindProbeNs.HeroScript/Level", out StoneEngine.GUI.GuiBindingPath? sbPathLvl, out _);
+            bool sbEditCfg = sbParsedN && sbProvider.TryResolve(sbSub, sbPathN!, out object? sbCfgVal, out string? sbCfgErr)
+                            && sbCfgErr == null && (sbCfgVal is float sf && Math.Abs(sf - 123.5f) < 0.001f);
+            bool sbEditNoCfg = sbParsedLvl && sbProvider.TryResolve(sbSub, sbPathLvl!, out object? sbNoCfgVal,
+                                    out string? sbNoCfgErr) && sbNoCfgVal == null && sbNoCfgErr == null;
+            // 相对路径（相对挂载节点 sbHero 本身）：@script:类型/字段
+            bool sbParsedRel = StoneEngine.GUI.GuiBindingPath.TryParse(
+                "@script:BindProbeNs.HeroScript/Speed", out StoneEngine.GUI.GuiBindingPath? sbPathRel, out _);
+            bool sbRelCfg = sbParsedRel && sbProvider.TryResolve(sbHero, sbPathRel!, out object? sbRelVal, out _)
+                            && (sbRelVal is float rf && Math.Abs(rf - 123.5f) < 0.001f);
+
+            // 3) 节点脚本运行态：活实例优先（不读场景配置值），换实例（模拟热重载/重进场景）立即读新实例
+            sbLiveSlot = sbBehObj;
+            bool sbRunLive = sbParsedN && sbProvider.TryResolve(sbSub, sbPathN!, out object? sbLiveVal1, out _)
+                             && (sbLiveVal1 is float lv1 && Math.Abs(lv1 - 2500f) < 0.001f);
+            sbBehType.GetField("Speed")!.SetValue(sbLiveSlot, 777f);
+            var sbBehObj2 = (StoneEngine.Script.API.ScriptBehaviour)System.Activator.CreateInstance(sbBehType)!;
+            sbBehType.GetField("Speed")!.SetValue(sbBehObj2, 42f);
+            sbLiveSlot = sbBehObj2;
+            bool sbHotSwap = sbParsedN && sbProvider.TryResolve(sbSub, sbPathN!, out object? sbLiveVal2, out _)
+                             && (sbLiveVal2 is float lv2 && Math.Abs(lv2 - 42f) < 0.001f) && !Equals(sbBehObj, sbBehObj2)
+                             && sbRunLive;
+            sbFallbackOk = sbEditCfg && sbEditNoCfg && sbRelCfg;
+
+            // 4) 负向分支：私有 [ScriptField]、不存在字段、未挂载该脚本、未加载的全局脚本 → false + 非空中文原因
+            bool sbPrivBad = StoneEngine.GUI.GuiBindingPath.TryParse(
+                    "@global:BindProbeNs.FlowGlobal/Hidden", out StoneEngine.GUI.GuiBindingPath? sbpPriv, out _)
+                && !sbProvider.TryResolve(sbHero, sbpPriv!, out _, out string? sbPrivErr) && !string.IsNullOrEmpty(sbPrivErr);
+            bool sbNoField = StoneEngine.GUI.GuiBindingPath.TryParse(
+                    "@script:/Hero/BindProbeNs.HeroScript/NoSuchField", out StoneEngine.GUI.GuiBindingPath? sbpNoF, out _)
+                && !sbProvider.TryResolve(sbHero, sbpNoF!, out _, out string? sbNoFErr) && !string.IsNullOrEmpty(sbNoFErr);
+            bool sbWrongType = StoneEngine.GUI.GuiBindingPath.TryParse(
+                    "@script:/Hero/BindProbeNs.OtherScript/Speed", out StoneEngine.GUI.GuiBindingPath? sbpWt, out _)
+                && !sbProvider.TryResolve(sbHero, sbpWt!, out _, out string? sbWtErr) && !string.IsNullOrEmpty(sbWtErr);
+            bool sbNoNode = StoneEngine.GUI.GuiBindingPath.TryParse(
+                    "@script:/NoSuchNode/BindProbeNs.HeroScript/Speed", out StoneEngine.GUI.GuiBindingPath? sbpNn, out _)
+                && !sbProvider.TryResolve(sbHero, sbpNn!, out _, out string? sbNnErr) && !string.IsNullOrEmpty(sbNnErr);
+            bool sbGlobalMissing = StoneEngine.GUI.GuiBindingPath.TryParse(
+                    "@global:BindProbeNs.NotLoaded/Flow", out StoneEngine.GUI.GuiBindingPath? sbpGm, out _)
+                && !sbProvider.TryResolve(sbHero, sbpGm!, out _, out string? sbGmErr) && !string.IsNullOrEmpty(sbGmErr);
+
+            // 5) 数值格式化 → 字符串目标可用；Vector3 也可格式化
+            bool sbFmtFlow = StoneEngine.GUI.GuiBindingValueFormat.TryFormat(2.75f, "流速 {0:0.##}",
+                out string sbFmtText, out _) && sbFmtText == "流速 2.75";
+            sbResolveOk = sbG1 && sbG2 && sbRunLive && sbHotSwap && sbFmtFlow;
+            sbErrorsOk = sbPrivBad && sbNoField && sbWrongType && sbNoNode && sbGlobalMissing;
+            sbResolveDetail = $"global({sbG1}/{sbG2}) editFallback=({sbEditCfg}/{sbEditNoCfg}/{sbRelCfg}) " +
+                              $"live=({sbRunLive}/{sbHotSwap}) fmt={sbFmtFlow} cfg={sbComponentCoexist}";
+        }
+    }
+    catch (Exception sbEx)
+    {
+        sbResolveDetail = sbEx.GetType().Name + ": " + sbEx.Message;
+    }
+
+    Check(sbPathGlobal && sbPathNodeAbs && sbPathNodeRel && sbPathNorm && sbPathBad,
+        "GUIBIND 脚本路径：@global 与 @script 绝对/相对/归一化/往返/非法拒绝",
+        $"g={sbPathGlobal} abs={sbPathNodeAbs} rel={sbPathNodeRel} norm={sbPathNorm} bad={sbPathBad}");
+    Check(sbModelRound && sbCloneSame && sbCloneDiff,
+        "GUIBIND 脚本模型：v6 落盘往返（含 Format）/ Clone 深拷贝 / SameAs 感知路径变化",
+        $"round={sbModelRound} same={sbCloneSame} diff={sbCloneDiff}");
+    Check(sbResolveOk && sbFallbackOk && sbErrorsOk && sbComponentCoexist,
+        "GUIBIND 脚本解析：全局活实例/节点活实例优先/热换实例跟随/编辑态配置回退/负向报错/组件源共存",
+        $"global+live={sbResolveOk} fallback={sbFallbackOk} errors={sbErrorsOk} coexist={sbComponentCoexist} | {sbResolveDetail}");
+
+    // ======================================================================
+    // TWBIND —— 独立新功能「双向数据源绑定」（与旧 GUIBIND 互不共用状态/引擎）
+    // ======================================================================
+    bool twConvertOk = false;
+    bool twScaleTwoWay = false;
+    bool twLoopGuard = false;
+    bool twTextRules = false;
+    bool twNodeStructDesign = false;
+    string twDetail = "未执行";
+    string twLoopDetail = "未执行";
+    try
+    {
+        // ① 转换器矩阵（严格拒写/四舍五入/Vector/集合）
+        bool twbC1 = StoneEngine.GUI.TwoWayValueConverter.TryConvertToSource("12.5", typeof(float), null,
+            out object? cv1, out _) && cv1 is float cf1 && Math.Abs(cf1 - 12.5f) < 1e-4f;
+        bool twbC2 = !StoneEngine.GUI.TwoWayValueConverter.TryConvertToSource("abc", typeof(float), null, out _, out _);
+        bool twbC3 = !StoneEngine.GUI.TwoWayValueConverter.TryConvertToSource("", typeof(int), null, out _, out _);
+        bool twbC4 = !StoneEngine.GUI.TwoWayValueConverter.TryConvertToSource("99999999999999", typeof(int), null, out _, out _);
+        bool twbC5 = !StoneEngine.GUI.TwoWayValueConverter.TryConvertToSource(double.NaN, typeof(int), null, out _, out _);
+        bool twbC6 = StoneEngine.GUI.TwoWayValueConverter.TryConvertToSource(1.6f, typeof(int), null,
+            out object? cv6, out _) && cv6 is int ci6 && ci6 == 2;
+        bool twbC7 = StoneEngine.GUI.TwoWayValueConverter.TryConvertFromSource(new Microsoft.Xna.Framework.Point(3, 4),
+            typeof(Microsoft.Xna.Framework.Vector2), null, out object? cv7, out _)
+            && cv7 is Microsoft.Xna.Framework.Vector2 v27 && v27.X == 3f && v27.Y == 4f;
+        bool twbC8 = StoneEngine.GUI.TwoWayValueConverter.TryFlattenCollection(new[] { "a", "b" }, null,
+            out List<object?> flat8, out _) && flat8.Count == 2
+            && StoneEngine.GUI.TwoWayValueConverter.TryBuildSourceCollection(
+                new List<object?> { "x", "y", "z" }, typeof(string[]), out object? arr8, out _)
+            && arr8 is string[] sa8 && sa8.Length == 3 && sa8[2] == "z"
+            && StoneEngine.GUI.TwoWayValueConverter.TryBuildSourceCollection(
+                new List<object?> { "3", 4 }, typeof(List<int>), out object? lst8, out _)
+            && lst8 is List<int> li8 && li8.Count == 2 && li8[0] == 3 && li8[1] == 4;
+        twConvertOk = twbC1 && twbC2 && twbC3 && twbC4 && twbC5 && twbC6 && twbC7 && twbC8;
+
+        // ② 真实 Roslyn 编译测试脚本（含全局脚本与节点脚本）
+        var twComp = new StoneEngine.Script.ScriptCompiler().CompileFromMemory(
+            new List<StoneEngine.Script.ScriptSourceUnit>
+            {
+                new StoneEngine.Script.ScriptSourceUnit("TwProbe.cs", @"
+using StoneEngine.Script;
+using StoneEngine.Script.API;
+namespace TwProbeNs
+{
+    public sealed class TwGlobal : Script
+    {
+        [ScriptField] public float Rate = 1f;
+        [ScriptField] public float Amount = 12.5f;
+        protected override void OnUpdate(float dt) { }
+    }
+    public sealed class TwHero : ScriptBehaviour
+    {
+        [ScriptField] public float Speed = 15f;
+        [ScriptField] public Microsoft.Xna.Framework.Vector2 Move = new Microsoft.Xna.Framework.Vector2(10, 20);
+        protected override void OnUpdate(float dt) { }
+    }
+}"),
+            });
+        if (!twComp.Success || twComp.PeBytes == null)
+            throw new InvalidOperationException("TWBIND 脚本编译失败：" +
+                string.Join(";", twComp.Errors.Select(e => e.ErrorCode + ":" + e.Message)));
+
+        var twAlc = new System.Runtime.Loader.AssemblyLoadContext("TwProbeAlc", isCollectible: true);
+        System.Reflection.Assembly twAsm;
+        using (var ms = new System.IO.MemoryStream(twComp.PeBytes)) twAsm = twAlc.LoadFromStream(ms);
+        Type twGlobalType = twAsm.GetType("TwProbeNs.TwGlobal", true)!;
+        Type twHeroType = twAsm.GetType("TwProbeNs.TwHero", true)!;
+        var twGlobalObj = (StoneEngine.Script.API.Script)Activator.CreateInstance(twGlobalType)!;
+        System.Reflection.FieldInfo twRateField = twGlobalType.GetField("Rate")!;
+
+        var savedGProvider = StoneEngine.GUI.TwoWayDataSources.GlobalScriptsProvider;
+        var savedBResolver = StoneEngine.GUI.TwoWayDataSources.BehaviourResolver;
+        var savedBTypes = StoneEngine.GUI.TwoWayDataSources.BehaviourTypesProvider;
+        var savedDesignHook = StoneEngine.GUI.TwoWayDataSources.IsDesignTimeOverride;
+        try
+        {
+            StoneEngine.GUI.TwoWayDataSources.GlobalScriptsProvider =
+                () => new StoneEngine.Script.API.Script[] { twGlobalObj };
+            StoneEngine.GUI.TwoWayDataSources.BehaviourTypesProvider = () => new[] { twHeroType };
+
+            // ② Scale/Offset 双向：TrackBar(0~100) ↔ 源 Rate(0~2)，Scale=50（控件=源×50，源=(控件)/50）
+            var twBar = new StoneEngine.GUI.Controls.TrackBar { Minimum = 0, Maximum = 100, TickFrequency = 1 };
+            var twScaleBind = new StoneEngine.GUI.TwoWayDataBinding
+            {
+                Target = "value", SourceKind = StoneEngine.GUI.TwoWaySourceKind.GlobalScriptField,
+                SourceKey = twGlobalType.FullName!, Member = "Rate",
+                Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay, Scale = 50.0,
+            };
+            using (var twSession = new StoneEngine.GUI.TwoWayBindingSession(twBar, twScaleBind, () => null))
+            {
+                twSession.Tick();
+                bool initPull = twBar.Value == 50;
+                twBar.Value = 75; // 模拟用户拖动（不在代码写入抑制区 → 触发回写）
+                twSession.Tick();
+                float afterDragRate = (float)twRateField.GetValue(twGlobalObj)!;
+                bool userToSource = Math.Abs(afterDragRate - 1.5f) < 1e-4f && twBar.Value == 75;
+                twSession.Tick(); // 再 Tick 不应把 75 拉走
+                bool staysAfterWrite = twBar.Value == 75 && Math.Abs((float)twRateField.GetValue(twGlobalObj)! - 1.5f) < 1e-4f;
+                twRateField.SetValue(twGlobalObj, 0.5f); // 源外部改变
+                twSession.Tick();
+                bool pullBack = twBar.Value == 25;
+                twScaleTwoWay = initPull && userToSource && staysAfterWrite && pullBack;
+            }
+
+            // ③ 防回环（命名代码对象源 ↔ NumericUpDown / CheckBox）
+            var twVm = new TwVmProbe { Rate = 4f, Flag = true, Amount = 12.5f };
+            StoneEngine.GUI.TwoWayDataSources.Register("TwVm", twVm);
+            try
+            {
+                var twNum = new StoneEngine.GUI.Controls.NumericUpDown();
+                var numBind = new StoneEngine.GUI.TwoWayDataBinding
+                {
+                    Target = "value", SourceKind = StoneEngine.GUI.TwoWaySourceKind.NamedObject,
+                    SourceKey = "TwVm", Member = "Rate", Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay,
+                };
+                twVm.RateWrites = 0; twVm.FlagWrites = 0;
+                using (var numSession = new StoneEngine.GUI.TwoWayBindingSession(twNum, numBind, () => null))
+                {
+                    numSession.Tick();
+                    numSession.Tick(); // 空转第 2 帧：代码写入引发的事件若残留标志，这里会误写源
+                    bool pullNoWriteBack = twNum.Value == 4m && twVm.RateWrites == 0;
+                    twNum.Value = 9m; // 用户改
+                    numSession.Tick();
+                    bool oneWrite = Math.Abs(twVm.Rate - 9f) < 1e-4f && twVm.RateWrites == 1;
+                    for (int k = 0; k < 6; k++) numSession.Tick();
+                    bool stableNoLoop = twVm.RateWrites == 1 && twNum.Value == 9m;
+
+                    var cb = new StoneEngine.GUI.Controls.CheckBox();
+                    var cbBind = new StoneEngine.GUI.TwoWayDataBinding
+                    {
+                        Target = "checked", SourceKind = StoneEngine.GUI.TwoWaySourceKind.NamedObject,
+                        SourceKey = "TwVm", Member = "Flag", Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay,
+                    };
+                    using (var cbSession = new StoneEngine.GUI.TwoWayBindingSession(cb, cbBind, () => null))
+                    {
+                        cbSession.Tick();
+                        bool cbInit = cb.Checked && twVm.FlagWrites == 0;
+                        cb.Checked = false; // 用户勾选切换
+                        cbSession.Tick();
+                        bool cbBack = !twVm.Flag && twVm.FlagWrites == 1;
+                        twLoopGuard = pullNoWriteBack && oneWrite && stableNoLoop && cbInit && cbBack;
+                        twLoopDetail = $"pullNoWriteBack={pullNoWriteBack} oneWrite={oneWrite} stable={stableNoLoop} cbInit={cbInit} cbBack={cbBack} rateWrites={twVm.RateWrites} flagWrites={twVm.FlagWrites} numVal={twNum.Value} cbChecked={cb.Checked}";
+                    }
+                }
+
+                // ④ 文本规则：PropertyChanged 半成品拒写 + 保留用户输入格式；Default 失焦提交
+                var tb1 = new StoneEngine.GUI.Controls.TextBox();
+                var tbBind1 = new StoneEngine.GUI.TwoWayDataBinding
+                {
+                    Target = "text", SourceKind = StoneEngine.GUI.TwoWaySourceKind.NamedObject,
+                    SourceKey = "TwVm", Member = "Amount",
+                    Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay, Trigger = StoneEngine.GUI.TwoWayUpdateTrigger.PropertyChanged,
+                };
+                using (var twbS1 = new StoneEngine.GUI.TwoWayBindingSession(tb1, tbBind1, () => null))
+                {
+                    twbS1.Tick();
+                    bool initText = tb1.Text == "12.5";
+                    tb1.Text = "abc"; // 非法文本
+                    twbS1.Tick();
+                    bool rejectBad = Math.Abs(twVm.Amount - 12.5f) < 1e-4f && tb1.Text == "abc";
+                    tb1.Text = "33.5";
+                    twbS1.Tick();
+                    bool acceptGood = Math.Abs(twVm.Amount - 33.5f) < 1e-4f;
+                    tb1.Text = "44.50"; // 用户格式带尾零
+                    twbS1.Tick();
+                    bool keepFormat = Math.Abs(twVm.Amount - 44.5f) < 1e-4f && tb1.Text == "44.50";
+
+                    // Default（文本失焦才提交）
+                    twVm.Amount = 5f;
+                    var tb2 = new StoneEngine.GUI.Controls.TextBox();
+                    var tbBind2 = new StoneEngine.GUI.TwoWayDataBinding
+                    {
+                        Target = "text", SourceKind = StoneEngine.GUI.TwoWaySourceKind.NamedObject,
+                        SourceKey = "TwVm", Member = "Amount",
+                        Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay, Trigger = StoneEngine.GUI.TwoWayUpdateTrigger.Default,
+                    };
+                    using (var twbS2 = new StoneEngine.GUI.TwoWayBindingSession(tb2, tbBind2, () => null))
+                    {
+                        twbS2.Tick(); // tb2.Text == "5"
+                        tb2.SetFocus(); // HasFocus = true，进入输入态
+                        tb2.Text = "66.5";
+                        twbS2.Tick();
+                        bool notYetOnTyping = Math.Abs(twVm.Amount - 5f) < 1e-4f && tb2.Text == "66.5";
+                        tb2.LoseFocus(); // 触发 ExitInputState → 提交
+                        twbS2.Tick();
+                        bool commitOnBlur = Math.Abs(twVm.Amount - 66.5f) < 1e-4f && tb2.Text == "66.5";
+                        twTextRules = initText && rejectBad && acceptGood && keepFormat && notYetOnTyping && commitOnBlur;
+                    }
+                }
+            }
+            finally
+            {
+                StoneEngine.GUI.TwoWayDataSources.Unregister("TwVm");
+            }
+
+            // ⑤ 节点脚本：绝对节点路径 + Vector2 struct 子成员写回 + 编辑态写保护 + 热换实例跟随
+            var nRoot = new StoneEngine.Nodes.Node("Root");
+            var nHero = new StoneEngine.Nodes.Node("Hero");
+            var nSub = new StoneEngine.Nodes.Node("Sub");
+            nRoot.AddChild(nHero);
+            nHero.AddChild(nSub);
+            var heroObj1 = (StoneEngine.Script.API.ScriptBehaviour)Activator.CreateInstance(twHeroType)!;
+            StoneEngine.Script.API.ScriptBehaviour? liveHeroSlot = heroObj1;
+            StoneEngine.GUI.TwoWayDataSources.BehaviourResolver =
+                (typeName, node) => ReferenceEquals(node, nHero) && typeName == twHeroType.FullName ? liveHeroSlot : null;
+
+            var heroBar = new StoneEngine.GUI.Controls.TrackBar { Minimum = 0, Maximum = 100, TickFrequency = 1 };
+            var nodeBind = new StoneEngine.GUI.TwoWayDataBinding
+            {
+                Target = "value", SourceKind = StoneEngine.GUI.TwoWaySourceKind.NodeScriptField,
+                SourceKey = twHeroType.FullName!, Member = "Speed", NodePath = "/Hero",
+                Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay,
+            };
+            using (var heroSession = new StoneEngine.GUI.TwoWayBindingSession(heroBar, nodeBind, () => nSub))
+            {
+                heroSession.Tick(); // Speed 初值 15 → bar 15
+                bool initNode = heroBar.Value == 15;
+                heroBar.Value = 30;
+                heroSession.Tick();
+                bool nodeBack = (float)twHeroType.GetField("Speed")!.GetValue(heroObj1)! == 30f;
+
+                // Vector2 struct 子成员 Move.X 写回
+                var vecBar = new StoneEngine.GUI.Controls.TrackBar { Minimum = 0, Maximum = 100, TickFrequency = 1 };
+                var vecBind = nodeBind.Clone();
+                vecBind.Member = "Move.X";
+                using (var vecSession = new StoneEngine.GUI.TwoWayBindingSession(vecBar, vecBind, () => nSub))
+                {
+                    vecSession.Tick(); // Move.X = 10
+                    bool vecInit = vecBar.Value == 10;
+                    vecBar.Value = 25;
+                    vecSession.Tick();
+                    var mv = (Microsoft.Xna.Framework.Vector2)twHeroType.GetField("Move")!.GetValue(heroObj1)!;
+                    bool vecWrite = Math.Abs(mv.X - 25f) < 1e-4f && Math.Abs(mv.Y - 20f) < 1e-4f;
+
+                    // 编辑态禁写源（源→控件仍生效）
+                    StoneEngine.GUI.TwoWayDataSources.IsDesignTimeOverride = _ => true;
+                    heroBar.Value = 50;
+                    heroSession.Tick();
+                    bool blockedInDesign = (float)twHeroType.GetField("Speed")!.GetValue(heroObj1)! == 30f;
+                    twHeroType.GetField("Speed")!.SetValue(heroObj1, 7f);
+                    heroSession.Tick();
+                    bool designPullStillWorks = heroBar.Value == 7;
+                    StoneEngine.GUI.TwoWayDataSources.IsDesignTimeOverride = null;
+
+                    // 热换实例：同一 session 立即读到新实例，且回写只进新实例
+                    var heroObj2 = (StoneEngine.Script.API.ScriptBehaviour)Activator.CreateInstance(twHeroType)!;
+                    twHeroType.GetField("Speed")!.SetValue(heroObj2, 88f);
+                    liveHeroSlot = heroObj2;
+                    heroSession.Tick();
+                    bool hotSwapRead = heroBar.Value == 88;
+                    heroBar.Value = 90;
+                    heroSession.Tick();
+                    bool hotSwapWrite = (float)twHeroType.GetField("Speed")!.GetValue(heroObj2)! == 90f
+                        && (float)twHeroType.GetField("Speed")!.GetValue(heroObj1)! == 7f;
+
+                    twNodeStructDesign = initNode && nodeBack && vecInit && vecWrite
+                        && blockedInDesign && designPullStillWorks && hotSwapRead && hotSwapWrite;
+                    if (!twNodeStructDesign)
+                        twDetail = $"node(init={initNode},back={nodeBack}) vec({vecInit}/{vecWrite}) " +
+                                   $"design({blockedInDesign}/{designPullStillWorks}) hot({hotSwapRead}/{hotSwapWrite})";
+                }
+            }
+        }
+        finally
+        {
+            StoneEngine.GUI.TwoWayDataSources.GlobalScriptsProvider = savedGProvider;
+            StoneEngine.GUI.TwoWayDataSources.BehaviourResolver = savedBResolver;
+            StoneEngine.GUI.TwoWayDataSources.BehaviourTypesProvider = savedBTypes;
+            StoneEngine.GUI.TwoWayDataSources.IsDesignTimeOverride = savedDesignHook;
+        }
+    }
+    catch (Exception twEx)
+    {
+        twDetail = twEx.GetType().Name + ": " + twEx.Message;
+    }
+
+    Check(twConvertOk, "TWBIND 转换矩阵：严格拒写/四舍五入/范围拦截/Vector2 互转/集合重建", $"ok={twConvertOk}");
+    Check(twScaleTwoWay, "TWBIND Scale 双向：TrackBar(0~100) ↔ float 流速双向映射且不回拉", $"ok={twScaleTwoWay}");
+    Check(twLoopGuard, "TWBIND 防回环：命名对象源双向，代码写控件不回写源、用户写源只一次、CheckBox 双向", twLoopDetail);
+    Check(twTextRules, "TWBIND 文本回写：半成品拒写不顶文本/合法值写源/尾零格式保留/失焦提交", $"ok={twTextRules}");
+    Check(twNodeStructDesign, "TWBIND 节点脚本：节点路径/Vector2 子成员 struct 写回/编辑态禁写/热换实例跟随",
+        twNodeStructDesign ? "ok=True" : twDetail);
+
+    // ⑥ 持久化、深拷贝与旧「数据绑定」完全隔离
+    bool twJsonOk = false;
+    string twJsonDetail = "";
+    try
+    {
+        var twAsset = new StoneEngine.GUI.GuiTreeAsset
+        {
+            Name = "TwAsset", DesignWidth = 200, DesignHeight = 100,
+            Root = StoneEngine.GUI.GuiNodeData.Create("Panel", 0, 0, 200, 100),
+        };
+        var twNode = StoneEngine.GUI.GuiNodeData.Create("TrackBar", 0, 0, 120, 24);
+        twNode.Bindings = new List<StoneEngine.GUI.GuiBinding>
+        {
+            new() { Target = "text", Path = "/OldComp/Label" }, // 旧数据绑定字段
+        };
+        twNode.TwoWayBindings = new List<StoneEngine.GUI.TwoWayDataBinding>
+        {
+            new()
+            {
+                Target = "value", SourceKind = StoneEngine.GUI.TwoWaySourceKind.GlobalScriptField,
+                SourceKey = "TwProbeNs.TwGlobal", Member = "Rate", Mode = StoneEngine.GUI.TwoWayBindingMode.TwoWay,
+                Trigger = StoneEngine.GUI.TwoWayUpdateTrigger.LostFocus, Scale = 50, Offset = 2, NodePath = "/Hero",
+            },
+        };
+        twAsset.Root!.Children.Add(twNode);
+        string twJson = StoneEngine.GUI.GuiTreeSerializer.ToJson(twAsset);
+        var twBack = StoneEngine.GUI.GuiTreeSerializer.FromJson(twJson);
+        StoneEngine.GUI.GuiNodeData? backNode = twBack?.Root?.Children[0];
+        StoneEngine.GUI.TwoWayDataBinding? tb0 = backNode?.TwoWayBindings?[0];
+        bool fieldsOk = twBack != null && twBack.Version == 6 && tb0 != null
+            && tb0.Mode == StoneEngine.GUI.TwoWayBindingMode.TwoWay
+            && tb0.Trigger == StoneEngine.GUI.TwoWayUpdateTrigger.LostFocus
+            && tb0.Scale == 50.0 && tb0.Offset == 2.0 && tb0.NodePath == "/Hero"
+            && twJson.Contains("\"twoWayBindings\"") && twJson.Contains("\"mode\": \"TwoWay\"")
+            && backNode!.Bindings is { Count: 1 } && backNode.Bindings[0].Path == "/OldComp/Label";
+        var clonedTw = backNode!.Clone();
+        clonedTw.TwoWayBindings![0].Scale = 99;
+        bool cloneIndependent = backNode.TwoWayBindings![0].Scale == 50.0;
+        bool isolatedEngines = !StoneEngine.GUI.GuiBindings.IsTargetBound(backNode, "value")
+            && StoneEngine.GUI.TwoWayDataBindingEngine.IsTargetBound(backNode, "value")
+            && StoneEngine.GUI.GuiBindings.IsTargetBound(backNode, "text")
+            && !StoneEngine.GUI.TwoWayDataBindingEngine.IsTargetBound(backNode, "text");
+
+        // 旧 v6 JSON（没有 twoWayBindings 键）兼容
+        string legacyJson = "{\"version\":6,\"name\":\"Legacy\",\"designWidth\":200,\"designHeight\":100,\"root\":{\"type\":\"Panel\",\"name\":\"R\",\"width\":200,\"height\":100}}";
+        var legacyBack = StoneEngine.GUI.GuiTreeSerializer.FromJson(legacyJson);
+        bool legacyOk = legacyBack?.Root != null && legacyBack.Root.TwoWayBindings == null;
+        twJsonOk = fieldsOk && cloneIndependent && isolatedEngines && legacyOk;
+        twJsonDetail = $"fields={fieldsOk} clone={cloneIndependent} isolated={isolatedEngines} legacy={legacyOk}";
+    }
+    catch (Exception ex)
+    {
+        twJsonDetail = ex.GetType().Name + ": " + ex.Message;
+    }
+    Check(twJsonOk, "TWBIND 模型隔离：v6 JSON 往返/枚举字符串/深拷贝/与旧 Bindings 互不误判", twJsonDetail);
 
     // —— ⑩ EngineContent 默认目录 + Content 递归扫描（任意子目录均可放引擎内容） ——
     string engineContentRoot = Path.Combine(Path.GetTempPath(),
@@ -15925,11 +16588,14 @@ try
 {
     Check(EngineModuleCatalog.RequiredIds.SequenceEqual(new[] { "rendering", "script", "resources" }),
         "EM01 必要模块恰为 rendering/script/resources", string.Join(",", EngineModuleCatalog.RequiredIds));
-    Check(EngineModuleCatalog.OptionalIds.Count == 9
+    Check(EngineModuleCatalog.OptionalIds.Count == 11
           && !EngineModuleCatalog.OptionalIds.Contains("rendering")
           && EngineModuleCatalog.OptionalIds.Contains("physics")
-          && EngineModuleCatalog.OptionalIds.Contains("gui"),
-        "EM02 可选模块 9 个且不含必要模块", string.Join(",", EngineModuleCatalog.OptionalIds));
+          && EngineModuleCatalog.OptionalIds.Contains("gui")
+          && EngineModuleCatalog.OptionalIds.Contains("video")
+          && EngineModuleCatalog.OptionalIds.Contains("skeletal")
+          && EngineModuleCatalog.AllIds.Count == 14,
+        "EM02 可选模块 11 个且不含必要模块（含 video/skeletal，总 14 模块）", string.Join(",", EngineModuleCatalog.OptionalIds));
 
     var emPhysics = EngineModuleCatalog.ResolveEnabled(new[] { "physics" });
     Check(emPhysics.Contains("physics") && emPhysics.Contains("rendering") && emPhysics.Contains("script")
@@ -15944,8 +16610,9 @@ try
     var emSave = EngineModuleCatalog.ResolveEnabled(new[] { "save" });
     Check(emSave.Contains("save") && emSave.Contains("audio") && emSave.Contains("animation")
           && emSave.Contains("particles") && emSave.Contains("physics") && emSave.Contains("tilemap")
-          && emSave.Contains("triggers") && !emSave.Contains("gui") && !emSave.Contains("ai"),
-        "EM06 save 本轮依赖闭包正确且不误带 gui/ai", string.Join(",", emSave));
+          && emSave.Contains("triggers") && emSave.Contains("skeletal") && !emSave.Contains("gui") && !emSave.Contains("ai")
+          && EngineModuleCatalog.Find("save")!.RequiredDependencies.Contains("skeletal"),
+        "EM06 save 依赖闭包正确（P3a-1：新增 skeletal）且不误带 gui/ai", string.Join(",", emSave));
 
     Check(EngineModuleCatalog.Validate(new[] { "rendering", "script", "resources" }).Count == 0,
         "EM07 仅必要模块为合法配置", "-");
@@ -16152,10 +16819,10 @@ try
         Directory.CreateDirectory(host);
         string[] libs =
         {
-            "StoneEngine.AI", "StoneEngine.Audio", "StoneEngine.Animation", "StoneEngine.Particles",
+            "StoneEngine.AI", "StoneEngine.Audio", "StoneEngine.Video", "StoneEngine.Animation", "StoneEngine.Skeletal", "StoneEngine.Particles",
             "StoneEngine.Physics", "StoneEngine.Triggers", "StoneEngine.Tilemap", "StoneEngine.GUI",
             "StoneEngine.Save", "StoneEngine.Rendering", "StoneEngine.Script", "StoneEngine.Resources",
-            "NVorbis", "Aether.Physics2D",
+            "NVorbis", "Aether.Physics2D", "FFmpeg.AutoGen", "Joshooaj.FFmpeg.LGPL.win-x64",
         };
         string[] baseFiles =
         {
@@ -16165,12 +16832,22 @@ try
         };
         foreach (string file in baseFiles.Concat(libs.Select(l => l + ".dll")))
             File.WriteAllText(Path.Combine(host, file), "stub-" + file);
-        foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio" })
+        foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio", "StoneEngine.Skeletal" })
         {
             File.WriteAllText(Path.Combine(host, stem + ".pdb"), stem + "-pdb");
             File.WriteAllText(Path.Combine(host, stem + ".xml"), stem + "-xml");
         }
         File.WriteAllText(Path.Combine(host, "NVorbis.pdb"), "NVorbis-pdb");
+        File.WriteAllText(Path.Combine(host, "FFmpeg.AutoGen.pdb"), "FFmpeg.AutoGen-pdb");
+        // Video 模块的 FFmpeg 原生库位于 runtimes/<rid>/native（框架依赖布局）。
+        string nativeDir = Path.Combine(host, "runtimes", "win-x64", "native");
+        Directory.CreateDirectory(nativeDir);
+        foreach (string nativeStem in new[]
+                 {
+                     "avcodec-62", "avdevice-62", "avfilter-11", "avformat-62",
+                     "avutil-60", "swresample-6", "swscale-9",
+                 })
+            File.WriteAllText(Path.Combine(nativeDir, nativeStem + ".dll"), "stub-" + nativeStem + ".dll");
         Directory.CreateDirectory(Path.Combine(host, "StoneEngineBuildTools", "mgfxc"));
         File.WriteAllText(Path.Combine(host, "StoneEngineBuildTools", "mgfxc", "mgfxc.dll"), "fake-mgfxc");
 
@@ -16309,15 +16986,23 @@ try
                   && engine.EntryPaths.Contains("StoneEngine.Rendering.dll") && engine.EntryPaths.Contains("StoneEngine.Player.exe"),
                 "MB07 引擎包保留启用模块 Physics/Aether 与必要模块", "-");
             bool excludedModulesGone = true;
-            foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio", "StoneEngine.Animation", "StoneEngine.Particles", "StoneEngine.Triggers", "StoneEngine.Tilemap", "StoneEngine.GUI" })
+            foreach (string stem in new[] { "StoneEngine.AI", "StoneEngine.Save", "StoneEngine.Audio", "StoneEngine.Video", "StoneEngine.Animation", "StoneEngine.Skeletal", "StoneEngine.Particles", "StoneEngine.Triggers", "StoneEngine.Tilemap", "StoneEngine.GUI" })
             {
                 if (engine.EntryPaths.Any(p => p.Equals(stem + ".dll", StringComparison.OrdinalIgnoreCase)
                         || p.Equals(stem + ".pdb", StringComparison.OrdinalIgnoreCase)
                         || p.Equals(stem + ".xml", StringComparison.OrdinalIgnoreCase)))
                     excludedModulesGone = false;
             }
-            Check(excludedModulesGone && !engine.EntryPaths.Contains("NVorbis.dll"),
-                "MB08 引擎包不含未启用模块 DLL/PDB/XML 与独占第三方 NVorbis", "-");
+            string[] videoNativeStems =
+            {
+                "avcodec-62", "avdevice-62", "avfilter-11", "avformat-62",
+                "avutil-60", "swresample-6", "swscale-9",
+            };
+            bool videoRuntimeGone = !engine.EntryPaths.Any(p =>
+                Path.GetFileName(p).Equals("FFmpeg.AutoGen.dll", StringComparison.OrdinalIgnoreCase)
+                || videoNativeStems.Contains(Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase));
+            Check(excludedModulesGone && !engine.EntryPaths.Contains("NVorbis.dll") && videoRuntimeGone,
+                "MB08 引擎包不含未启用模块 DLL/PDB/XML、独占第三方 NVorbis 与 FFmpeg 绑定/原生库", "-");
             Check(!engine.EntryPaths.Any(p => p.Equals("game.json", StringComparison.OrdinalIgnoreCase)
                   || p.Equals("build-info.json", StringComparison.OrdinalIgnoreCase)
                   || p.StartsWith("Content/", StringComparison.OrdinalIgnoreCase)
@@ -16345,7 +17030,7 @@ try
                 var biEnabled = biDoc.RootElement.GetProperty("enabledModules").EnumerateArray().Select(x => x.GetString()).ToList();
                 var biExcluded = biDoc.RootElement.GetProperty("excludedModules").EnumerateArray().Select(x => x.GetString()).ToList();
                 Check(biEnabled.SequenceEqual(expectedPhysics) && biExcluded.Contains("ai") && biExcluded.Contains("save")
-                      && biExcluded.Count == 8
+                      && biExcluded.Contains("video") && biExcluded.Contains("skeletal") && biExcluded.Count == 10
                       && biDoc.RootElement.GetProperty("moduleCatalogVersion").GetInt32() == EngineModuleCatalog.CatalogVersion
                       && biDoc.RootElement.GetProperty("packagingMode").GetString() == "secure-three",
                     "MB12 build-info 含模块清单/安全模式字段",
@@ -16366,8 +17051,9 @@ try
             File.Copy(Path.Combine(host, "StoneEngine.Physics.dll"), Path.Combine(engineDir, "StoneEngine.Physics.dll"));
             string deps = File.ReadAllText(Path.Combine(engineDir, "StoneEngine.Player.deps.json"));
             Check(!deps.Contains("StoneEngine.AI") && !deps.Contains("StoneEngine.Save") && !deps.Contains("StoneEngine.Audio")
+                  && !deps.Contains("StoneEngine.Video") && !deps.Contains("StoneEngine.Skeletal") && !deps.Contains("FFmpeg.AutoGen") && !deps.Contains("Joshooaj.FFmpeg")
                   && !deps.Contains("NVorbis") && deps.Contains("StoneEngine.Physics") && deps.Contains("Aether.Physics2D"),
-                "MB16 引擎包内 deps.json 已清理未启用模块并保留启用项", "-");
+                "MB16 引擎包内 deps.json 已清理未启用模块（含 Video/FFmpeg/Skeletal）并保留启用项", "-");
 
             string exeH = MbHash(built.ExecutablePath), gpkgH = MbHash(built.GamePackagePath), spakH = MbHash(built.ScriptPackagePath);
             var rebuilt = PlayBuildService.Build(request);
@@ -16397,6 +17083,90 @@ try
             Check(!bad.Success && MbHash(built.ExecutablePath) == exeH && MbHash(built.GamePackagePath) == gpkgH
                   && MbHash(built.ScriptPackagePath) == spakH,
                 "MB18 构建失败不破坏旧三包输出", string.Join(" | ", bad.Errors.Take(2)));
+        }
+    }
+
+    // ---------- 1b) 显式模块：[rendering,script,resources,video] —— FFmpeg 依赖/原生库保留 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "video");
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbVideo" + mbSuffix,
+            new List<string> { "rendering", "script", "resources", "video" });
+        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
+        Check(built.Success, "MBV1 启用 video 的显式模块安全三包构建成功", string.Join(" | ", built.Errors));
+        if (built.Success)
+        {
+            var engine = SecureEngineBundle.ReadInfo(built.ExecutablePath);
+            string[] videoNativeStems =
+            {
+                "avcodec-62", "avdevice-62", "avfilter-11", "avformat-62",
+                "avutil-60", "swresample-6", "swscale-9",
+            };
+            bool keptVideo = engine.EntryPaths.Any(p => Path.GetFileName(p).Equals("StoneEngine.Video.dll", StringComparison.OrdinalIgnoreCase))
+                && engine.EntryPaths.Any(p => Path.GetFileName(p).Equals("FFmpeg.AutoGen.dll", StringComparison.OrdinalIgnoreCase))
+                && videoNativeStems.All(stem => engine.EntryPaths.Any(p =>
+                    Path.GetFileNameWithoutExtension(p).Equals(stem, StringComparison.OrdinalIgnoreCase)));
+            bool excludedOthers = !engine.EntryPaths.Any(p =>
+                Path.GetFileName(p).Equals("StoneEngine.Physics.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("Aether.Physics2D.dll", StringComparison.OrdinalIgnoreCase));
+            Check(keptVideo && excludedOthers,
+                "MBV2 启用 video 时引擎包保留 Video 模块 / FFmpeg.AutoGen / 7 个原生库，且排除 Physics/Aether",
+                $"entries={engine.EntryCount}");
+
+            string assets = MbExtractAssets(built, "video");
+            string engineDir = MbExtractEngine(built, "video");
+            var validation = GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir);
+            Check(validation.Ok, "MBV3 启用 video 解包后 hostDirectory 校验通过", string.Join(" | ", validation.Errors));
+            string deps = File.ReadAllText(Path.Combine(engineDir, "StoneEngine.Player.deps.json"));
+            Check(deps.Contains("StoneEngine.Video") && deps.Contains("FFmpeg.AutoGen") && deps.Contains("Joshooaj.FFmpeg")
+                  && !deps.Contains("Aether.Physics2D") && !deps.Contains("StoneEngine.Physics"),
+                "MBV4 启用 video 的 deps.json 保留 FFmpeg 绑定/原生包并排除 Physics", "-");
+            var savedManifest = GameProjectManifest.Load(Path.Combine(assets, "game.json"));
+            Check(savedManifest.EnabledModules != null
+                  && savedManifest.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "audio", "video" }),
+                "MBV5 启用 video 的 game.json EnabledModules 正确（自动补齐依赖 audio）", string.Join(",", savedManifest.EnabledModules ?? new List<string>()));
+        }
+    }
+
+    // ---------- 1c) 显式模块：[rendering,script,resources,skeletal] —— Skeletal 依赖 Animation 保留、其余裁剪 ----------
+    {
+        string t = Path.Combine(moduleBuildTmp, "skeletal");
+        var project = MbNewProject(Path.Combine(t, "Project"), "MbSkeletal" + mbSuffix,
+            new List<string> { "rendering", "script", "resources", "skeletal" });
+        var built = PlayBuildService.Build(MbRequest(project, Path.Combine(t, "Play"), host));
+        Check(built.Success, "MBS1 启用 skeletal 的显式模块安全三包构建成功", string.Join(" | ", built.Errors));
+        if (built.Success)
+        {
+            var engine = SecureEngineBundle.ReadInfo(built.ExecutablePath);
+            bool keptSkeletal = engine.EntryPaths.Any(p => Path.GetFileName(p).Equals("StoneEngine.Skeletal.dll", StringComparison.OrdinalIgnoreCase))
+                && engine.EntryPaths.Any(p => Path.GetFileName(p).Equals("StoneEngine.Animation.dll", StringComparison.OrdinalIgnoreCase));
+            bool excludedOthers = !engine.EntryPaths.Any(p =>
+                Path.GetFileName(p).Equals("StoneEngine.Physics.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("Aether.Physics2D.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("StoneEngine.Video.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("StoneEngine.Audio.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("StoneEngine.Particles.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("StoneEngine.GUI.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("StoneEngine.Save.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("StoneEngine.AI.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("FFmpeg.AutoGen.dll", StringComparison.OrdinalIgnoreCase));
+            Check(keptSkeletal && excludedOthers,
+                "MBS2 启用 skeletal 时引擎包保留 Skeletal + 依赖 Animation，且排除 Physics/Aether/Video/Audio/Particles/GUI/Save/AI/FFmpeg",
+                $"entries={engine.EntryCount}");
+
+            string assets = MbExtractAssets(built, "skeletal");
+            string engineDir = MbExtractEngine(built, "skeletal");
+            var validation = GameProjectValidator.Validate(assets, Path.Combine(assets, "game.json"), engineDir);
+            Check(validation.Ok, "MBS3 启用 skeletal 解包后 hostDirectory 校验通过", string.Join(" | ", validation.Errors));
+            string deps = File.ReadAllText(Path.Combine(engineDir, "StoneEngine.Player.deps.json"));
+            Check(deps.Contains("StoneEngine.Skeletal") && deps.Contains("StoneEngine.Animation")
+                  && !deps.Contains("Aether.Physics2D") && !deps.Contains("StoneEngine.Physics")
+                  && !deps.Contains("FFmpeg.AutoGen") && !deps.Contains("StoneEngine.Video")
+                  && !deps.Contains("StoneEngine.Audio"),
+                "MBS4 启用 skeletal 的 deps.json 保留 Skeletal/Animation 并排除 Physics/Aether/FFmpeg/Video/Audio", "-");
+            var savedManifest = GameProjectManifest.Load(Path.Combine(assets, "game.json"));
+            Check(savedManifest.EnabledModules != null
+                  && savedManifest.EnabledModules.SequenceEqual(new[] { "rendering", "script", "resources", "animation", "skeletal" }),
+                "MBS5 启用 skeletal 的 game.json EnabledModules 正确（自动补齐依赖 animation）", string.Join(",", savedManifest.EnabledModules ?? new List<string>()));
         }
     }
 
@@ -16556,7 +17326,8 @@ try
         {
             var engine = SecureEngineBundle.ReadInfo(built.ExecutablePath);
             Check(engine.EntryPaths.Contains("StoneEngine.AI.dll") && engine.EntryPaths.Contains("StoneEngine.Save.dll")
-                  && engine.EntryPaths.Contains("StoneEngine.Audio.dll") && engine.EntryPaths.Contains("StoneEngine.GUI.dll"),
+                  && engine.EntryPaths.Contains("StoneEngine.Audio.dll") && engine.EntryPaths.Contains("StoneEngine.GUI.dll")
+                  && engine.EntryPaths.Contains("StoneEngine.Skeletal.dll"),
                 "MB36 legacy 引擎包保留全量模块", "-");
             string assets = MbExtractAssets(built, "legacy");
             string engineDir = MbExtractEngine(built, "legacy");
@@ -16952,6 +17723,63 @@ catch (Exception ex)
 }
 Console.WriteLine(fail == geometryNodeBase ? "GEOMETRYNODES_ALL_PASS" : $"GEOMETRYNODES_FAILED={fail - geometryNodeBase}");
 
+// ===== 视频模块（VIDEO）：真实 FFmpeg 多容器解码/Seek、播放器状态机、加载器/场景绑定/模块接线 =====
+var videoBase = fail;
+try
+{
+    StoneEngine.ConsoleVerify.VideoVerification.Run((c, l, d) => Check(c, l, d));
+}
+catch (Exception ex)
+{
+    Check(false, "VIDEO 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == videoBase ? "VIDEO_ALL_PASS" : $"VIDEO_FAILED={fail - videoBase}");
+
+// ===== 骨骼动画模块（SKEL）：P0 模块目录/闭包/自注册 =====
+var skeletalBase = fail;
+try
+{
+    StoneEngine.ConsoleVerify.SkeletalVerification.Run((c, l, d) => Check(c, l, d));
+}
+catch (Exception ex)
+{
+    Check(false, "SKEL 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == skeletalBase ? "SKEL_ALL_PASS" : $"SKEL_FAILED={fail - skeletalBase}");
+
+// ===== P4：.skelb 二进制容器 v1（STSK + version/flags + len + CRC32 + UTF-8 JSON payload）+ 加载器按魔数分流（SKELBIN，独立块）=====
+var skeletalBinaryBase = fail;
+try
+{
+    StoneEngine.ConsoleVerify.SkeletalBinaryVerification.Run((c, l, d) => Check(c, l, d));
+}
+catch (Exception ex)
+{
+    Check(false, "SKELBIN 测试块异常", ex.ToString());
+}
+Console.WriteLine(fail == skeletalBinaryBase ? "SKELBIN_ALL_PASS" : $"SKELBIN_FAILED={fail - skeletalBinaryBase}");
+
+// ===== P3b：IAnimationClipHost + .asm 状态机驱动 SkeletonRenderer（独立块，不改既有 SKEL 断言）=====
+Console.WriteLine("--- P3b animation clip host / state machine bridge ---");
+var animBridgeBase = fail;
+try { StoneEngine.ConsoleVerify.AnimationBridgeVerification.Run((c, l, d) => Check(c, l, d)); }
+catch (Exception ex) { Check(false, "P3b 测试块异常", ex.GetType().Name + ": " + ex.Message); }
+Console.WriteLine(fail == animBridgeBase ? "P3B_ALL_PASS" : $"P3B_FAILED={fail - animBridgeBase}");
+
+// ===== P4：编辑器只读骨骼预览（SkeletonViewerState/Loader）/ 只读路由 / SpineImportLauncher（独立块，末尾小范围挂钩）=====
+Console.WriteLine("--- P4 editor skeleton viewer / readonly route / spine import ---");
+var p4ViewerBase = fail;
+try { StoneEngine.ConsoleVerify.SkeletonViewerVerification.Run((c, l, d) => Check(c, l, d)); }
+catch (Exception ex) { Check(false, "P4 viewer 测试块异常", ex.GetType().Name + ": " + ex.Message); }
+Console.WriteLine(fail == p4ViewerBase ? "P4VIEWER_ALL_PASS" : $"P4VIEWER_FAILED={fail - p4ViewerBase}");
+
+// ===== P4 收尾：Editor 骨骼调试叠加（SkeletalDebugOverlay 纯配置/选择器/图层映射；GPU 真帧绘制为 Editor 手工项）=====
+Console.WriteLine("--- P4 editor skeletal debug overlay (plan/selector/layers) ---");
+var skelDbgBase = fail;
+try { StoneEngine.ConsoleVerify.SkeletalDebugOverlayVerification.Run((c, l, d) => Check(c, l, d)); }
+catch (Exception ex) { Check(false, "SkeletalDebugOverlay 测试块异常", ex.GetType().Name + ": " + ex.Message); }
+Console.WriteLine(fail == skelDbgBase ? "SKELDBG_ALL_PASS" : $"SKELDBG_FAILED={fail - skelDbgBase}");
+
 internal sealed class GuiEventProbeDispatcher : StoneEngine.GUI.IGuiEventDispatcher
 {
     public List<string> Names { get; } = new();
@@ -17256,4 +18084,28 @@ internal sealed class SortProbe : StoneEngine.Rendering.IRenderable<StoneEngine.
     public event EventHandler<EventArgs>? RenderDepthChanged;
     public event EventHandler<EventArgs>? VisableChanged;
 #pragma warning restore CS0067
+}
+
+/// <summary>TWBIND 测试用命名代码对象源：用计数器精确检测回环/重复回写。</summary>
+internal sealed class TwVmProbe
+{
+    private float _rate;
+    public int RateWrites;
+
+    public float Rate
+    {
+        get => _rate;
+        set { _rate = value; RateWrites++; }
+    }
+
+    private bool _flag;
+    public int FlagWrites;
+
+    public bool Flag
+    {
+        get => _flag;
+        set { _flag = value; FlagWrites++; }
+    }
+
+    public float Amount { get; set; }
 }

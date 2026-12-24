@@ -69,9 +69,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextDisabled("组合控件（.comc）");
                 IReadOnlyList<CompositeControlInfo> controls = _app.CompositeControls;
                 if (controls.Count == 0)
-                {
-                    ImGuiNET.ImGui.TextWrapped("Content 下还没有组合控件。点上方「创建组合控件…」新建 .comc。");
-                }
+                    ImGuiNET.ImGui.TextDisabled("无组合控件");
                 foreach (CompositeControlInfo control in controls)
                 {
                     // 编辑组合控件时不允许把当前控件拖进自己（A→A）；其它环由运行时检测。
@@ -112,8 +110,6 @@ namespace StoneEngine.Editor.UI
                                           && rect.Contains((int)mouse.X, (int)mouse.Y);
                     if (!insideViewport) _app.ClearGuiToolboxDrag();
                 }
-                ImGuiNET.ImGui.Separator();
-                ImGuiNET.ImGui.TextDisabled("TabPage 只能由 TabControl 派生（右键 TabControl → 添加页）。");
             }
             finally
             {

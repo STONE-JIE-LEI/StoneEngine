@@ -115,11 +115,8 @@ namespace StoneEngine.Editor.UI
                         $"| 虚拟分辨率={_app.VirtualResolution.Width}x{_app.VirtualResolution.Height} " +
                         $"| 渲染分辨率={vpRenderRes.Width}x{vpRenderRes.Height} " +
                         $"| 适配={_app.AdapterMode} | 面板内容区={w}x{h}");
-                    // ★ 硬断言（2026-12-11 改口径）：设计分辨率<b>不再</b>要求等于视口 RT 尺寸。
-                    //   视口面板可以是任意比例，世界 RT 按设计宽高比信箱缩放进它（与 Player 同一条公式）；
-                    //   面板比例 ≠ 设计比例时出现黑边，这是 WYSIWYG 的正确表现。
-                    //   真正必须成立的是「呈现矩形宽高比 == 设计分辨率宽高比」，否则世界被非等比拉伸。
-                    //   旧断言（VR == RT）正是"编辑器改视口就改设计口径"的固化，已废弃。
+                    // ★ 硬断言：编辑态自由比例视口（CameraBoundsOverride）要求 presentRect 铺满整块 RT；
+                    //   非自由比例路径（旧口径/标准信箱）才要求呈现矩形宽高比 == 设计分辨率宽高比且不越界。
                     if (rm2 != null && _app.AdapterMode != StoneEngine.ViewportAdapterMode.Stretch)
                     {
                         var presentRect = rm2.PresentRectInTarget;

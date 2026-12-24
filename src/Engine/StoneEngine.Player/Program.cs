@@ -153,6 +153,26 @@ namespace StoneEngine.Player
 
             if (validate)
             {
+                // P4/Round9：--validate 的校验发生在 EngineModuleHost.Load 之前。可选模块（如 skeletal）的资产别名
+                // （SkeletonData/SkeletonAtlas 等）由模块初始化器注册；不预加载时 assets.json 会误报「type 未注册别名」。
+                // 修复：先按 manifest.EnabledModules 只做模块预加载（注册别名/loader/白名单，不建 EngineGame、不初始化窗口），
+                // 再走原 GameProjectValidator.Validate。预加载失败仅记日志，最终错误/退出码仍由校验器决定。
+                try
+                {
+                    GameProjectManifest validateManifest = GameProjectManifest.Load(manifestPath);
+                    EngineModuleLoadResult validateModules = EngineModuleHost.Load(validateManifest);
+                    PlayerLog.Info("[Modules/validate] 预加载启用模块（" + (validateModules.Legacy ? "legacy 全量" : "显式清单") + "）：" +
+                                   string.Join(", ", validateModules.EnabledIds));
+                    foreach (string warning in validateModules.Warnings) PlayerLog.Warn("[Modules/validate] " + warning);
+                    foreach (string error in validateModules.Errors) PlayerLog.Warn("[Modules/validate] 预加载出错（交由校验器报告）：" + error);
+                    PlayerLog.Info("[Modules/validate] 已预加载可选模块：" +
+                                   (validateModules.LoadedOptionalModuleIds.Count == 0 ? "（无）" : string.Join(", ", validateModules.LoadedOptionalModuleIds)));
+                }
+                catch (Exception ex)
+                {
+                    PlayerLog.Warn("[Modules/validate] 可选模块预加载失败（继续原校验）：" + ex.GetType().Name + ": " + ex.Message);
+                }
+
                 // hostDirectory = 运行宿主所在目录：构建 staging 裁剪后，校验器据 manifest.EnabledModules
                 // 核对已启用模块 DLL 是否齐备、未启用模块 DLL 是否已从输出剔除。
                 var result = GameProjectValidator.Validate(outputRoot, manifestPath, AppContext.BaseDirectory);

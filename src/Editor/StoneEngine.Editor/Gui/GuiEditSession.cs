@@ -485,7 +485,7 @@ namespace StoneEngine.Editor.Gui
             List<GuiBinding>? after = GuiBindingCommand.Clone(node.Bindings);
             if (SameBindings(before, after)) return false;
             Commands.Push(new GuiBindingCommand(name, node, before, after));
-            Notify(GuiChangeKind.Properties, false, status ?? name);
+            Notify(GuiChangeKind.Properties, true, status ?? name);
             return true;
         }
 
@@ -499,6 +499,42 @@ namespace StoneEngine.Editor.Gui
             {
                 GuiBinding? left = a![i];
                 GuiBinding? right = b![i];
+                if (left == null || right == null)
+                {
+                    if (left != right) return false;
+                    continue;
+                }
+                if (!left.SameAs(right)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>编辑「双向数据源绑定」独立表（深拷贝入撤销栈，并标脏触发就地活预览同步）。</summary>
+        public bool EditTwoWayBindings(GuiNodeData? node, Action<List<TwoWayDataBinding>> mutate, string name,
+            string? status = null)
+        {
+            if (node == null || mutate == null) return false;
+            List<TwoWayDataBinding>? before = GuiTwoWayBindingCommand.Clone(node.TwoWayBindings);
+            List<TwoWayDataBinding> list = GuiTwoWayBindingCommand.Clone(node.TwoWayBindings) ?? new List<TwoWayDataBinding>();
+            mutate(list);
+            node.TwoWayBindings = list.Count == 0 ? null : list;
+            List<TwoWayDataBinding>? after = GuiTwoWayBindingCommand.Clone(node.TwoWayBindings);
+            if (SameTwoWayBindings(before, after)) return false;
+            Commands.Push(new GuiTwoWayBindingCommand(name, node, before, after));
+            Notify(GuiChangeKind.Properties, true, status ?? name);
+            return true;
+        }
+
+        /// <summary>两份双向数据源绑定表是否等价。</summary>
+        public static bool SameTwoWayBindings(List<TwoWayDataBinding>? a, List<TwoWayDataBinding>? b)
+        {
+            int countA = a?.Count ?? 0;
+            int countB = b?.Count ?? 0;
+            if (countA != countB) return false;
+            for (int i = 0; i < countA; i++)
+            {
+                TwoWayDataBinding? left = a![i];
+                TwoWayDataBinding? right = b![i];
                 if (left == null || right == null)
                 {
                     if (left != right) return false;

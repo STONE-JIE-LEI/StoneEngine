@@ -1045,7 +1045,8 @@ namespace StoneEngine.GUI
             {
                 if (!data.Properties.TryGetValue(def.Key, out string? value) || string.IsNullOrEmpty(value)) continue;
                 // 该键被数据绑定接管：资产值让位（否则每次 Apply 都会把绑定值冲掉）。
-                if (GuiBindings.IsTargetBound(data, def.Key)) continue;
+                if (GuiBindings.IsTargetBound(data, def.Key)
+                    || TwoWayDataBindingEngine.IsTargetBound(data, def.Key)) continue;
                 try
                 {
                     def.Apply(control, value!, textureResolver);

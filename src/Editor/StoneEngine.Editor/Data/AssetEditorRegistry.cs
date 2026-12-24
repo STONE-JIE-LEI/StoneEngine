@@ -60,6 +60,70 @@ namespace StoneEngine.Editor.Data
                     "在 AI 工作台中编辑《{0}》（状态 / 过渡 / 条件 / 参数测试 / 保存 .aifsm）"),
             };
 
+        /// <summary>
+        /// <b>只读能力表</b>（P4）：只有「查看/预览」而没有「编辑并保存」的资源种类。
+        /// 与 <see cref="Capabilities"/> <b>严格分开</b>——只读预览绝不加入可编辑能力表，
+        /// 因此 <see cref="IsEditable"/> / <see cref="ShouldShowEditButton"/> 对它们仍为 false（不会出现失实的「编辑」按钮）。
+        /// 目前只有骨骼资产 <c>.skel/.skelb</c> → 只读骨骼预览（<c>SkeletonViewerPanel</c>；不保存关键帧）。
+        /// </summary>
+        private static readonly Dictionary<AssetCatalog.AssetKind, (string Viewer, string Tooltip)> ReadOnlyCapabilities =
+            new()
+            {
+                [AssetCatalog.AssetKind.Skeleton] = ("骨骼预览（只读）",
+                    "在只读骨骼预览中查看《{0}》（动画 / 皮肤 / 插槽 / 时间轴 / 事件标记 / 调试叠加；不保存关键帧）"),
+            };
+
+        private sealed class ReadOnlyRoute
+        {
+            public Action<string>? Open;
+        }
+
+        private static readonly Dictionary<AssetCatalog.AssetKind, ReadOnlyRoute> ReadOnlyRoutes = new();
+
+        /// <summary>注入某资源种类的<b>只读查看</b>动作（由 <c>EditorUi</c> 构造时调用；重复注册以最后一次为准）。</summary>
+        public static void RegisterReadOnly(AssetCatalog.AssetKind kind, Action<string> open)
+        {
+            if (open == null) throw new ArgumentNullException(nameof(open));
+            ReadOnlyRoutes[kind] = new ReadOnlyRoute { Open = open };
+        }
+
+        /// <summary>该资源种类是否有只读查看器（≠ 可编辑）。</summary>
+        public static bool IsReadOnly(AssetCatalog.AssetKind kind) => ReadOnlyCapabilities.ContainsKey(kind);
+
+        /// <summary>本进程是否已注册该种类的只读打开动作。</summary>
+        public static bool IsReadOnlyRegistered(AssetCatalog.AssetKind kind)
+            => ReadOnlyRoutes.TryGetValue(kind, out var r) && r.Open != null;
+
+        /// <summary>是否应显示只读「预览」按钮（= 有只读能力 ∧ 已注册只读路由）。</summary>
+        public static bool ShouldShowViewButton(AssetCatalog.AssetKind kind)
+            => IsReadOnly(kind) && IsReadOnlyRegistered(kind);
+
+        /// <summary>打开某资源的只读查看器（不会调用编辑路由；不可编辑的资源种类在这里是合法入口）。</summary>
+        public static bool TryOpenReadOnly(AssetCatalog.AssetKind kind, string uri, out string reason)
+        {
+            reason = string.Empty;
+            if (string.IsNullOrEmpty(uri)) { reason = "资源路径为空"; return false; }
+            if (!IsReadOnly(kind)) { reason = $"{kind} 没有只读查看器"; return false; }
+            if (!ReadOnlyRoutes.TryGetValue(kind, out var route) || route.Open == null)
+            {
+                reason = $"{kind} 的只读查看器尚未在本进程注册";
+                return false;
+            }
+            route.Open(uri);
+            return true;
+        }
+
+        /// <summary>只读「预览」按钮 tooltip（{0} 已替换为资源显示名）。</summary>
+        public static string ViewButtonTooltip(AssetCatalog.AssetKind kind, string? displayName)
+        {
+            if (!ReadOnlyCapabilities.TryGetValue(kind, out var cap)) return "该资源没有只读查看器";
+            string name = string.IsNullOrEmpty(displayName) ? "该资源" : displayName;
+            return string.IsNullOrEmpty(cap.Tooltip) ? $"在{cap.Viewer}中查看{name}" : cap.Tooltip.Replace("{0}", name);
+        }
+
+        /// <summary>只读查看的资源种类（诊断/自检用）。</summary>
+        public static IEnumerable<AssetCatalog.AssetKind> ReadOnlyKinds => ReadOnlyCapabilities.Keys;
+
         /// <summary>注入某资源种类的打开动作（由 <c>EditorUi</c> 构造时调用；重复注册以最后一次为准）。</summary>
         /// <param name="kind">资源种类。</param>
         /// <param name="open">打开动作（参数 = 资产绝对路径）。</param>
@@ -124,6 +188,7 @@ namespace StoneEngine.Editor.Data
         {
             ScenePropertyAssetType.Texture => AssetCatalog.AssetKind.Texture,
             ScenePropertyAssetType.Audio => AssetCatalog.AssetKind.Audio,
+            ScenePropertyAssetType.Video => AssetCatalog.AssetKind.Video,
             ScenePropertyAssetType.TileMap => AssetCatalog.AssetKind.TileMap,
             ScenePropertyAssetType.Json => AssetCatalog.AssetKind.Json,
             ScenePropertyAssetType.Gui => AssetCatalog.AssetKind.Gui,
@@ -135,6 +200,9 @@ namespace StoneEngine.Editor.Data
             ScenePropertyAssetType.CanvasShape => AssetCatalog.AssetKind.CanvasShape,
             ScenePropertyAssetType.NavGrid => AssetCatalog.AssetKind.NavGrid,
             ScenePropertyAssetType.AIStateMachine => AssetCatalog.AssetKind.AIStateMachine,
+            // 骨骼资产：P0 只做资源下拉过滤；骨骼预览面板是 P4 的只读查看（不保存），
+            // ★ 不加入上方 Capabilities（能力表语义 =「可编辑并保存」，加了会显示失实的「编辑」按钮）。
+            ScenePropertyAssetType.Skeleton => AssetCatalog.AssetKind.Skeleton,
             _ => AssetCatalog.AssetKind.Other,
         };
     }

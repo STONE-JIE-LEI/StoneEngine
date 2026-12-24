@@ -1,0 +1,25 @@
+{
+  "basePath": "",
+  "assets": [
+    {
+      "name": "SkeletalDemo/hero48",
+      "type": "SkeletonData",
+      "uri": "SkeletalDemo/hero48.skel"
+    },
+    {
+      "name": "SkeletalDemo/hero48_atlas",
+      "type": "SkeletonAtlas",
+      "uri": "SkeletalDemo/hero48_atlas.skatlas"
+    },
+    {
+      "name": "SkeletalDemo/hero48_tex",
+      "type": "Texture2D",
+      "uri": "SkeletalDemo/hero48_tex.png"
+    },
+    {
+      "name": "assets",
+      "type": "string",
+      "uri": "assets.json"
+    }
+  ]
+}

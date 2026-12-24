@@ -53,6 +53,13 @@ namespace StoneEngine.Editor.UI
         /// <summary>视口 AI 调试叠加（选中节点上的追击 / 感知 / 状态机可视化），默认关闭。</summary>
         public bool ShowAIDebug;
 
+        /// <summary>视口骨骼调试叠加（P4 SkeletalDebugDraw；默认关闭）：骨骼层级 / 关节 / 骨骼轴 / 网格线框 / IK 目标 / Path 控制点 / 包围盒。</summary>
+        public bool ShowSkeletonDebug;
+        /// <summary>骨骼调试叠加范围：true = 场景内全部已绑定骨架；false = 仅当前选中节点上的 SkeletonRenderer（默认）。</summary>
+        public bool ShowSkeletonDebugAll;
+        /// <summary>骨骼调试叠加图层位掩码（SkeletalDebugLayer；默认 All；随工程保存）。</summary>
+        public StoneEngine.Skeletal.SkeletalDebugLayer SkeletonDebugLayers = StoneEngine.Skeletal.SkeletalDebugLayer.All;
+
         /// <summary>视口背景网格（世界参考网格）开关，默认开。瓦片编辑模式下会自动隐藏（避免与瓦片网格视觉打架）。</summary>
         public bool ShowGrid = true;
         /// <summary>视口背景网格颜色（RGB，忽略 A：网格线自带淡透明度）。</summary>
@@ -74,6 +81,9 @@ namespace StoneEngine.Editor.UI
 
         /// <summary>非编辑相机的视锥叠加，默认关闭。</summary>
         public bool ShowCameraFrustum;
+
+        /// <summary>视口预览（F6）运行时是否使用编辑器自由相机作为主相机（默认关闭 = 场景主相机）。</summary>
+        public bool PlayUseEditorCamera;
 
         /// <summary>视口内 UI 布局诊断 HUD（显示表面/设计/呈现变换/指针/根等真实数字）。</summary>
         public bool ShowGuiDebugHud;
@@ -148,6 +158,8 @@ namespace StoneEngine.Editor.UI
         private EditorIconRegistry? _fileIcons;
         /// <summary>纹理大图查看器实例集（每文件一个，可同时打开多个；关闭即从列表移除）。</summary>
         private readonly List<TextureViewerPanel> _texViewers = new();
+        /// <summary>只读骨骼预览实例集（每骨骼资产一个；P4）。</summary>
+        private readonly List<SkeletonViewerPanel> _skeletonViewers = new();
 
         /// <summary>图集分割面板实例集（每文件一个）。</summary>
         private readonly List<AtlasSplitPanel> _splitPanels = new();
@@ -256,6 +268,8 @@ namespace StoneEngine.Editor.UI
         };
         /// <summary>菜单点击后延迟一帧在根作用域打开「新建脚本」弹窗（防止随菜单关闭被清掉）。</summary>
         private bool _newScriptPopupRequested;
+        private bool _spineImportVersionPopupRequested;
+        private int _spineImportVersionIndex = 2;
 
         // ---------- 脚本模板弹窗（行为/全局分别维护自定义模板；随工程保存） ----------
         private bool _scriptTemplatePopupRequested;
@@ -416,6 +430,202 @@ namespace StoneEngine.Editor.UI
         public bool HasOpenTextureViewer(string uri)
             => _texViewers.Any(v => v.IsOpen && string.Equals(v.Uri, uri, StringComparison.Ordinal));
 
+        /// <summary>打开（或激活）指定骨骼资产（.skel/.skelb）的只读预览面板（同文件复用既有面板）。</summary>
+        public void OpenSkeletonViewer(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) return;
+            var existing = _skeletonViewers.FirstOrDefault(v => v.Uri == uri);
+            if (existing != null) { existing.Activate(); return; }
+            var panel = new SkeletonViewerPanel(_app);
+            panel.Open(uri);
+            _skeletonViewers.Add(panel);
+        }
+
+        /// <summary>该文件是否有已打开的只读骨骼预览（自检/测试用）。</summary>
+        public bool HasOpenSkeletonViewer(string uri)
+            => _skeletonViewers.Any(v => v.IsOpen && string.Equals(v.Uri, uri, StringComparison.Ordinal));
+
+        /// <summary>
+        /// 状态机图编辑器的剪辑候选：先列工程内 .anim，再追加全部骨骼资产（.skel/.skelb）的动画名（去重，保序）。
+        /// 不是所有候选都是 .anim 资产：骨骼动画名由 SkeletonRenderer 宿主解析；GraphEditorPanel 的编辑按钮只在目录里确有同类 .anim 时显示。
+        /// </summary>
+        private IReadOnlyList<string> CollectStateMachineClipNames()
+        {
+            var names = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var a in _app.Catalog.Animations)
+                if (seen.Add(a.Name)) names.Add(a.Name);
+            foreach (var skel in _app.Catalog.Skeletons)
+            {
+                try
+                {
+                    SkeletonViewerLoadResult r = SkeletonViewerLoader.LoadFromFile(skel.Uri);
+                    if (r.Ok && r.Data != null)
+                    {
+                        foreach (var anim in r.Data.AnimationList)
+                            if (seen.Add(anim.Name)) names.Add(anim.Name);
+                    }
+                    else StoneEngine.Core.DebugLog.Warn($"[状态机] 读取骨骼动画清单失败（{skel.Name}）：{r.Error}");
+                }
+                catch (Exception ex)
+                {
+                    StoneEngine.Core.DebugLog.Warn($"[状态机] 读取骨骼动画清单失败（{skel.Name}）：{ex.Message}");
+                }
+            }
+            return names;
+        }
+
+        /// <summary>「资产 → 新建 → 骨骼状态机…」入口：先选一份骨骼资产，再自动生成标准 .asm 并打开既有图编辑器。</summary>
+        public void RequestNewSkeletalStateMachineAsset()
+        {
+            if (_app.Project == null) { _app.ShowToast("请先打开工程，再新建骨骼状态机。", 3f); return; }
+            _picker.Open("新建骨骼状态机 - 选择骨骼资产", _app.Catalog.Skeletons,
+                pick => CreateSkeletalStateMachineFromSkeleton(pick.Uri), "创建状态机…",
+                "（Content 内没有 .skel/.skelb——先导入骨骼资产）");
+        }
+
+        /// <summary>
+        /// 从骨骼资产的动画列表生成一份初始状态机：每个动画一个状态（Name=ClipName），初始状态=首个动画；
+        /// 写 Content/AnimationStateMachines/&lt;骨骼名&gt;_fsm.asm（重名自动 _2…），刷新目录并打开图编辑器。
+        /// 过渡/参数留给用户在图编辑器里配置；运行时由通用 AnimationStateMachineComponent 驱动。
+        /// </summary>
+        public bool CreateSkeletalStateMachineFromSkeleton(string skeletonUri)
+        {
+            if (_app.Project == null || string.IsNullOrEmpty(skeletonUri)) return false;
+            SkeletonViewerLoadResult load = SkeletonViewerLoader.LoadFromFile(skeletonUri);
+            if (!load.Ok || load.Data == null) { _app.ShowToast("无法读取骨骼动画清单：" + (load.Error ?? "未知错误"), 4f); return false; }
+            var animNames = new List<string>();
+            foreach (var a in load.Data.AnimationList) animNames.Add(a.Name);
+            if (animNames.Count == 0) { _app.ShowToast("该骨骼资产没有动画，无法生成状态机。", 4f); return false; }
+
+            string contentDir = _app.Project.ContentDir;
+            string dir = System.IO.Path.Combine(contentDir, "AnimationStateMachines");
+            System.IO.Directory.CreateDirectory(dir);
+            string stem = System.IO.Path.GetFileNameWithoutExtension(skeletonUri);
+            if (string.IsNullOrWhiteSpace(stem)) stem = "Skeleton";
+            string baseName = stem + "_fsm";
+            string path = System.IO.Path.Combine(dir, baseName + ".asm");
+            int suffix = 1;
+            while (System.IO.File.Exists(path))
+            {
+                suffix++;
+                path = System.IO.Path.Combine(dir, baseName + "_" + suffix + ".asm");
+            }
+            string machineName = System.IO.Path.GetFileNameWithoutExtension(path);
+            var layout = new StoneEngine.Animation.StateMachineLayout();
+            var machine = SkeletalStateMachineScaffold.FromAnimations(machineName, animNames, layout);
+            try { StoneEngine.Animation.StateMachineAssetIO.SaveToFile(path, machine, layout); }
+            catch (Exception ex)
+            {
+                StoneEngine.Core.DebugLog.Error("[状态机] 保存骨骼状态机失败", ex);
+                _app.ShowToast("保存骨骼状态机失败：" + ex.Message, 4f);
+                return false;
+            }
+            _app.RefreshCatalog();
+            OpenStateMachineEditor(path);
+            StoneEngine.Core.DebugLog.Info($"[状态机] 已从骨骼 {stem} 生成骨骼状态机：{machineName}（{machine.States.Count} 状态，{animNames.Count} 动画）");
+            return true;
+        }
+
+        /// <summary>「导入 Spine 数据…」交互入口：WinForms 选 Spine 导出文件（.json 或二进制 .skel）+ 可选 .atlas → 调用 SpineImportLauncher（进程）。</summary>
+        /// <summary>取证/回归：从 EditorApp 在下一帧根作用域打开 Spine 版本选择 modal（不触发 WinForms 文件对话框）。</summary>
+        public void RequestSpineImportVersionPopup() => _spineImportVersionPopupRequested = true;
+
+        public void ShowSpineImportDialog()
+        {
+            if (_app.Project == null) { _app.ShowToast("请先打开工程，再导入 Spine 数据。", 3f); return; }
+            // 不能在 ImGui 帧内直接弹 WinForms 对话框（嵌套消息循环会触发 ImGui 帧断言）；
+            // 根作用域下一帧用 ImGui modal 选版本，再由按钮触发文件对话框。
+            _spineImportVersionPopupRequested = true;
+        }
+
+        /// <summary>版本选中后的文件选择（保持既有 WinForms OpenFileDialog 行为；从 ImGui modal 按钮调用）。</summary>
+        private void ShowSpineImportFileDialogs(string chosenVersion)
+        {
+            if (_app.Project == null) { _app.ShowToast("请先打开工程，再导入 Spine 数据。", 3f); return; }
+            string contentDir = _app.Project.ContentDir;
+            string versionLabel = chosenVersion == "4.3" ? "4.3（JSON / 二进制基础子集）" : chosenVersion;
+            string jsonPath;
+            using (var dlg = new OpenFileDialog
+            {
+                Title = "选择 Spine " + versionLabel + " 导出文件（.json / 二进制 .skel）",
+                Filter = "Spine 导出 (*.json;*.skel)|*.json;*.skel|Spine JSON (*.json)|*.json|Spine 二进制骨骼 (*.skel)|*.skel|所有文件 (*.*)|*.*",
+                CheckFileExists = true,
+                InitialDirectory = System.IO.Directory.Exists(contentDir) ? contentDir : string.Empty,
+            })
+            {
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+                jsonPath = dlg.FileName;
+            }
+
+            // 图集不再无条件弹第二个对话框：同目录候选恰好 1 个 → 自动使用；0 个 → 跳过（JSON 可无图集导入）；
+            // 只有 >1 个且无同名匹配时才让用户选。这样纯 .json 导入不会被无关的 atlas 对话框打扰。
+            IReadOnlyList<string> atlasCandidates = SpineImportLauncher.FindAtlasCandidates(jsonPath);
+            string? atlasPath = null;
+            if (atlasCandidates.Count == 1)
+            {
+                atlasPath = atlasCandidates[0];
+                StoneEngine.Core.DebugLog.Info("[SpineImport] 自动匹配同目录图集：" + System.IO.Path.GetFileName(atlasPath));
+            }
+            else if (atlasCandidates.Count > 1)
+            {
+                using (var dlgAtlas = new OpenFileDialog
+                {
+                    Title = "选择对应的 Spine 图集（.atlas；同目录有多个候选，请选择）",
+                    Filter = "Spine atlas (*.atlas)|*.atlas|所有文件 (*.*)|*.*",
+                    CheckFileExists = true,
+                    InitialDirectory = System.IO.Path.GetDirectoryName(jsonPath) ?? string.Empty,
+                })
+                {
+                    if (dlgAtlas.ShowDialog() == DialogResult.OK) atlasPath = dlgAtlas.FileName;
+                }
+            }
+
+            ImportSpineJson(jsonPath, atlasPath, chosenVersion);
+        }
+
+        /// <summary>
+        /// 执行一次 Spine JSON 导入（菜单对话框与无头测试共用）：输出到 Content；成功→刷新目录+toast+日志；
+        /// 失败/缺工具→toast+日志（不抛、不崩）；图集页面 PNG 不自动拷贝（提示用户放同目录）。
+        /// </summary>
+        public SpineImportOutcome ImportSpineJson(string jsonPath, string? atlasPath = null, string? expectedVersion = null)
+        {
+            if (_app.Project == null)
+            {
+                var none = new SpineImportOutcome { Message = "未打开工程。" };
+                _app.ShowToast("请先打开工程，再导入 Spine 数据。", 3f);
+                return none;
+            }
+            string contentDir = _app.Project.ContentDir;
+            (string skelPath, string? outAtlasPath) = SpineImportLauncher.ResolveOutputs(jsonPath, atlasPath, contentDir);
+            // Editor 导入统一 best-effort：官方 Spine 4.x JSON/二进制常含 importer 子集之外的项（六 mix、path 位置、
+            // IK 非 mix 时间轴、skin 标记、deform/attachments 等）；严格模式会整体失败。跳过项记录在报告/日志，
+            // 产物仍经 SkeletonJsonReader 读回校验。CLI 默认 strict 语义不变。
+            bool binaryInput = SpineImportLauncher.IsBinarySkeletonInput(jsonPath);
+            SpineImportOutcome outcome = SpineImportLauncher.Run(jsonPath, skelPath, atlasPath, outAtlasPath, bestEffort: true, spineVersion: expectedVersion);
+            if (outcome.Success)
+            {
+                try { _app.RefreshCatalog(); }
+                catch (Exception ex) { StoneEngine.Core.DebugLog.Warn("[SpineImport] 刷新资产目录失败：" + ex.Message); }
+                string msg = (binaryInput ? "Spine 二进制导入完成（best-effort；已生成内部缓存）：" : "Spine 导入成功：") + System.IO.Path.GetFileName(outcome.OutSkel ?? skelPath);
+                if (!string.IsNullOrEmpty(outcome.OutAtlas)) msg += " + " + System.IO.Path.GetFileName(outcome.OutAtlas);
+                msg += " → " + (System.IO.Path.GetDirectoryName(outcome.OutSkel ?? skelPath) ?? string.Empty);
+                if (!string.IsNullOrEmpty(atlasPath))
+                    msg += "（提示：图集页面 PNG 不会自动拷贝，请把页图放到输出同目录）";
+                _app.ShowToast(msg, 9f);
+                StoneEngine.Core.DebugLog.Info("[SpineImport] " + outcome.Message);
+            }
+            else
+            {
+                string msg = outcome.ToolMissing ? ("Spine 导入：工具缺失 — " + outcome.Message) : ("Spine 导入失败：" + outcome.Message);
+                _app.ShowToast(msg, 10f);
+                StoneEngine.Core.DebugLog.Warn("[SpineImport] " + outcome.Message);
+                if (!string.IsNullOrWhiteSpace(outcome.StdErr)) StoneEngine.Core.DebugLog.Warn("[SpineImport][stderr] " + outcome.StdErr.Trim());
+                if (!string.IsNullOrWhiteSpace(outcome.StdOut)) StoneEngine.Core.DebugLog.Warn("[SpineImport][stdout] " + outcome.StdOut.Trim());
+            }
+            return outcome;
+        }
+
         /// <summary>打开（或激活）指定纹理文件的图集分割面板：同文件复用既有面板，新文件开新面板。</summary>
         public void OpenAtlasSplitter(string uri)
         {
@@ -533,8 +743,10 @@ namespace StoneEngine.Editor.UI
             StoneEngine.Animation.StateMachineLayout layout, bool isNew)
         {
             string assetName = AssetNameFromUri(uri);
-            var host = new StateMachineGraphHost(
-                () => _app.Catalog.Animations.Select(a => a.Name).ToList());
+            // 剪辑候选 = 工程内 .anim 名 ∪ 全部骨骼资产的动画名（复用同一 .asm 图编辑器/通用状态机；
+            // 骨骼动画按名播放，运行期由 SkeletonRenderer.HasClip/Play 解析）。
+            var stateMachineClipNames = CollectStateMachineClipNames();
+            var host = new StateMachineGraphHost(() => stateMachineClipNames);
             var document = new GraphDocument();
             // SyncFromMachine 会一并写入参数表（DomainPayload）——条件翻译需要参数类型
             StateMachineGraphHost.SyncFromMachine(machine, layout, document);
@@ -983,8 +1195,6 @@ namespace StoneEngine.Editor.UI
                     }
                     ImGuiNET.ImGui.EndCombo();
                 }
-                if (string.Equals(_newCompositeRootType, "GameForm", StringComparison.Ordinal))
-                    ImGuiNET.ImGui.TextDisabled("窗口根容器：标题栏文字取「名称」，可在检查器改文本/可拖动/ESC 关闭。");
                 if (!string.IsNullOrEmpty(_newCompositeError))
                     ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.35f, 1f),
                         _newCompositeError);
@@ -1152,7 +1362,7 @@ namespace StoneEngine.Editor.UI
             _fileIcons = new EditorIconRegistry(app);
             _content = new ContentPanel(app, OpenTextureViewer, OpenAtlasSplitter, OpenAnimEditor, OpenNewAnimFromSepa,
                 OpenStateMachineEditor, OpenGuiEditor, OpenCompositeControlEditorFromUri, OpenThemeEditorFromUri,
-                _fileIcons);
+                OpenSkeletonViewer, _fileIcons);
 
             // ★ 资源下拉「编辑」按钮的路由注册（能力表见 AssetEditorRegistry）：
             //   只有"编辑器内可打开且能保存"的资源种类才注册 ⇒ 检查器/节点图按同一判据决定是否显示按钮。
@@ -1174,6 +1384,9 @@ namespace StoneEngine.Editor.UI
             //   .ainav / .aifsm → AI 工作台（导航网格页 / 状态机页；打开即加载并自动选页签）
             Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.NavGrid, uri => OpenAIWorkbench(uri, 0));
             Data.AssetEditorRegistry.Register(Data.AssetCatalog.AssetKind.AIStateMachine, uri => OpenAIWorkbench(uri, 2));
+            //   P4：骨骼资产（.skel/.skelb）只有**只读预览**（不保存关键帧）→ 走独立的只读路由，绝不加入可编辑 Capabilities。
+            //   （IsEditable(Skeleton) 仍 false ⇒ 检查器只出现「预览」按钮，不会出现失实的「编辑」按钮。）
+            Data.AssetEditorRegistry.RegisterReadOnly(Data.AssetCatalog.AssetKind.Skeleton, OpenSkeletonViewer);
 
             // ★ [SceneAction] 的「对话框型」编辑功能分派注册（见 SceneActionRegistry）：
             //   RigidBody2D.GenerateCollider（Kind = OpenDialog）必须在这里接上处理器，
@@ -1496,6 +1709,12 @@ namespace StoneEngine.Editor.UI
             HandleShortcuts();
             DrawCanvasContextMenu();
 
+            // 根作用域打开「选择 Spine 版本」modal（菜单点击后延迟一帧；避免帧内 WinForms 嵌套消息循环断言）
+            if (_spineImportVersionPopupRequested)
+            {
+                _spineImportVersionPopupRequested = false;
+                ImGuiNET.ImGui.OpenPopup("选择 Spine 版本");
+            }
             // 根作用域打开「新建脚本」弹窗（ID 需与 BeginPopupModal 完全一致）
             if (_newScriptPopupRequested)
             {
@@ -1571,6 +1790,14 @@ namespace StoneEngine.Editor.UI
             // 纹理大图查看器 + 图集分割面板：多实例（每文件一个）；关闭即回收
             _texViewers.RemoveAll(v => !v.IsOpen);
             foreach (var viewer in _texViewers) viewer.Draw();
+            // 只读骨骼预览（P4）：多实例（每资产一个）；关闭即回收（并释放贴图预览的纹理/ImGui 句柄）。
+            for (int i = _skeletonViewers.Count - 1; i >= 0; i--)
+            {
+                if (_skeletonViewers[i].IsOpen) continue;
+                _skeletonViewers[i].Dispose();
+                _skeletonViewers.RemoveAt(i);
+            }
+            foreach (var viewer in _skeletonViewers) viewer.Draw();
             _splitPanels.RemoveAll(v => !v.IsOpen);
             foreach (var panel in _splitPanels) panel.Draw();
             // 自检冒烟：逐帧切换 tab ⇒ 覆盖全部两个标签页的绘制路径（帧序列 / 时间轴编辑）
@@ -1716,6 +1943,7 @@ namespace StoneEngine.Editor.UI
             DrawStatusBar();
             DrawNewScriptModal();
             DrawScriptTemplateModal();
+            DrawSpineImportVersionModal();
             // 「创建组合控件」命名对话框（Toolbox/菜单入口；创建 .comc 后自动打开独立编辑面板）
             DrawCreateCompositeControlModal();
             // 场景右键菜单的弹窗（重命名/属性）：面板级 ID 栈，两个面板发起、这里统一打开
@@ -2402,6 +2630,8 @@ namespace StoneEngine.Editor.UI
                     }
                     if (ImGuiNET.ImGui.MenuItem("动画状态机…", "", false, canNewProjectAsset))
                         RequestNewStateMachineAsset();
+                    if (ImGuiNET.ImGui.MenuItem("骨骼状态机…", "", false, canNewProjectAsset))
+                        RequestNewSkeletalStateMachineAsset();
                     if (ImGuiNET.ImGui.MenuItem("AI 导航网格…", "", false, canNewProjectAsset))
                     {
                         _flags.ShowAIWorkbench = true;
@@ -2429,6 +2659,16 @@ namespace StoneEngine.Editor.UI
                     if (ImGuiNET.ImGui.MenuItem("组合控件…", "", false, canNewProjectAsset))
                         RequestCreateCompositeControlDialog();
                     ImGuiNET.ImGui.EndMenu();
+                }
+                // P4：Spine 导入（JSON 或 4.2 二进制 .skel；进程调用 tools/StoneEngine.SpineImport；失败/缺工具 → toast+日志，不崩）
+                if (ImGuiNET.ImGui.MenuItem("导入 Spine 数据…", "", false, canNewProjectAsset))
+                    ShowSpineImportDialog();
+                // P4：只读骨骼预览（.skel/.skelb；不保存关键帧）
+                if (ImGuiNET.ImGui.MenuItem("骨骼预览…", "", false, canNewProjectAsset))
+                {
+                    _picker.Open("骨骼预览 - 选择骨骼资产", _app.Catalog.Skeletons,
+                        pick => OpenSkeletonViewer(pick.Uri), "预览该骨骼…",
+                        "（Content 内没有 .skel/.skelb——先用「资产 → 导入 Spine 数据…」或导入夹具）");
                 }
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("粒子发射器…", "", false, hasNode))
@@ -2500,8 +2740,6 @@ namespace StoneEngine.Editor.UI
                         }
                         ImGuiNET.ImGui.EndMenu();
                     }
-                    if (_app.TileEditMode && _flags.ShowGrid)
-                        ImGuiNET.ImGui.TextDisabled("（瓦片编辑模式：背景网格已自动隐藏）");
                     ImGuiNET.ImGui.EndMenu();
                 }
                 if (ImGuiNET.ImGui.BeginMenu("视口叠加"))
@@ -2514,11 +2752,26 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.MenuItem("所有相机视锥", "", ref _flags.ShowCameraFrustum);
                     ImGuiNET.ImGui.MenuItem("音频监听器", "", ref _flags.ShowAudioListener);
                     ImGuiNET.ImGui.MenuItem("AI 调试", "", ref _flags.ShowAIDebug);
+                    // P4：骨骼调试叠加（SkeletalDebugDraw 接入 Editor 视口；只读姿态，仅编辑态视口）
+                    ImGuiNET.ImGui.MenuItem("骨骼调试", "", ref _flags.ShowSkeletonDebug);
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("P4 骨骼调试叠加（只读）：骨骼层级 / 关节 / 骨骼轴 / 网格线框 / IK 目标 / Path 控制点 / 包围盒。\n仅编辑态视口（F6 运行态不叠加）；颜色与图层见 SkeletalDebugOptions。");
+                    if (ImGuiNET.ImGui.BeginMenu("骨骼调试范围"))
+                    {
+                        if (ImGuiNET.ImGui.MenuItem("仅选中节点", "", !_flags.ShowSkeletonDebugAll)) _flags.ShowSkeletonDebugAll = false;
+                        if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip("只画当前选中节点上的 SkeletonRenderer（无选中/无骨架则不画）。");
+                        if (ImGuiNET.ImGui.MenuItem("全部骨架", "", _flags.ShowSkeletonDebugAll)) _flags.ShowSkeletonDebugAll = true;
+                        if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip("画场景内全部已绑定的 SkeletonRenderer。");
+                        ImGuiNET.ImGui.EndMenu();
+                    }
+                    if (ImGuiNET.ImGui.BeginMenu("骨骼调试图层"))
+                    {
+                        DrawSkeletonDebugLayerMenu();
+                        ImGuiNET.ImGui.EndMenu();
+                    }
                     ImGuiNET.ImGui.Separator();
                     ImGuiNET.ImGui.MenuItem("画布边界", "", ref _flags.ShowCanvasOverlay);
                     ImGuiNET.ImGui.MenuItem("画布图元轮廓", "", ref _flags.ShowCanvasShapeOutlines);
-                    ImGuiNET.ImGui.Separator();
-                    ImGuiNET.ImGui.TextDisabled("叠加层仅编辑期可见，不进运行时/存档");
                     ImGuiNET.ImGui.EndMenu();
                 }
                 if (ImGuiNET.ImGui.BeginMenu("GUI 编辑"))
@@ -2535,7 +2788,6 @@ namespace StoneEngine.Editor.UI
                         ImGuiNET.ImGui.SetTooltip("默认开启：进入 GUI 编辑时隐藏背景网格，避免网格干扰界面排版（可随时关闭）。");
                     ImGuiNET.ImGui.MenuItem("拖动/缩放吸附网格", "", ref _flags.GuiSnapEnabled);
                     ImGuiNET.ImGui.MenuItem("控件列表（Toolbox）", "", ref _flags.ShowGuiToolbox);
-                    ImGuiNET.ImGui.TextDisabled("（Stretch 为唯一适配模式）");
                     ImGuiNET.ImGui.EndMenu();
                 }
                 bool msdfOn = StoneEngine.GUI.GuiFonts.MsdfFont != null;
@@ -2567,8 +2819,6 @@ namespace StoneEngine.Editor.UI
                         if (ImGuiNET.ImGui.MenuItem(label, "", selected))
                             (_app.ImGui as StoneEngine.ImGui.ImGuiSystem)!.UiScale = scaleOption;
                     }
-                    ImGuiNET.ImGui.Separator();
-                    ImGuiNET.ImGui.TextDisabled("默认跟随 Windows DPI；--ui-scale=N 可覆盖");
                     ImGuiNET.ImGui.EndMenu();
                 }                if (ImGuiNET.ImGui.BeginMenu("视图预设"))
                 {
@@ -2576,8 +2826,6 @@ namespace StoneEngine.Editor.UI
                     if (ImGuiNET.ImGui.MenuItem("光照（光照范围 + 阴影）")) ApplyViewPreset(1);
                     if (ImGuiNET.ImGui.MenuItem("UI（设计框 + 控件诊断）")) ApplyViewPreset(2);
                     if (ImGuiNET.ImGui.MenuItem("调试（全部叠加层）")) ApplyViewPreset(3);
-                    ImGuiNET.ImGui.Separator();
-                    ImGuiNET.ImGui.TextDisabled("预设只改显示开关，不动场景/资产");
                     ImGuiNET.ImGui.EndMenu();
                 }                bool inactiveRepaint = _app.InactiveRepaintEnabled;
                 if (ImGuiNET.ImGui.MenuItem("失焦续帧（约10fps）", "", ref inactiveRepaint))
@@ -2609,6 +2857,7 @@ namespace StoneEngine.Editor.UI
                     _flags.ShowAudioListener = false;
                     _flags.ShowGuiDebugHud = false;
                     _flags.ShowAIDebug = false;
+                    _flags.ShowSkeletonDebug = false;
                     break;
                 case 1:   // 光照
                     _flags.ShowGrid = false;
@@ -2620,6 +2869,7 @@ namespace StoneEngine.Editor.UI
                     _flags.ShowAudioListener = false;
                     _flags.ShowGuiDebugHud = false;
                     _flags.ShowAIDebug = false;
+                    _flags.ShowSkeletonDebug = false;
                     break;
                 case 2:   // UI 编辑
                     _flags.ShowGrid = false;
@@ -2632,6 +2882,7 @@ namespace StoneEngine.Editor.UI
                     _flags.ShowParticleBounds = false;
                     _flags.ShowCameraFrustum = false;
                     _flags.ShowAIDebug = false;
+                    _flags.ShowSkeletonDebug = false;
                     break;
                 default:  // 调试
                     _flags.ShowGrid = true;
@@ -2643,9 +2894,41 @@ namespace StoneEngine.Editor.UI
                     _flags.ShowAudioListener = true;
                     _flags.ShowGuiDebugHud = false;
                     _flags.ShowAIDebug = true;
+                    _flags.ShowSkeletonDebug = true;
+                    _flags.ShowSkeletonDebugAll = true;
                     break;
             }
         }
+
+        /// <summary>P4 骨骼调试图层位掩码子菜单（只改显示开关；不改骨架/资产）。</summary>
+        private static readonly (StoneEngine.Skeletal.SkeletalDebugLayer Layer, string Label)[] SkeletonDebugLayerItems =
+        {
+            (StoneEngine.Skeletal.SkeletalDebugLayer.Bones, "骨骼层级连线"),
+            (StoneEngine.Skeletal.SkeletalDebugLayer.Joints, "关节十字"),
+            (StoneEngine.Skeletal.SkeletalDebugLayer.BoneAxes, "骨骼轴"),
+            (StoneEngine.Skeletal.SkeletalDebugLayer.MeshWireframe, "网格线框"),
+            (StoneEngine.Skeletal.SkeletalDebugLayer.IkTargets, "IK 目标"),
+            (StoneEngine.Skeletal.SkeletalDebugLayer.PathControls, "Path 控制点"),
+            (StoneEngine.Skeletal.SkeletalDebugLayer.BoundingBoxes, "包围盒边框"),
+        };
+
+        private void DrawSkeletonDebugLayerMenu()
+        {
+            StoneEngine.Skeletal.SkeletalDebugLayer layers = _flags.SkeletonDebugLayers;
+            foreach (var item in SkeletonDebugLayerItems)
+            {
+                bool on = (layers & item.Layer) != 0;
+                if (ImGuiNET.ImGui.MenuItem(item.Label, "", ref on))
+                    layers = on ? layers | item.Layer : layers & ~item.Layer;
+            }
+            ImGuiNET.ImGui.Separator();
+            bool setAll = ImGuiNET.ImGui.MenuItem("全部图层", "", layers == StoneEngine.Skeletal.SkeletalDebugLayer.All);
+            bool setNone = ImGuiNET.ImGui.MenuItem("清空图层", "", layers == StoneEngine.Skeletal.SkeletalDebugLayer.None);
+            if (setAll) layers = StoneEngine.Skeletal.SkeletalDebugLayer.All;
+            if (setNone) layers = StoneEngine.Skeletal.SkeletalDebugLayer.None;
+            _flags.SkeletonDebugLayers = layers & StoneEngine.Skeletal.SkeletalDebugLayer.All;
+        }
+
         private void DrawProjectMenu()
         {
             if (!ImGuiNET.ImGui.BeginMenu("项目")) return;
@@ -2687,6 +2970,11 @@ namespace StoneEngine.Editor.UI
                         !_app.IsPlaying && _app.Document != null)) _app.TogglePlay();
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip("在编辑器视口内直接运行场景（调参/存档测试用，不构建）。");
+                bool playUseEditorCamera = _app.PlayUseEditorCamera;
+                if (ImGuiNET.ImGui.MenuItem("视口预览使用编辑器相机作主相机", "", ref playUseEditorCamera))
+                    _app.PlayUseEditorCamera = playUseEditorCamera;
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("开启后视口预览（F6）运行时以编辑器自由相机作为主相机：\n可在运行中用滚轮缩放、中键平移自由观察结果；关闭则使用场景主相机。");
                 if (ImGuiNET.ImGui.MenuItem("停止视口预览", "Shift+F6", false, _app.IsPlaying)) _app.StopPlay();
             }
             finally { ImGuiNET.ImGui.EndMenu(); }
@@ -2723,13 +3011,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.End();
                 return;
             }
-            ImGuiNET.ImGui.TextUnformatted("StoneEngine 场景编辑器（MVP）");
-            ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextUnformatted("操作提示：");
-            ImGuiNET.ImGui.BulletText("中键拖拽平移 · 滚轮缩放 · 左键点选（跨场景）");
-            ImGuiNET.ImGui.BulletText("层级面板增删节点 · 检查器改属性（自动撤销）");
-            ImGuiNET.ImGui.BulletText("场景面板管理组合场景：新建/添加子场景 · 排序 · 启用禁用 · 清屏色");
-            ImGuiNET.ImGui.BulletText("Ctrl+S 保存当前场景 · Ctrl+Alt+S 保存全部 · F5 构建并运行独立游戏 · F6 视口预览");
+            ImGuiNET.ImGui.TextUnformatted("StoneEngine");
             ImGuiNET.ImGui.Separator();
 
             // 「不再提示」：勾选后写入当前工程（下次打开/创建该工程不再弹），无工程时仅本次会话关闭
@@ -2822,6 +3104,29 @@ namespace StoneEngine.Editor.UI
         }
 
         /// <summary>「新建脚本」模态框：输入类名 → 选择模板来源 → 创建 Scripts\&lt;类名&gt;.cs 并热重载。</summary>
+        private void DrawSpineImportVersionModal()
+        {
+            if (!ImGuiNET.ImGui.BeginPopupModal("选择 Spine 版本", ImGuiWindowFlags.AlwaysAutoResize))
+                return;
+            ImGuiNET.ImGui.TextUnformatted("选择导出 .skel 对应的 Spine 版本：");
+            ImGuiNET.ImGui.SetNextItemWidth(380f);
+            ImGuiNET.ImGui.Combo("##spine_import_version", ref _spineImportVersionIndex, SpineVersionPicker.Labels, SpineVersionPicker.Labels.Length);
+            string chosen = SpineVersionPicker.VersionAt(_spineImportVersionIndex);
+            ImGuiNET.ImGui.TextDisabled("二进制 .skel 支持 4.0 / 4.1 / 4.2；4.3 二进制基础子集（无约束骨架 + IK/Path）；其它 4.3 约束待后续。");
+            ImGuiNET.ImGui.TextDisabled("文件头版本必须与所选版本一致；选错会报 SPINE_VERSION_MISMATCH。");
+            ImGuiNET.ImGui.Spacing();
+            if (ImGuiNET.ImGui.Button("选择文件…"))
+            {
+                ImGuiNET.ImGui.CloseCurrentPopup();
+                ImGuiNET.ImGui.EndPopup();
+                ShowSpineImportFileDialogs(chosen);
+                return;
+            }
+            ImGuiNET.ImGui.SameLine();
+            if (ImGuiNET.ImGui.Button("取消")) ImGuiNET.ImGui.CloseCurrentPopup();
+            ImGuiNET.ImGui.EndPopup();
+        }
+
         private void DrawNewScriptModal()
         {
             if (_closeNewScriptRequested)
@@ -2851,9 +3156,6 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Spacing();
             ImGuiNET.ImGui.SetNextItemWidth(280f);
             ImGuiNET.ImGui.Combo("脚本类型", ref _newScriptKindIndex, NewScriptKindLabels, NewScriptKindLabels.Length);
-            ImGuiNET.ImGui.TextWrapped(_newScriptKindIndex == 1
-                ? "全局脚本由 ScriptHost 自动实例化，可直接订阅 GUI 事件；不需要挂到节点。"
-                : "行为脚本需要用 ScriptComponent 挂到场景节点后才会实例化。");
             ImGuiNET.ImGui.Spacing();
 
             // —— 模板来源（行为/全局分别保存；未设置可用自定义模板时只能用内置） ——
@@ -2958,7 +3260,7 @@ namespace StoneEngine.Editor.UI
             var project = _app.Project;
             var kind = TemplateKindFromIndex(_scriptTemplateKindIndex);
             string kindLabel = kind == StoneEngine.Editor.EditorApp.ScriptCreationKind.Global ? "全局脚本" : "行为脚本";
-            ImGuiNET.ImGui.TextUnformatted("为「" + kindLabel + "」维护自定义模板代码（随工程保存；新建脚本时按启用状态使用）：");
+            ImGuiNET.ImGui.TextUnformatted("自定义模板 - " + kindLabel);
             ImGuiNET.ImGui.Spacing();
 
             if (ImGuiNET.ImGui.RadioButton("行为脚本", ref _scriptTemplateKindIndex, 0))
@@ -2981,8 +3283,7 @@ namespace StoneEngine.Editor.UI
                 : "当前：内置默认模板");
 
             ImGuiNET.ImGui.Spacing();
-            ImGuiNET.ImGui.TextWrapped("占位符：{{ClassName}}（必填，替换为新建脚本的类名）、{{Namespace}}（默认 <工程名>.Scripts）、{{ProjectName}}（原始工程名）。" +
-                "生命周期方法请使用 protected override（与 Script/ScriptBehaviour 基类一致；public override 会触发 CS0507）。");
+            ImGuiNET.ImGui.TextDisabled("占位符：{{ClassName}}  {{Namespace}}  {{ProjectName}}");
             ImGuiNET.ImGui.Spacing();
 
             string code = GetScriptTemplateBuffer(_scriptTemplateKindIndex);
@@ -3010,7 +3311,7 @@ namespace StoneEngine.Editor.UI
             }
             else
             {
-                ImGuiNET.ImGui.TextDisabled("占位符校验通过；保存后立即启用该类型的自定义模板。");
+                ImGuiNET.ImGui.TextDisabled("校验通过");
             }
 
             ImGuiNET.ImGui.Spacing();

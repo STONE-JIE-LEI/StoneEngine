@@ -128,35 +128,6 @@ namespace StoneEngine.Editor.Tilemap
 
         private static void Label(string text) => ImGuiNET.ImGui.TextDisabled(text);
 
-        private static void EqualButtons(IReadOnlyList<string> labels, Action<int> onClick, int perRow = 3,
-            float minWidth = 56f)
-        {
-            if (labels.Count == 0) return;
-            float avail = ImGuiNET.ImGui.GetContentRegionAvail().X;
-            float width = Math.Max(minWidth, (avail - (perRow - 1) * 6f) / perRow);
-            for (int i = 0; i < labels.Count; i++)
-            {
-                if (i % perRow != 0) ImGuiNET.ImGui.SameLine(0f, 6f);
-                if (ImGuiNET.ImGui.Button(labels[i], new NumVec2(width, 0f))) onClick(i);
-            }
-        }
-
-        private static void EqualToggleButtons(IReadOnlyList<(string Label, bool Active, string Tip)> items,
-            Action<int> onClick, int perRow = 3)
-        {
-            float avail = ImGuiNET.ImGui.GetContentRegionAvail().X;
-            float width = Math.Max(56f, (avail - (perRow - 1) * 6f) / perRow);
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (i % perRow != 0) ImGuiNET.ImGui.SameLine(0f, 6f);
-                if (items[i].Active)
-                    ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Button, new System.Numerics.Vector4(0.27f, 0.5f, 0.82f, 0.9f));
-                if (ImGuiNET.ImGui.Button(items[i].Label, new NumVec2(width, 0f))) onClick(i);
-                if (items[i].Active) ImGuiNET.ImGui.PopStyleColor();
-                if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip(items[i].Tip);
-            }
-        }
-
         // ==================== 工具（改瓦片数据）====================
 
         private void DrawTools(EditorApp app, TilemapEditSession session, bool canPaint)

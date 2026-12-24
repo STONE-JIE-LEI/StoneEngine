@@ -18,7 +18,9 @@
 | 物理 | Aether Physics2D 封装：RigidBody2D + Box/Circle/Polygon 碰撞体、碰撞层/触发器/单边/传感器、射线（RaycastHit2D）、懒初始化同步；可选**帧间渲染插值**（`PhysicsController.InterpolationEnabled`，opt-in，仅渲染期生效不改逻辑 Transform） |
 | Tilemap | Setmx v6 加载/写入（RLE 分块）、Tiled 兼容加载、分块流式（千万级瓦片按相机半径装/卸）、碰撞/事件区/对象生成 Functional 组件、覆盖块（override）存档自包含；覆盖块写盘走后台串行队列（同块合并 + `FlushPendingWrites`/`Save()` 落盘保证） |
 | 动画 | 剪辑播放器 Animator、状态机（AnimationStateMachine + 黑板/条件/过渡）、Tween 属性动画、轨道播放 TrackPlayer |
+| 骨骼动画 | 可选 `StoneEngine.Skeletal` 模块（L2，纯自研，不依赖 Spine/第三方运行时）：`.skel`/`.skatlas` 数据格式（v1 + P2/P3/P4 扩展）、多皮肤/蒙皮网格、IK/Transform/Path/Physics 约束、槽颜色/inherit/deform/drawOrder、双色染色与四混合模式、Clipping/LinkedMesh、多轨混合/交叉淡化、事件/存档、`.asm` 状态机桥接（`IAnimationClipHost`）、Spine 4.x JSON 自研导入器、`.skelb` 容器（v1 容器，非紧凑编码）；P0–P4 自动验收通过（Round 9：ConsoleVerify PASS 2405 / FAIL 5 仅既有 SD01/02/05/09/10；SKEL 439/0、SKELBIN 29/0、P3B 7/7、P4V 17/17、SKELDBG 6/6；`--bench` pass=9/fail=0/blocked=1；SkeletalDemo run7 61.94fps/24.1MB PASS、`--validate` exit 0；H2 已修复）；GPU 实屏/像素对拍与 F3/Profiler 人工待办；H1 5 条 SD 基线保留（不写全量回归全绿）；示例 `templates/SkeletalDemo` |
 | 音频 | 通道式音效（Category/3D 定位）、MusicPlayer、AudioFormat 加载 |
+| 视频 | 可选 `StoneEngine.Video` 模块：统一入口 **`MediaPlayer`**（`[UniqueComponent]`，继承 Sprite 的抽象基类 `VideoPlayer`，视频与 AudioSource 音频语义合一；`VideoPlayer` 不再出现在「添加组件」列表）+ `VideoClip` 加载器 + FFmpeg 8.1 LGPL 解码；支持 MP4/MOV/WebM/MKV/AVI/WMV/FLV/MPEG-TS 等主流容器，当前帧实时写入普通 `Texture2D`，可播放/暂停/停止/精确 Seek/循环/倍速；`MediaPlayer` 装载时自动拆分视频轨与音频轨（48 kHz 立体声 PCM），音频经 `AudioSystem.PlayDynamic` 声道池接入分类/主音量、静音、`PauseAll/ResumeAll`、Pitch/Pan 与 2D 空间衰减（无 AudioSystem 时退回 `DynamicSoundEffectInstance`，无设备自动静音降级）；**完整响应场景/子场景/节点时间缩放**（`ITimeScaleAware` + PCM 重采样），降低 TimeScale/慢动作时视频与音频同速，冻结 0× 暂停声画，支持任意正倍率而非 Pitch 的 0.5–2× 限制；**节点禁用即暂停音频、启用从原位置续播**（不重载剪辑/不叠加声道；初始禁用节点上 `PlayOnStart` 不偷跑），编辑器重建场景销毁旧场景并释放音频 |
 | 粒子 | 发射器 + 曲线/渐变（ParticleEmitterData/Presets）、CPU 模拟 |
 | 触发器 | Trigger/TriggerTarget（Enter/Stay/Exit、区域形状裁剪、跨场景触发、可以存档持久化）|
 | AI | 网格寻路（NavGrid + A* 4/8 邻域 + 视线平滑 + 分帧寻路服务）、追击（Steering + ChaseAgent：直接追击↔寻路跟随/重寻路/卡住恢复）、感知（视锥/视线/听觉）、AI 状态机（黑板条件/AnyState/优先级，`.aifsm`）、轻量行为树；编辑器 AI 工作台（导航网格绘制/A* 测试/追击预览/状态机编辑）+ 视口 AI 叠加；演示工程 `templates/AIDemo` |
@@ -36,14 +38,16 @@
 ```
 StoneEngine/
 ├── src/
-│   ├── Engine/                  # 引擎本体（StoneEngine.sln，19 个项目）
+│   ├── Engine/                  # 引擎本体（StoneEngine.sln，20 个项目）
 │   │   ├── StoneEngine.Utils/       # L0 基础工具
 │   │   ├── StoneEngine.Core/        # L0 契约：I*Initializer / ISave* / 元类型（无引擎依赖）
 │   │   ├── StoneEngine/             # L1 宿主+运行时：EngineGame、SceneManager、Scene、Node/Component、InputPipeline
 │   │   ├── StoneEngine.Rendering/   # L2 渲染
 │   │   ├── StoneEngine.Physics/     # L2 物理（Aether）
 │   │   ├── StoneEngine.Audio/       # L2 音频
+│   │   ├── StoneEngine.Video/       # L2 视频（统一入口 MediaPlayer / VideoPlayer 抽象基类 / VideoClipLoader / FFmpeg 音视频解码，可选模块）
 │   │   ├── StoneEngine.Animation/   # L2 动画（剪辑/状态机/Tween/轨道）
+│   ├── StoneEngine.Skeletal/    # L2 可选骨骼动画（纯自研：数据/运行时/约束/蒙皮/渲染/DebugDraw；`.skel`/`.skatlas`/`.skelb`）
 │   │   ├── StoneEngine.Particles/   # L2 粒子
 │   │   ├── StoneEngine.Triggers/    # L2 触发器
 │   │   ├── StoneEngine.Resources/   # L2 资源管理（类型化缓存 + 引用计数 + 异步预载）
@@ -61,6 +65,8 @@ StoneEngine/
 │       └── StoneEngine.Editor/  # ImGui 编辑器 + Play/ 构建服务
 ├── templates/
 │   ├── AIDemo/                  # AI 示例工程（.smgproj，编辑器打开；演示/回归，不是创建入口）
+│   ├── SkeletalDemo/            # 300 骨架压力示例（48 骨 / 共享 SkeletonData / 运行期 FPS·内存采集；P4；见 README）
+│   ├── SpineSombreroDemo/       # 免费 Spine 4.2 完整 Sombrero（16 骨/1 idle）→ 自研导入器 → 新工程（3 实例错峰；PolyForm NC 仅非商业；见 README）
 │   ├── 2d-TestProject/          # 渲染实验示例工程（.smgproj，编辑器打开；演示/回归，不是创建入口）
 │   ├── GameWorkExamples/        # 完整玩法示例工程（.smgproj，编辑器打开；演示/回归，不是创建入口）
 │   ├── EmptyProject/            # 最小独立宿主示例（旧 csproj；构建/脚本回归夹具，不是创建入口）
@@ -72,6 +78,7 @@ StoneEngine/
 │   ├── StoneEngine.ConsoleVerify/   # 无窗口控制台等价回归
 │   ├── StoneEngine.SelfCheck/   # 一键回归工具
 │   ├── StoneEngine.TilemapEditor/   # WinForms 瓦片地图编辑器（独立解决方案）
+│   ├── StoneEngine.SpineImport/     # 自研 Spine 4.x JSON → Stone `.skel/.skatlas` 导入器（P2–P3 子集；smoke 153）
 │   └── stone-build-env.sh / recompile-shaders.sh
 ├── docs/CodeWiki/               # 引擎技术文档（按主题编号，见 §文档索引）
 ├── _temp/                       # 本地临时归档（已忽略，不提交）
@@ -95,7 +102,7 @@ L4  游戏工程 ─────────────────────
 L3  编排层  ──────────────────────────────────────────
       StoneEngine.Save    参与各模块参与者，提供跨模块能力（存档）
 L2  功能模块 ──────────────────────────────────────────
-      Rendering  Physics  Audio  Animation  Particles  Triggers
+      Rendering  Physics  Audio  Video  Animation  Particles  Triggers
       Resources  Tilemap  GUI   ImGui     Script     AI
 L1  宿主 + 运行时 ──────────────────────────────────────
       StoneEngine       EngineGame / SceneManager / Scene / Node / Component / InputPipeline
@@ -204,7 +211,7 @@ dotnet build StoneEngine.Editor.sln -c Debug
 
 1. 启动编辑器，在启动主页点「新建项目」，或使用菜单「文件 → 新建 → 工程…」/ 快捷键 `Ctrl+Shift+N`；
 2. 向导第 1 步填写项目名称与工程根目录；
-3. 第 2 步选择引擎功能模块：渲染/脚本/资源管理为必要模块（锁定），其余 9 个可选模块按需勾选，依赖自动补齐；
+3. 第 2 步选择引擎功能模块：渲染/脚本/资源管理为必要模块（锁定），其余 10 个可选模块按需勾选，依赖自动补齐；
 4. 第 3 步确认后创建：生成 `.smgproj`、`Data/{Content,Scenes}`、`CSharpProject-NET8.0/`（脚本 csproj/slnx）、
    `Directory.Build.props`（记录引擎源码根，脚本 IDE 工程无需手工配置 `STONE_ENGINE_ROOT`）与默认场景，并直接进入编辑器。
 
@@ -260,6 +267,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-all.ps1 -Projec
 | 21 | 引擎功能模块接入配置与项目创建向导 | [docs/CodeWiki/21-engine-module-config.md](docs/CodeWiki/21-engine-module-config.md) |
 | 22 | 受保护三包发布架构（游戏资产包 / 脚本包 / 引擎包）| [docs/CodeWiki/22-secure-packaging.md](docs/CodeWiki/22-secure-packaging.md) |
 | 23 | 渲染分辨率与窗口等值虚拟分辨率 | [docs/CodeWiki/23-render-resolution.md](docs/CodeWiki/23-render-resolution.md) |
+| 24 | 视频播放（MediaPlayer 统一入口 / VideoPlayer 抽象基类 / FFmpeg） | [docs/CodeWiki/24-video-playback.md](docs/CodeWiki/24-video-playback.md) |
+| 25 | 2D 骨骼动画系统（`StoneEngine.Skeletal` 方案 / 评审 / 实施验收）| [docs/CodeWiki/25-skeletal-animation.md](docs/CodeWiki/25-skeletal-animation.md)（[团队评审](docs/CodeWiki/25-skeletal-animation-review.md) · [实施进度与验收](docs/CodeWiki/reviews/25-skeletal-animation/implementation-status.md)） |
+| 25A | 骨骼数据格式 v1（`.skel` / `.skatlas` 冻结稿；§12–22 扩展：P2–P4）| [docs/CodeWiki/25-skeletal-format-v1.md](docs/CodeWiki/25-skeletal-format-v1.md) |
+| 25-P4 | 骨骼渲染 P4：动态顶点/索引缓冲、渲染统计、DebugDraw | [docs/CodeWiki/25-skeletal-p4-rendering.md](docs/CodeWiki/25-skeletal-p4-rendering.md) |
+| 25-GUIDE | **2D 骨骼动画使用指南 + 文档地图**（快速开始/示例/文档全集） | [docs/CodeWiki/25-skeletal-animation-guide.md](docs/CodeWiki/25-skeletal-animation-guide.md) |
+| 25-API | **2D 骨骼动画 API 参考**（107 个公开类型 · 完整公开签名） | [docs/CodeWiki/25-skeletal-animation-api.md](docs/CodeWiki/25-skeletal-animation-api.md) |
+| 26 | 骨骼动画 Spine 4.x JSON 导入器（`StoneEngine.SpineImport`）| [docs/CodeWiki/26-spine-import.md](docs/CodeWiki/26-spine-import.md) |
+| 27 | 多轨骨骼动画状态机与混合语义 | [docs/CodeWiki/27-skeletal-multitrack-state.md](docs/CodeWiki/27-skeletal-multitrack-state.md) |
+| 28 | 骨骼动画状态机模块（复用 `.asm` 图/通用状态机）与只读骨骼详情预览 | [docs/CodeWiki/28-skeletal-state-machine-and-viewer.md](docs/CodeWiki/28-skeletal-state-machine-and-viewer.md) |
+| 29 | Spine 二进制 `.skel` 导入（4.0/4.1/4.2 + 版本选择；4.3 待第三批；无 `.spine`/无骨骼编辑） | [docs/CodeWiki/29-spine-binary-import.md](docs/CodeWiki/29-spine-binary-import.md) |
+
+> 骨骼动画入口：**25-GUIDE（使用指南/文档地图）→ 25-API（API 参考）→ 25（方案）→ 25A（数据格式）→ 25-P4（渲染优化/DebugDraw）→ 26（Spine 导入器）/ 27（多轨状态机）**；实施进度/验收见 [implementation-status](docs/CodeWiki/reviews/25-skeletal-animation/implementation-status.md)；示例工程 [templates/SkeletalDemo](templates/SkeletalDemo/README.md)（300 骨架压力，实测与限制见 README；P0–P4 自动验收通过（Round 9），H2 已修复、H1 基线保留；GPU 实屏/F3 人工待办）。
 
 ---
 

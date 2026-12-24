@@ -69,6 +69,15 @@ var world = camera.GetMouseWorldPosition(inputLayer);   // 一行完成
 属性由 `InputPipeline.DebugConsoleInputEnabled / UiInputEnabled / GamePlayerInputEnabled` 提供。
 配置只在 F6/F5 运行期应用，编辑态不会被冻结。
 
+## 输入层别名（2026-12-22）
+
+- `InputPipeline` 维护 `LayerAliases`（alias → 规范层名）：
+  - **类型名自动别名**：`RegisterLayer` 时自动把 `layer.GetType().Name` 登记为别名（如 `GamePlayerInputLayer` → `GamePlayer`；与规范名冲突时跳过）。
+  - **自定义别名**：`RegisterLayerAlias("PlayerInput", "GamePlayer")`（返回 true=新增，false=已指向同层）；`UnregisterLayerAlias("PlayerInput")`；注销层时自动清理其别名。
+- 别名在索引器 `pipeline["GamePlayerInputLayer"]`、`GetLayer("...")`、所有带 `layerName` 的输入查询（`GetKeyDown(key, "GamePlayerInputLayer")` 等）中与规范名等价。
+- 推荐仍优先用泛型 `GameHost.InputPipeline.GetLayer<GamePlayerInputLayer>()`；别名用于兼容“类名当层名”的写法与自定义字符串查找。
+- 回归：ConsoleVerify `INPUT-ALIAS`（自动类型别名 / 自定义别名 / 幂等 / 注销）。
+
 ## 使用建议与坑
 
 - 订阅引擎事件（`RenderManager.Rendered` / `InputLayer.MouseDown`）**必须在

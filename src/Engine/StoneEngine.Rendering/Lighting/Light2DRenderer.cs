@@ -508,11 +508,28 @@ namespace StoneEngine.Rendering.Lighting
         /// <summary>上游输入纹理（透传，不填本层 RT 以免自引用）。</summary>
         private Texture2D? _upstreamTexture;
 
+        /// <summary>
+        /// 无有效光源且环境光关闭时的正确透传：上游图层纹理作为本层输出交回下游。
+        /// ★ 不能直接 return input —— input.OutputTarget 是本层刚被 RenderManager Clear 的空 RT，
+        /// 下游 PostProcessing/OutputTransform/后续图层若以它为输入会得到整屏空白（2026-12-22 全关灯后图层消失根因）。
+        /// </summary>
+        private IRenderInfo? PassThroughLighting(IRenderInfo? input)
+        {
+            if (input?.InputTexture is RenderTarget2D srcRT)
+                return new RenderInfo(_graphicsDevice, srcRT, srcRT, input.Camera,
+                    input.ViewMatrix, input.ProjectionMatrix, input.FrameIndex);
+            return input;
+        }
+
         public IRenderInfo? BatchRender(IEnumerable<ILight2D> lights, GameTime gameTime, IRenderInfo? input)
         {
             _currentCamera = input?.Camera;
             _currentFrameIndex = input?.FrameIndex ?? 0;
             _upstreamTexture = input?.InputTexture;
+            // 2026-12-22：RenderingSettingsSnapshot.ApplyTo / 工程恢复直接改 Current.AmbientLightEnabled，绕过属性 setter；
+            // 在入口同步虚拟环境光的 Enabled，避免“环境光已开但虚拟光仍禁用（或反之）”的陈旧状态。
+            if (_ambientVirtualLight != null && _ambientVirtualLight.Enabled != AmbientLightEnabled)
+                _ambientVirtualLight.Enabled = AmbientLightEnabled;
             // ==================== 用户设计的三分类守卫（2026-09-03 修正版） ====================
             //
             //  A. 场景中没有任何一盏灯 → 不启用光照（RenderManager 层面就不会调到本方法：
@@ -548,7 +565,11 @@ namespace StoneEngine.Rendering.Lighting
             // A 类 / B 类(ambient 关)：集合里没有任何 real 灯且环境光关闭 → 跳过光照
             // B 类(ambient 开)：realCount==0 && AmbientLightEnabled==true → 继续执行 ambient 覆盖层
             // C 类：realCount>0 → 正常光照
-            if (realCount == 0 && !AmbientLightEnabled) return input;
+            // 2026-12-22 修复：必须用 effectiveRealCount（Enabled+Visible）而不是 realCount。
+            // 旧逻辑在“存在灯组件但全部禁用/隐藏 + 环境光关”时：realCount>0 绕过早退 → light.fx 以 0 盏灯渲染 →
+            // accumLight=0 把当前图层覆盖成黑色 → 光源之后的所有图层全部黑掉/不显示。
+            // 无有效灯且环境光关时必须**原样透传上游纹理**（不能 return input：input.OutputTarget 是刚 Clear 的空 RT）。
+            if (effectiveRealCount == 0 && !AmbientLightEnabled) return PassThroughLighting(input);
 
             if (input?.InputTexture == null) return input;
             ICamera2D camera = input?.Camera;
@@ -564,6 +585,9 @@ namespace StoneEngine.Rendering.Lighting
             _shadowSlotsUsed = 0;
             foreach (var shadowCandidate in lights)
             {
+                if (shadowCandidate is AmbientVirtualLight) continue;
+                if (!shadowCandidate.Visible) continue;
+                if (shadowCandidate is StoneEngine.Components.Component shadowComp && !shadowComp.Enabled) continue;
                 if (shadowCandidate.CastsShadow) { _shadowLightCount++; }
             }
             bool shadowEnabled = ShadowQuality != ShadowQuality.Disabled && _shadowLightCount > 0;
@@ -602,6 +626,9 @@ namespace StoneEngine.Rendering.Lighting
                 //   修复：虚拟光在写槽循环里直接 continue，不写任何数组槽位，
                 //   保证 槽位序号 == real 灯计数 == LightGlobalParams.x，三者严格一致。
                 if (light is AmbientVirtualLight) continue;
+                // 兜底：Render(单灯直调) 或节点禁用未及时重收集时，disabled/invisible 的灯不得占 shader 槽位。
+                if (!light.Visible) continue;
+                if (light is StoneEngine.Components.Component lightComp && !lightComp.Enabled) continue;
 
                 int lightCode = light switch
                 {

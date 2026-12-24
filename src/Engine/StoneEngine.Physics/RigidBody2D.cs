@@ -186,19 +186,19 @@ namespace StoneEngine.Physics
 
         /// <summary>
         /// 矩形碰撞体尺寸（像素；ColliderShape=Box 时启用）。
-        /// <para>★ 默认 16×16，但<b>仅当形状真的是 Box</b> 时才有意义 —— 装非盒形状时由
+        /// <para>★ 默认 100×100（首次切到 Box 时使用；2026-12-22 从 16 调整为基础值 100），但<b>仅当形状真的是 Box</b> 时才有意义 —— 装非盒形状时由
         /// <c>EnsureShapeMirrorsExclusive</c> 归零，避免消费者把默认值当真（"幻影盒"，见该类顶部说明）。</para>
         /// </summary>
         [SceneProperty(Category = "Physics", Label = "矩形碰撞体尺寸", EnabledWhen = "ColliderShape == Box")]
-        public Vector2 BoxSize { get; set; } = new Vector2(16, 16);
+        public Vector2 BoxSize { get; set; } = new Vector2(100, 100);
 
         /// <summary>矩形碰撞体中心偏移（像素，相对节点原点）。</summary>
         [SceneProperty(Category = "Physics", Label = "矩形碰撞体中心偏移量", EnabledWhen = "ColliderShape == Box")]
         public Vector2 BoxOffset { get; set; } = Vector2.Zero;
 
-        /// <summary>圆形碰撞体半径（像素；ColliderShape=Circle 时启用）。</summary>
+        /// <summary>圆形碰撞体半径（像素；ColliderShape=Circle 时启用）。首次切到 Circle 默认基础值 100。</summary>
         [SceneProperty(Category = "Physics", Label = "圆形碰撞体半径", Min = 1, EnabledWhen = "ColliderShape == Circle")]
-        public float CircleRadius { get; set; } = 8f;
+        public float CircleRadius { get; set; } = 100f;
 
         /// <summary>圆形碰撞体圆心偏移（像素，相对节点原点）。</summary>
         [SceneProperty(Category = "Physics", Label = "圆形碰撞体中心偏移量", EnabledWhen = "ColliderShape == Circle")]
@@ -248,17 +248,16 @@ namespace StoneEngine.Physics
         /// 参数由编辑器对话框收集、结果由对话框经 <c>SetProperties</c> 写回镜像属性，
         /// 再由 <see cref="SyncColliderFromMirror"/> 落到唯一 Fixture。
         /// </para>
-        /// <para>依赖：节点上需同时挂载 Sprite 或 Text（OR 语义）——只有它们提供形状数据源。</para>
+        /// <para>可选能力：**只有节点上挂了 Sprite 或 Text（形状数据源）时**，检查器才显示「生成碰撞体」入口；
+        /// 没有它们时入口隐藏、不显示“缺少依赖”提示 —— RigidBody2D 本身不依赖 Sprite，可独立使用（手填镜像属性或代码 AddCollider）。</para>
         /// </summary>
         [SceneAction(
             Label = "生成碰撞体",
             Order = 10,
             Kind = SceneActionKind.OpenDialog,
             RequiresAnyOf = new[] { "StoneEngine.Rendering.Sprites.Sprite", "StoneEngine.Rendering.Text.Text" },
-            RequirementHint = "需要挂载 Sprite 或 Text 才能按其轮廓 / 尺寸生成碰撞体",
-            RequirementFixLabel = "添加 Sprite",
-            RequirementFixTypeName = "StoneEngine.Rendering.Sprites.Sprite",
-            Description = "按 Sprite/Text 的真实轮廓或尺寸近似生成矩形 / 多边形碰撞体")]
+            Optional = true,
+            Description = "可选：按 Sprite/Text 的真实轮廓或尺寸近似生成矩形 / 多边形碰撞体（无 Sprite/Text 时隐藏）")]
         public void GenerateCollider()
             => throw new NotSupportedException("「生成碰撞体」是编辑器对话框承载的编辑功能，请勿直接调用；引擎侧请用 AddCollider / WithBox / WithPolygon。");
 
@@ -1040,6 +1039,29 @@ namespace StoneEngine.Physics
         /// 此前<b>没有任何代码</b>消费它们创建夹具 ⇒ 编辑器摆的形状只有 Gizmo 可见、没有物理效果。
         /// </para>
         /// </summary>
+        /// <summary>首次选定形状/镜像尺寸缺失时的基础默认值（2026-12-22：不再保留被 None 归零后的 0）。</summary>
+        private void ApplyDefaultShapeSizeIfEmpty()
+        {
+            const float Base = 100f;
+            switch (ColliderShape)
+            {
+                case ColliderShapeType.Box:
+                    if (BoxSize.X <= 0f || BoxSize.Y <= 0f) BoxSize = new Vector2(Base, Base);
+                    break;
+                case ColliderShapeType.Circle:
+                    if (CircleRadius <= 0f) CircleRadius = Base;
+                    break;
+                case ColliderShapeType.Polygon:
+                    if (PolygonVertices == null || PolygonVertices.Count < 3)
+                        PolygonVertices = new List<Vector2> { new(-Base * 0.5f, -Base * 0.5f), new(Base * 0.5f, -Base * 0.5f), new(Base * 0.5f, Base * 0.5f), new(-Base * 0.5f, Base * 0.5f) };
+                    break;
+                case ColliderShapeType.Loop:
+                    if (LoopVertices == null || LoopVertices.Count < 3)
+                        LoopVertices = new List<Vector2> { new(-Base * 0.5f, -Base * 0.5f), new(Base * 0.5f, -Base * 0.5f), new(Base * 0.5f, Base * 0.5f), new(-Base * 0.5f, Base * 0.5f) };
+                    break;
+            }
+        }
+
         public void SyncColliderFromMirror()
         {
             if (Body == null) return;
@@ -1048,6 +1070,9 @@ namespace StoneEngine.Physics
             //   不在这里清掉的话"幻影盒"会跟着场景文件一直传播（编辑器碰撞轮廓每帧都多画一个盒，
             //   用户可见症状 = Union 大多边形内部多一条竖线）。见 EnsureShapeMirrorsExclusive。
             EnsureShapeMirrorsExclusive(ColliderShape);
+            // 第一次确认形状（None → Box/Circle/Polygon/Loop）时镜像尺寸已被清成 0：补基础值 100，
+            // 否则夹具创建直接报“尺寸非法”被跳过，Gizmo 也看不到形状。
+            ApplyDefaultShapeSizeIfEmpty();
             if (Fixture == null) { EnsureFixtureFromMirror(); return; }
             if (FixtureMatchesMirror()) return;
             RebuildFixtureFromMirror();

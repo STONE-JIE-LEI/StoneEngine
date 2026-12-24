@@ -1,0 +1,11 @@
+hero48_tex.png
+size: 32, 32
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+pma: false
+ribbon
+  bounds: 0, 0, 16, 16
+  offsets: 0, 0, 16, 16
+  rotate: false
+  index: -1

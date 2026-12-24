@@ -95,6 +95,14 @@ namespace StoneEngine
             }
         }
 
+        /// <summary>
+        /// 本帧已乘入传入 <see cref="Update(GameTime)"/> 的累计场景时间缩放（祖先场景 × 自身）。
+        /// 由 <see cref="SceneManager"/> 在每个根场景更新前写入；子场景由父场景按
+        /// <c>父累计因子 × 子场景.TimeScale</c> 写入。供 NodeTree 把完整有效因子通知给
+        /// <see cref="ITimeScaleAware"/> 组件（仅场景/节点树时间轴使用，默认 1）。
+        /// </summary>
+        internal float CurrentUpdateTimeScale { get; set; } = 1f;
+
         /// <summary>当前生命周期状态。</summary>
         public SceneState State { get { return _state; } }
 
@@ -675,7 +683,7 @@ namespace StoneEngine
             //不需要在此处计算时间缩放，因为NodeTree总体时间缩放应该与场景一致。
             //且游戏循环内时间缩放是按层级线性相乘的，而NodeTree内部的节点可以有自己的时间缩放。
             UpdateNodeTransforms(Nodes.Root, Matrix.Identity);
-            if (Nodes != null) ((IUpdatableDriver)Nodes).Update(gameTime);
+            if (Nodes != null) Nodes.Update(gameTime, CurrentUpdateTimeScale);
 
             // 递归驱动 Active 子场景。
             if (IsActive && _subScenes.Count > 0)
@@ -685,7 +693,12 @@ namespace StoneEngine
                 {
                     var sub = _subScenes[i];
                     if (sub != null && sub.IsActive)
-                        sub.Update(gameTime);
+                    {
+                        // 子场景各自应用自己的 TimeScale（沿用父场景已缩放的 GameTime 作为输入），
+                        // 并把「祖先场景累计因子 × 子场景 TimeScale」作为其 NodeTree 的场景基因子。
+                        sub.CurrentUpdateTimeScale = CurrentUpdateTimeScale * sub.TimeScale;
+                        sub.Update(ScaleElapsedTime(gameTime, sub.TimeScale));
+                    }
                 }
             }
         }
@@ -697,7 +710,7 @@ namespace StoneEngine
         /// <param name="gameTime">固定步长游戏时间。</param>
         protected internal virtual void FixedUpdate(GameTime gameTime)
         {
-            if (Nodes != null) ((IFixedUpdateDriver)Nodes).FixedUpdate(gameTime);
+            if (Nodes != null) Nodes.FixedUpdate(gameTime, CurrentUpdateTimeScale);
 
             if (IsActive && _subScenes.Count > 0)
             {
@@ -706,9 +719,19 @@ namespace StoneEngine
                 {
                     var sub = _subScenes[i];
                     if (sub != null && sub.IsActive)
-                        sub.FixedUpdate(gameTime);
+                    {
+                        sub.CurrentUpdateTimeScale = CurrentUpdateTimeScale * sub.TimeScale;
+                        sub.FixedUpdate(ScaleElapsedTime(gameTime, sub.TimeScale));
+                    }
                 }
             }
+        }
+
+        private static GameTime ScaleElapsedTime(GameTime gameTime, float timeScale)
+        {
+            if (timeScale == 1.0f) return gameTime;
+            return new GameTime(gameTime.TotalGameTime,
+                TimeSpan.FromTicks((long)(gameTime.ElapsedGameTime.Ticks * timeScale)));
         }
 
         /// <summary>获取场景主相机（Tag 为 "MainCamera" 的 <see cref="ICamera2D"/> 组件）；仅在本场景内查找，不递归子场景。</summary>

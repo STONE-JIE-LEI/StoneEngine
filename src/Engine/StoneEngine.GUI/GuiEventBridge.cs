@@ -23,6 +23,11 @@ namespace StoneEngine.SceneAssets
     /// </summary>
     public sealed class GuiEventBridge : IGuiEventDispatcher
     {
+        private enum InvokeStatus { NotFound, Success, Failed }
+
+        /// <summary>反射调用异常取真实内层异常（TargetInvocationException 只是包装）；供日志可诊断。</summary>
+        private static Exception Unwrap(Exception ex) => ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+
         /// <inheritdoc/>
         public void Dispatch(Node? owner, string methodName)
         {
@@ -32,8 +37,15 @@ namespace StoneEngine.SceneAssets
                 StoneEngine.Core.DebugLog.Warn($"[GUI] 控件事件回调「{methodName}」没有宿主节点（UIDesktop 未挂载）。");
                 return;
             }
-            if (TryInvoke(owner, methodName, ScriptEventArgumentKind.Node, owner)) return;
-            if (TryInvoke(owner, methodName, ScriptEventArgumentKind.None, null)) return;
+            // 2026-12-23：区分「没找到」与「找到了但执行抛异常」。旧实现 TryInvoke 两者都返回 false：
+            // 回调已命中并抛 TargetInvocationException 后仍继续回退搜索，最终多打一条误导性的“回调未找到”。
+            // 现在一旦命中并执行失败（Failed）立即停止回退，只保留真实异常。
+            InvokeStatus r = TryInvoke(owner, methodName, ScriptEventArgumentKind.Node, owner);
+            if (r == InvokeStatus.Success) return;
+            if (r == InvokeStatus.Failed) return;
+            r = TryInvoke(owner, methodName, ScriptEventArgumentKind.None, null);
+            if (r == InvokeStatus.Success) return;
+            if (r == InvokeStatus.Failed) return;
 
             // 回退：GUIDesktop 节点自身只接受 UIDesktop 组件，UI 控制器脚本通常挂在别的节点上。
             // 在所属场景内查找同名 [EventCallback]（Node 参数注入 GUIDesktop 节点）。
@@ -42,8 +54,12 @@ namespace StoneEngine.SceneAssets
                 foreach (Node node in Scene.EnumerateAllNodesRecursive(scene))
                 {
                     if (ReferenceEquals(node, owner)) continue;
-                    if (TryInvoke(node, methodName, ScriptEventArgumentKind.Node, owner)) return;
-                    if (TryInvoke(node, methodName, ScriptEventArgumentKind.None, null)) return;
+                    r = TryInvoke(node, methodName, ScriptEventArgumentKind.Node, owner);
+                    if (r == InvokeStatus.Success) return;
+                    if (r == InvokeStatus.Failed) return;
+                    r = TryInvoke(node, methodName, ScriptEventArgumentKind.None, null);
+                    if (r == InvokeStatus.Success) return;
+                    if (r == InvokeStatus.Failed) return;
                 }
             }
             // ③ 全局脚本实例（ScriptHost 持有并驱动，无需节点；属于"已存在的实例"，不是按类型凭空创建）
@@ -52,7 +68,8 @@ namespace StoneEngine.SceneAssets
             foreach (var kind in new[] { ScriptEventArgumentKind.Node, ScriptEventArgumentKind.None })
             {
                 object? arg = kind == ScriptEventArgumentKind.Node ? owner : null;
-                if (TryInvokeOnGlobalScriptInstances(Scripts.GlobalScripts, methodName, kind, arg)) return;
+                if (TryInvokeOnGlobalScriptInstances(Scripts.GlobalScripts, methodName, kind, arg, out bool failed)) return;
+                if (failed) return;
             }
 
             StoneEngine.Core.DebugLog.Warn(
@@ -72,25 +89,26 @@ namespace StoneEngine.SceneAssets
             }
         }
 
-        private static bool TryInvoke(Node owner, string methodName, ScriptEventArgumentKind kind, object? argument)
+        private static InvokeStatus TryInvoke(Node owner, string methodName, ScriptEventArgumentKind kind, object? argument)
         {
             if (!ScriptEventMethodReflection.TryFindMethod(owner, methodName, kind,
                     out MethodInfo? method, out object? instance, out _) || method == null)
             {
-                return false;
+                return InvokeStatus.NotFound;
             }
             try
             {
                 object?[]? args = method.GetParameters().Length == 1 ? new[] { argument } : null;
                 method.Invoke(instance, args);
                 StoneEngine.Core.DebugLog.Info($"[GUI] 控件事件 {method.Name} 已执行（节点 {owner.Name}）");
-                return true;
+                return InvokeStatus.Success;
             }
             catch (Exception ex)
             {
+                Exception inner = Unwrap(ex);
                 StoneEngine.Core.DebugLog.Warn(
-                    $"[GUI] 控件事件回调执行失败：{method.Name} — {ex.GetType().Name}: {ex.Message}");
-                return false;
+                    $"[GUI] 控件事件回调执行失败：{method.Name}（节点 {owner.Name}） — {inner.GetType().Name}: {inner.Message}");
+                return InvokeStatus.Failed;
             }
         }
 
@@ -107,7 +125,13 @@ namespace StoneEngine.SceneAssets
         /// <returns>是否成功派发。</returns>
         public static bool TryInvokeOnGlobalScriptInstances(IEnumerable<object>? instances,
             string methodName, ScriptEventArgumentKind kind, object? argument)
+            => TryInvokeOnGlobalScriptInstances(instances, methodName, kind, argument, out _);
+
+        /// <summary>带「执行失败」区分的内部版本：命中方法但反射调用抛错时 failed=true（调用方不得再回退“未找到”）。</summary>
+        internal static bool TryInvokeOnGlobalScriptInstances(IEnumerable<object>? instances,
+            string methodName, ScriptEventArgumentKind kind, object? argument, out bool failed)
         {
+            failed = false;
             if (instances == null || string.IsNullOrEmpty(methodName)) return false;
             foreach (var instance in instances)
             {
@@ -123,8 +147,10 @@ namespace StoneEngine.SceneAssets
                 }
                 catch (Exception ex)
                 {
+                    Exception inner = Unwrap(ex);
+                    failed = true;
                     StoneEngine.Core.DebugLog.Warn(
-                        $"[GUI] 控件事件回调执行失败：{method.Name}（{instance.GetType().FullName}） — {ex.GetType().Name}: {ex.Message}");
+                        $"[GUI] 控件事件回调执行失败：{method.Name}（全局脚本 {instance.GetType().FullName}） — {inner.GetType().Name}: {inner.Message}");
                     return false;
                 }
             }

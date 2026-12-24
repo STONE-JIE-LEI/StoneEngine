@@ -4,7 +4,7 @@ namespace StoneEngine.GUI
 {
     /// <summary>
     /// <see cref="IBindableControl.BindablePropertyChanged"/> 事件参数。
-    /// 携带发生变更的属性名称，供 <see cref="Binding"/> 判断是否需要同步。
+    /// 携带发生变更的属性名称，供事件监听方判断是否需要同步。
     /// </summary>
     public class BindablePropertyChangedEventArgs : EventArgs
     {

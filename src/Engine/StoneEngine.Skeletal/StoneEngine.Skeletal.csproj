@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 共享 shader 自动编译（EngineBuiltin）：shaders_sources/*.fx → 同目录 .mgfxo → EmbeddedResource。 -->
+  <Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RootNamespace>StoneEngine.Skeletal</RootNamespace>
+    <AssemblyName>StoneEngine.Skeletal</AssemblyName>
+    <!-- P1：shader 必须真编译（失败即 build error，而非默认的仅警告继续）。 -->
+    <StoneEngineShaderMode>EngineBuiltin</StoneEngineShaderMode>
+    <StoneEngineShaderCompileFatal>true</StoneEngineShaderCompileFatal>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 纯自研（clean-room）：不引用任何 Spine / DragonBones / 第三方动画运行时。 -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Core\StoneEngine.Core.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine\StoneEngine.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Rendering\StoneEngine.Rendering.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Resources\StoneEngine.Resources.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.SceneAssets\StoneEngine.SceneAssets.csproj" />
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Animation\StoneEngine.Animation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- P1：内置骨骼着色器（构建期由 CompileEngineBuiltinShaders 生成，见 tools/StoneEngine.Shaders.targets）。 -->
+    <EmbeddedResource Include="shaders_sources\skeletal.mgfxo" />
+  </ItemGroup>
+
+  <Import Project="$(STONE_ENGINE_ROOT)\tools\StoneEngine.Shaders\StoneEngine.Shaders.targets" />
+</Project>

@@ -80,7 +80,11 @@ namespace StoneEngine.Editor.UI
 
             // —— 节点名 / 启用 ——
             string name = _app.RenameBuffer;
-            if (ImGuiNET.ImGui.InputText("名称", ref name, 128, ImGuiInputTextFlags.EnterReturnsTrue))
+            bool nameEnter = ImGuiNET.ImGui.InputText("名称", ref name, 128, ImGuiInputTextFlags.EnterReturnsTrue);
+            // 2026-12-22：节点重命名不再只认回车——失焦（点别处/切面板）时也要提交；
+            // Enter 与失焦可能同帧都成立，RenameNode 内部 oldName==name 幂等，不会产生双撤销。
+            bool nameDeactivated = ImGuiNET.ImGui.IsItemDeactivatedAfterEdit();
+            if (nameEnter || nameDeactivated)
                 _app.RenameNode(name);
             _app.RenameBuffer = name;
 
@@ -643,7 +647,7 @@ namespace StoneEngine.Editor.UI
             int texH = texture?.Height ?? 0;
             if (texW <= 0 || texH <= 0)
             {
-                ImGuiNET.ImGui.TextDisabled("纹理未装载，无法切分（先在「纹理」里指定资产）");
+                ImGuiNET.ImGui.TextDisabled("纹理未装载");
                 return;
             }
 
@@ -2120,6 +2124,7 @@ namespace StoneEngine.Editor.UI
             {
                 ScenePropertyAssetType.Texture => _app.Catalog.Textures,
                 ScenePropertyAssetType.Audio => _app.Catalog.AudioClips,
+                ScenePropertyAssetType.Video => _app.Catalog.Videos,
                 ScenePropertyAssetType.TileMap => _app.Catalog.TileMaps,
                 ScenePropertyAssetType.Json => _app.Catalog.JsonFiles,
                 ScenePropertyAssetType.Gui => _app.Catalog.GuiFiles,
@@ -2131,6 +2136,9 @@ namespace StoneEngine.Editor.UI
                 ScenePropertyAssetType.CanvasShape => _app.Catalog.CanvasShapes,
                 ScenePropertyAssetType.NavGrid => _app.Catalog.NavGrids,
                 ScenePropertyAssetType.AIStateMachine => _app.Catalog.AIStateMachines,
+                // 2D 骨骼动画：SkeletonAsset 只列 .skel/.skelb（不要回落成全部资产）；
+                // 图集（.skatlas）由 SkeletonData.AtlasName 内部按名引用，不是场景属性，故不在此下拉。
+                ScenePropertyAssetType.Skeleton => _app.Catalog.Skeletons,
                 _ => _app.Catalog.Assets,
             };
             // ★ 显示与存储解耦：下拉显示「文件名+扩展名」（a.DisplayName，如 msyh.ttf / sprite_tint.fx），
@@ -2151,9 +2159,11 @@ namespace StoneEngine.Editor.UI
             // 先算"要不要显示编辑按钮"，因为它决定 Combo 的宽度（全宽 Combo + SameLine 的按钮会被挤出面板）
             var kind = Data.AssetEditorRegistry.ToAssetKind(info.AssetType);
             bool showEdit = !string.IsNullOrEmpty(current) && Data.AssetEditorRegistry.ShouldShowEditButton(kind);
-            float editW = ImGuiNET.ImGui.CalcTextSize("编辑").X
+            // P4：只读查看器（如骨骼 .skel → SkeletonViewerPanel）走独立的只读路由，**不**进可编辑能力表。
+            bool showView = !string.IsNullOrEmpty(current) && Data.AssetEditorRegistry.ShouldShowViewButton(kind);
+            float editW = ImGuiNET.ImGui.CalcTextSize(showEdit ? "编辑" : "预览").X
                           + ImGuiNET.ImGui.GetStyle().FramePadding.X * 2f;
-            if (showEdit)
+            if (showEdit || showView)
                 ImGuiNET.ImGui.SetNextItemWidth(MathF.Max(120f,
                     ImGuiNET.ImGui.GetContentRegionAvail().X - editW - ImGuiNET.ImGui.GetStyle().ItemSpacing.X));
 
@@ -2181,6 +2191,23 @@ namespace StoneEngine.Editor.UI
                     else if (!Data.AssetEditorRegistry.TryOpen(kind, entry.Uri, out string why))
                         StoneEngine.Core.DebugLog.Warn($"[资源] 打开编辑器失败：{why}");
                 }
+                ImGuiNET.ImGui.PopID();
+            }
+            else if (showView)
+            {
+                // 只读骨骼预览：不显示「编辑」（无关键帧保存），只给「预览」入口。
+                ImGuiNET.ImGui.SameLine();
+                ImGuiNET.ImGui.PushID($"view_{label}");
+                if (ImGuiNET.ImGui.Button("预览"))
+                {
+                    var entry = _app.Catalog.Find(current);
+                    if (entry == null)
+                        StoneEngine.Core.DebugLog.Warn($"[资源] 目录里找不到《{current}》，无法打开只读预览");
+                    else if (!Data.AssetEditorRegistry.TryOpenReadOnly(kind, entry.Uri, out string why))
+                        StoneEngine.Core.DebugLog.Warn($"[资源] 打开只读预览失败：{why}");
+                }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip(Data.AssetEditorRegistry.ViewButtonTooltip(kind, current));
                 ImGuiNET.ImGui.PopID();
             }
             return false;

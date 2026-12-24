@@ -11,8 +11,10 @@ namespace StoneEngine.Core
         public const string Script = "script";
         public const string Resources = "resources";
         public const string Audio = "audio";
+        public const string Video = "video";
         public const string Physics = "physics";
         public const string Animation = "animation";
+        public const string Skeletal = "skeletal";
         public const string Particles = "particles";
         public const string Triggers = "triggers";
         public const string Tilemap = "tilemap";
@@ -53,7 +55,7 @@ namespace StoneEngine.Core
     public static class EngineModuleCatalog
     {
         /// <summary>清单版本；修改模块/依赖/脚本程序集映射时递增，用于工程迁移与构建缓存签名。</summary>
-        public const int CatalogVersion = 1;
+        public const int CatalogVersion = 4;
 
         public static IReadOnlyList<EngineModuleDefinition> All { get; } = new List<EngineModuleDefinition>
         {
@@ -68,11 +70,15 @@ namespace StoneEngine.Core
                 "所有纹理、字体、音频、场景资产都通过资源管理加载，必要模块不能禁用。"),
             new(EngineModuleIds.Audio, "音频", "AudioSource / MusicPlayer / AudioListener 与 WAV/OGG/MP3 解码。", "表现增强",
                 "StoneEngine.Audio", false, "", null, null),
+            new(EngineModuleIds.Video, "视频", "统一入口 MediaPlayer（视频+AudioSource 音频合一，VideoPlayer 为抽象基类）、FFmpeg 音视频解码与加载器：实时帧纹理可着色器采样。", "表现增强",
+                "StoneEngine.Video", false, "", new[] { EngineModuleIds.Audio }),
             new(EngineModuleIds.Physics, "物理", "RigidBody2D、碰撞体/传感器、射线与像素-米物理世界。", "玩法系统",
                 "StoneEngine.Physics", false, "", null,
                 new[] { "Aether.Physics2D" }),
             new(EngineModuleIds.Animation, "动画", "Animator、剪辑播放、动画状态机、Tween 与属性轨道。", "表现增强",
                 "StoneEngine.Animation", false),
+            new(EngineModuleIds.Skeletal, "骨骼动画", "SkeletonRenderer、多轨骨骼动画状态、IK/变换/路径/物理约束、蒙皮网格与批量渲染。", "表现增强",
+                "StoneEngine.Skeletal", false, "", new[] { EngineModuleIds.Animation }),
             new(EngineModuleIds.Particles, "粒子", "粒子发射器、预设、渐变曲线与粒子渲染/存档参与者。", "表现增强",
                 "StoneEngine.Particles", false),
             new(EngineModuleIds.Triggers, "触发器", "Trigger / TriggerSystem 与进入/停留/退出事件回调。", "玩法系统",
@@ -89,6 +95,8 @@ namespace StoneEngine.Core
                 {
                     EngineModuleIds.Audio, EngineModuleIds.Animation, EngineModuleIds.Particles,
                     EngineModuleIds.Physics, EngineModuleIds.Tilemap, EngineModuleIds.Triggers,
+                    // P3a-1（Q2 推荐 A 方案）：save 启用 → 自动拉入 skeletal（Save 静态引用 Skeletal 参与者清单；不反向依赖）。
+                    EngineModuleIds.Skeletal,
                 }),
         };
 

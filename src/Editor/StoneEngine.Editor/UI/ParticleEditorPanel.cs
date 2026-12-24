@@ -203,7 +203,7 @@ namespace StoneEngine.Editor.UI
             Guid? target = ResolveTarget();
             if (target is not Guid guid)
             {
-                ImGuiNET.ImGui.TextDisabled("未选中节点。请在层级/视口里选中一个节点，或先添加粒子系统。");
+                ImGuiNET.ImGui.TextDisabled("未选中节点");
                 return;
             }
 
@@ -231,7 +231,7 @@ namespace StoneEngine.Editor.UI
                     else SetStatus("添加 ParticleSystem 失败（组件注册表里没有该类型？）", false);
                 }
                 ImGuiNET.ImGui.Separator();
-                ImGuiNET.ImGui.TextDisabled("该节点没有 ParticleSystem 组件。点上方按钮添加后即可编辑发射器。");
+                ImGuiNET.ImGui.TextDisabled("无 ParticleSystem 组件");
                 return;
             }
 
@@ -275,7 +275,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiChildFlags.Borders);
             if (data.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("还没有发射器。左侧「+ 空白」或「添加预设」开始创作。");
+                ImGuiNET.ImGui.TextDisabled("无发射器");
             }
             else
             {
@@ -369,7 +369,7 @@ namespace StoneEngine.Editor.UI
             if (data.Count == 0)
             {
                 _previewSystem.Clear();
-                ImGuiNET.ImGui.TextDisabled("预览：添加发射器后这里会实时显示选中发射器的粒子。");
+                ImGuiNET.ImGui.TextDisabled("无预览");
                 return;
             }
 
@@ -390,7 +390,7 @@ namespace StoneEngine.Editor.UI
             const int height = 180;
             if (!EnsurePreviewTarget(width, height) || _previewTexId == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（预览纹理不可用：无图形设备或 ImGui 未初始化）");
+                ImGuiNET.ImGui.TextDisabled("预览不可用");
                 return;
             }
 
@@ -965,10 +965,7 @@ namespace StoneEngine.Editor.UI
             }
 
             if (string.IsNullOrEmpty(d.AtlasAsset))
-            {
-                ImGuiNET.ImGui.TextDisabled("选择 .sepa 后自动导入纹理与区域；单区域模式仍可用下方「源区域」。");
                 return changed;
-            }
 
             bool atlasFound = _app.Catalog.Find(d.AtlasAsset) != null;
             if (!atlasFound)
@@ -1293,7 +1290,6 @@ namespace StoneEngine.Editor.UI
                 _dragKey = -1;
             }
 
-            ImGuiNET.ImGui.TextDisabled("拖动关键帧改时间/数值；空白处双击加帧。");
             return changed;
         }
 
@@ -1448,7 +1444,6 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.IsMouseReleased(ImGuiMouseButton.Left))
                 _dragGradientKey = -1;
 
-            ImGuiNET.ImGui.TextDisabled("拖动色块下方三角锚点改时间；下方表格可精确编辑时间/颜色。");
             return changed;
         }
 

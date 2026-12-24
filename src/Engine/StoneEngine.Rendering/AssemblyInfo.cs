@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("StoneEngine.Tilemap")]
 [assembly: InternalsVisibleTo("StoneEngine.GUI")]
 [assembly: InternalsVisibleTo("StoneEngine.Particles")]
+[assembly: InternalsVisibleTo("StoneEngine.Skeletal")]
 [assembly: InternalsVisibleTo("StoneEngine.Player")]
 [assembly: InternalsVisibleTo("StoneEngine.SceneAssets")]
 [assembly: InternalsVisibleTo("StoneEngine.Save")]

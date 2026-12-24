@@ -647,7 +647,11 @@ namespace StoneEngine.Rendering
                 }
                 else
                 {
-                    bool wroteOwnTarget = ReferenceEquals(finalInfo?.OutputTarget, outputTarget);
+                    // 注意：同一图层有多个批次（例如 SkeletonRenderer + SpriteRenderer）时，RenderGroup 会在层内
+                    // ping-pong 到另一个 RT；此时最终输出是**当前** target，而不是进入本层时捕获的 outputTarget。
+                    // 若仍拿初始 outputTarget 比较，会把“本层自己写的 RT”误判成没写 → 误报 RT 自我采样并多切一次。
+                    // 以 RenderGroup 返回后的当前 target 为准：两者相等=本层写了 RT；不相等=透传/未写。
+                    bool wroteOwnTarget = ReferenceEquals(finalInfo?.OutputTarget, GetCurrentOutputTarget());
                     inputTexture = finalInfo?.OutputTarget ?? outputTarget;
                     if (wroteOwnTarget) _useTargetA = !_useTargetA;
 

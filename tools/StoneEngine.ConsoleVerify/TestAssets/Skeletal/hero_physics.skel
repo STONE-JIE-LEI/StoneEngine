@@ -1,0 +1,41 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero.atlas",
+    "x": 0, "y": 0, "width": 240, "height": 160, "fps": 30,
+    "hash": "stone-fixture-hero-physics-p3a2-v1"
+  },
+  "bones": [
+    { "name": "root" },
+    { "name": "swing", "parent": "root", "x": 50, "y": 20, "length": 40 },
+    { "name": "arm", "parent": "root", "x": 10, "y": 60, "length": 20 }
+  ],
+  "slots": [
+    { "name": "body", "bone": "root", "attachment": "body", "blend": "normal" }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": { "type": "region", "path": "body", "x": 0, "y": 0, "width": 32, "height": 16 }
+        }
+      }
+    }
+  ],
+  "constraints": [
+    {
+      "type": "physics", "name": "sway", "order": 0, "bone": "swing",
+      "x": true, "y": true, "rotate": true,
+      "strength": 100, "damping": 10, "inertia": 0, "gravity": [40, 0], "wind": [0, 0],
+      "mass": 1, "mix": 1, "limit": 60
+    },
+    {
+      "type": "physics", "name": "arm_sway", "order": 10, "bone": "arm",
+      "rotate": true,
+      "strength": 50, "damping": 8, "inertia": 0, "gravity": [0, 0], "wind": [20, 0],
+      "mass": 1, "mix": 0.5, "limit": 0.5
+    }
+  ]
+}

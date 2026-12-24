@@ -27,9 +27,24 @@
 | FontStashSharp.MonoGame | Zlib |
 | ImGui.NET / Dear ImGui | MIT |
 | NVorbis | MIT |
+| FFmpeg.AutoGen 8.1.0 | MIT（托管 P/Invoke 绑定） |
+| FFmpeg 8.1 动态库（`Joshooaj.FFmpeg.LGPL.win-x64` 8.1.2，NuGet 分发包） | **LGPL-3.0**（FFmpeg 本身；NuGet 包元数据为 MIT）。仅随启用 `StoneEngine.Video` 的构建输出分发 |
 | SharpDX.MediaFoundation | MIT |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | MIT |
 | Microsoft.Windows.CsWin32 | MIT |
 
 具体版本在各 `.csproj` 的 `PackageReference` 中声明。发布二进制包时，请同时附带本文件、
 `LICENSE` 以及相应 NuGet 包内的许可文本。
+
+FFmpeg 许可文本副本保存在 `licenses/FFmpeg/LICENSE.LGPLv3.txt`，由 `StoneEngine.Video.csproj` 复制到输出
+`licenses/FFmpeg/LICENSE.LGPLv3.txt`；FFmpeg 原生库以独立 DLL 形式随引擎包分发（动态链接、未修改 FFmpeg 源码），
+详见 `docs/CodeWiki/24-video-playback.md`。FFmpeg 项目：https://ffmpeg.org/ ；
+本仓库使用的原生包：https://github.com/joshooaj/Joshooaj.FFmpeg.Packages 。
+
+## 测试夹具 / 示例素材
+
+### Spineboy essential / pro 二进制测试夹具（Spine 4.2）
+
+- 路径：`tools/StoneEngine.SpineImport/Fixtures/Binary/`（`spineboy-ess.skel`、`spineboy-pro.skel`、`spineboy.atlas`、`LICENSE-spineboy.txt`、`SOURCE.md`）。
+- 来源：EsotericSoftware/spine-runtimes 4.2 分支 `examples/spineboy/export/`；仅作为自研二进制导入器的回归样本，不参与产品运行时资产。
+- 许可：Spineboy 项目文件为 public domain；图片/图集仅许可以非商业用途分发（见该目录 `LICENSE-spineboy.txt`）。本目录不包含 PNG 页图。

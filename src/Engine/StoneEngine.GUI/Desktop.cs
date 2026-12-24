@@ -556,6 +556,7 @@ namespace StoneEngine.GUI
             // ★ 数据绑定必须在 InputEnabled 早退之前 tick：GUI 编辑模式只渲染不交互，
             //   若放到后面，编辑器视口里的绑定永远不会刷新。
             GuiBindings.Tick(this);
+            TwoWayDataBindingEngine.Tick(this); // 独立「双向数据源绑定」引擎
 
             // 每帧重置滚轮消费标志（由控件在消费滚轮时置位，如 ListBox 内部滚动）
             WheelConsumed = false;
@@ -632,6 +633,7 @@ namespace StoneEngine.GUI
             // Draw 兜底：UIInputLayer 只持有一个桌面、且被停用的界面不会走 Update；
             // 绑定写入是幂等的（值未变零写入），双挂只多一次读。
             GuiBindings.Tick(this);
+            TwoWayDataBindingEngine.Tick(this); // 独立「双向数据源绑定」引擎
             // 模态遮罩：每帧只画一次，且紧贴对话框窗体之前绘制——
             // 保证遮罩位于对话框之下、其余所有内容之上。
             // 旧实现给每个 self-managed 控件都各画一遍遮罩，而 Hide() 的窗体

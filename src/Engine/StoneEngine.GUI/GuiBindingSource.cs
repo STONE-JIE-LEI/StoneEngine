@@ -12,7 +12,7 @@ namespace StoneEngine.GUI
     /// 绑定源解析器：把 <see cref="GuiBindingPath"/> 变成值。
     /// <para>★ 宿主可替换实现（<see cref="GuiBindingSources.Provider"/>），形态对齐
     /// <c>GuiThemes.ThemeTextProvider</c> / <c>GuiFonts.FontBytesProvider</c>；
-    /// 默认实现是 <see cref="SceneComponentBindingSource"/>（组件 <c>[SceneProperty]</c>）。</para>
+    /// 默认实现是 <see cref="DefaultGuiBindingSource"/>（组件 <c>[SceneProperty]</c> + 脚本 <c>[ScriptField]</c>）。</para>
     /// </summary>
     public interface IGuiBindingSourceProvider
     {
@@ -27,11 +27,43 @@ namespace StoneEngine.GUI
     /// <summary>绑定源解析器的全局注入点。</summary>
     public static class GuiBindingSources
     {
-        /// <summary>可替换解析器；null = 用内置组件解析器。</summary>
+        /// <summary>可替换解析器；null = 用内置组合解析器（组件属性 + 脚本 [ScriptField] 字段）。</summary>
         public static IGuiBindingSourceProvider? Provider { get; set; }
 
         /// <summary>当前生效的解析器。</summary>
-        public static IGuiBindingSourceProvider Current => Provider ?? SceneComponentBindingSource.Instance;
+        public static IGuiBindingSourceProvider Current => Provider ?? DefaultGuiBindingSource.Instance;
+    }
+
+    /// <summary>
+    /// 内置默认组合解析器：按 <see cref="GuiBindingPath.Kind"/> 把组件属性路径交给
+    /// <see cref="SceneComponentBindingSource"/>，脚本字段路径交给 <see cref="ScriptBindingSource"/>。
+    /// </summary>
+    public sealed class DefaultGuiBindingSource : IGuiBindingSourceProvider
+    {
+        /// <summary>进程级单例。</summary>
+        public static readonly DefaultGuiBindingSource Instance = new();
+
+        private readonly ScriptBindingSource _scripts;
+
+        /// <summary>使用默认脚本解析器。</summary>
+        public DefaultGuiBindingSource() : this(null) { }
+
+        internal DefaultGuiBindingSource(ScriptBindingSource? scripts)
+            => _scripts = scripts ?? ScriptBindingSource.Instance;
+
+        /// <inheritdoc/>
+        public bool TryResolve(Node? owner, GuiBindingPath path, out object? value, out string? error)
+        {
+            if (path == null)
+            {
+                value = null;
+                error = "路径为空";
+                return false;
+            }
+            if (path.Kind != GuiBindingSourceKind.ComponentProperty)
+                return _scripts.TryResolve(owner, path, out value, out error);
+            return SceneComponentBindingSource.Instance.TryResolve(owner, path, out value, out error);
+        }
     }
 
     /// <summary>
@@ -54,6 +86,11 @@ namespace StoneEngine.GUI
         {
             value = null;
             error = null;
+            if (path.Kind != GuiBindingSourceKind.ComponentProperty)
+            {
+                error = "非组件属性路径（请通过 GuiBindingSources.Current 解析）";
+                return false;
+            }
             if (owner == null)
             {
                 error = "没有挂载节点（无场景上下文）";
@@ -89,14 +126,14 @@ namespace StoneEngine.GUI
             return true;
         }
 
-        private static Node? TopRoot(Node node)
+        internal static Node? TopRoot(Node node)
         {
             Node current = node;
             while (current.Parent != null) current = current.Parent;
             return current;
         }
 
-        private static Node? FindChild(Node parent, string name)
+        internal static Node? FindChild(Node parent, string name)
         {
             NodeCollection children = parent.Children;
             for (int i = 0; i < children.Count; i++)
@@ -222,6 +259,9 @@ namespace StoneEngine.GUI
                     break;
                 case Vector2 v2:
                     raw = Inv(v2.X) + "," + Inv(v2.Y);
+                    break;
+                case Vector3 v3:
+                    raw = Inv(v3.X) + "," + Inv(v3.Y) + "," + Inv(v3.Z);
                     break;
                 case Point point:
                     raw = point.X.ToString(CultureInfo.InvariantCulture) + "," +

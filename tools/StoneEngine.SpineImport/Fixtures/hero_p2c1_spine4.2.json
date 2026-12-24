@@ -1,0 +1,315 @@
+{
+  "skeleton": {
+    "hash": "stone-spineimport-hero-p2c1-v1",
+    "spine": "4.2.43",
+    "x": 0,
+    "y": 0,
+    "width": 256,
+    "height": 160,
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "anchor",
+      "parent": "root",
+      "x": 40,
+      "y": -30,
+      "rotation": -30,
+      "scaleX": 1.5,
+      "scaleY": 0.8
+    },
+    {
+      "name": "pivot",
+      "parent": "anchor",
+      "x": 20,
+      "y": 0,
+      "rotation": -10
+    },
+    {
+      "name": "tip",
+      "parent": "pivot",
+      "x": 20,
+      "y": 0
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "tip",
+      "attachment": "body"
+    },
+    {
+      "name": "badge",
+      "bone": "tip",
+      "attachment": "badge"
+    },
+    {
+      "name": "tag",
+      "bone": "root",
+      "attachment": "tag"
+    },
+    {
+      "name": "fx_point",
+      "bone": "tip",
+      "attachment": "marker"
+    },
+    {
+      "name": "fx_hit",
+      "bone": "tip",
+      "attachment": "hitbox"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "type": "mesh",
+            "path": "cloak_alt",
+            "uvs": [
+              0,
+              0,
+              1,
+              0,
+              1,
+              1,
+              0,
+              1
+            ],
+            "triangles": [
+              0,
+              1,
+              2,
+              0,
+              2,
+              3
+            ],
+            "vertices": [
+              -8,
+              8,
+              8,
+              8,
+              8,
+              -8,
+              -8,
+              -8
+            ]
+          }
+        },
+        "badge": {
+          "badge": {
+            "type": "region",
+            "path": "badge",
+            "x": 10,
+            "y": 0,
+            "width": 16,
+            "height": 16
+          }
+        },
+        "tag": {
+          "tag": {
+            "type": "region",
+            "path": "tag",
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 8
+          }
+        },
+        "fx_point": {
+          "marker": {
+            "type": "point",
+            "x": 10,
+            "y": 4,
+            "rotation": -15
+          }
+        },
+        "fx_hit": {
+          "hitbox": {
+            "type": "boundingbox",
+            "vertexCount": 4,
+            "vertices": [
+              -8,
+              8,
+              8,
+              8,
+              8,
+              -8,
+              -8,
+              -8
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "fx": {
+      "slots": {
+        "badge": {
+          "rgba": [
+            {
+              "time": 0,
+              "value": [
+                1,
+                0,
+                0,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "value": [
+                0,
+                1,
+                0,
+                1
+              ]
+            },
+            {
+              "time": 1,
+              "value": [
+                0,
+                0,
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        "tag": {
+          "rgb": [
+            {
+              "time": 0,
+              "value": [
+                1,
+                0,
+                0
+              ]
+            },
+            {
+              "time": 0.5,
+              "value": [
+                0,
+                1,
+                0
+              ]
+            },
+            {
+              "time": 1,
+              "value": [
+                0,
+                0,
+                1
+              ]
+            }
+          ],
+          "alpha": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.5,
+              "value": 0.5
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ]
+        }
+      },
+      "bones": {
+        "pivot": {
+          "inherit": [
+            {
+              "time": 0,
+              "value": "normal"
+            },
+            {
+              "time": 0.5,
+              "value": "noScale"
+            },
+            {
+              "time": 1,
+              "value": "normal"
+            }
+          ]
+        }
+      },
+      "deform": {
+        "default": {
+          "body": {
+            "body": [
+              {
+                "time": 0,
+                "vertices": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "time": 0.5,
+                "vertices": [
+                  4,
+                  0,
+                  4,
+                  0,
+                  0,
+                  -6,
+                  0,
+                  -6
+                ]
+              },
+              {
+                "time": 1,
+                "vertices": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "drawOrder": [
+        {
+          "time": 0
+        },
+        {
+          "time": 0.5,
+          "offsets": [
+            {
+              "slot": "body",
+              "offset": 2
+            },
+            {
+              "slot": "tag",
+              "offset": -2
+            }
+          ]
+        },
+        {
+          "time": 1
+        }
+      ]
+    }
+  }
+}

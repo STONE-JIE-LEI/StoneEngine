@@ -151,6 +151,15 @@ namespace StoneEngine.Editor
         /// </summary>
         public string? SelectNodeName { get; set; }
 
+        /// <summary>启动后打开指定骨骼资产（.skel/.skelb）的只读预览面板（<c>--skeleton-viewer=&lt;path&gt;</c>；取证/回归用）。</summary>
+        public string? SkeletonViewerPath { get; set; }
+
+        /// <summary>启动后从指定骨骼资产生成骨骼状态机（.asm）并打开图编辑器（<c>--skeletal-state-machine=&lt;.skel 路径&gt;</c>；取证/回归用）。</summary>
+        public string? SkeletalStateMachineSkeletonPath { get; set; }
+
+        /// <summary>启动后请求打开「选择 Spine 版本」modal（<c>--spine-import-version-shot</c>；UI 取证/回归用）。</summary>
+        public bool SpineImportVersionShot { get; set; }
+
         /// <summary>
         /// 相机取景诊断（<c>--probe-camera</c>）：打印主相机 <c>Bounds/Zoom/呈现变换/视锥四角</c>
         /// 与编辑器自由相机的 <c>Bounds/Zoom</c>，用于核对「取景框 == 实际渲染范围」。
@@ -194,6 +203,9 @@ namespace StoneEngine.Editor
         /// 配合 <c>--smoke=N --shot=&lt;png&gt;</c> 抓"运行时遮罩 + 视口镂空"的真实帧。
         /// </summary>
         public bool PlayShot { get; set; }
+
+        /// <summary>全局异常守卫端到端验证（<c>--exception-guard-test</c>，仅取证）：F6 注入一次运行时异常，验证弹窗+停播+编辑器存活。</summary>
+        public bool ExceptionGuardTest { get; set; }
 
     }
 
@@ -413,6 +425,8 @@ namespace StoneEngine.Editor
                 // 「无图集单色兜底」渲染取证：打印渲染器的兜底提交计数
                 if (arg.Equals("--tilemap-fallback-shot", StringComparison.OrdinalIgnoreCase))
                     options.TileMapFallbackShot = true;
+                if (arg.Equals("--exception-guard-test", StringComparison.OrdinalIgnoreCase))
+                    options.ExceptionGuardTest = true;
                 // 播放态取证：进入 F6 并保持，配合 --shot 抓运行时遮罩的真实帧。
                 if (arg.Equals("--play-shot", StringComparison.OrdinalIgnoreCase))
                     options.PlayShot = true;
@@ -429,8 +443,15 @@ namespace StoneEngine.Editor
                 // 启动即按名选中节点（配合 --project / --viewport-shot 取证）
                 if (arg.StartsWith("--select=", StringComparison.OrdinalIgnoreCase))
                     options.SelectNodeName = arg["--select=".Length..];
+                // 启动后打开只读骨骼预览面板（配对 --project / --smoke / --shot 做 UI 取证）
+                if (arg.StartsWith("--skeleton-viewer=", StringComparison.OrdinalIgnoreCase))
+                    options.SkeletonViewerPath = arg["--skeleton-viewer=".Length..];
+                if (arg.StartsWith("--skeletal-state-machine=", StringComparison.OrdinalIgnoreCase))
+                    options.SkeletalStateMachineSkeletonPath = arg["--skeletal-state-machine=".Length..];
                 if (arg.Equals("--probe-camera", StringComparison.OrdinalIgnoreCase))
                     options.ProbeCamera = true;
+                if (arg.Equals("--spine-import-version-shot", StringComparison.OrdinalIgnoreCase))
+                    options.SpineImportVersionShot = true;
                 if (arg.Equals("--clean-artifacts", StringComparison.OrdinalIgnoreCase))
                     options.CleanArtifacts = true;
                 if (arg.Equals("--clean-apply", StringComparison.OrdinalIgnoreCase))

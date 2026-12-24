@@ -659,6 +659,17 @@ namespace StoneEngine
             "核心更新循环本体（sealed override），脚本调用即伪造帧驱动。脚本请用 Script.OnUpdate。")]
         protected sealed override void Update(GameTime gameTime)
         {
+            if (!CatchLoopExceptions)
+            {
+                UpdateCore(gameTime);
+                return;
+            }
+            try { UpdateCore(gameTime); }
+            catch (Exception ex) { GlobalExceptionGuard.Capture(ex, "EngineGame.Update", "主循环 Update（Ticking/FixedTick 等）"); }
+        }
+
+        private void UpdateCore(GameTime gameTime)
+        {
             // 运行期守卫：脚本主动回调上来时记录上报（观测层，不阻断）
             ScriptBoundaryGuard.CheckEntry(
                 "StoneEngine.EngineGame.Update",
@@ -735,13 +746,19 @@ namespace StoneEngine
         {
             RenderFrameBody(gameTime);
             try { afterWorld?.Invoke(); }
-            catch (Exception ex) { Console.Error.WriteLine("[InactiveRepaint] UI 绘制异常：" + ex.Message); }
+            catch (Exception ex) { GlobalExceptionGuard.Capture(ex, "EngineGame.InactiveRepaint", "失焦重绘 UI"); }
             GraphicsDevice.Present();
             InactiveRepaintCount++;
         }
 
         /// <summary>失焦重绘帧数（诊断/自检用）。</summary>
         public int InactiveRepaintCount { get; private set; }
+
+        /// <summary>
+        /// 2026-12-22：是否捕获主循环（Update/Draw）里未处理的异常，交给 <see cref="GlobalExceptionGuard"/> 记录并分发，
+        /// 而不是打穿 MonoGame 主循环终止进程。编辑器/游戏默认开启；自检模式可关闭以保持异常冒泡。
+        /// </summary>
+        public bool CatchLoopExceptions { get; set; } = true;
 
         /// <summary>失焦时是否继续出帧（默认关；编辑器开启）。</summary>
         public bool InactiveRepaintEnabled { get; set; }
@@ -761,6 +778,17 @@ namespace StoneEngine
         public int RenderedFrameCount { get; private set; }
 
         private void RenderFrameBody(GameTime gameTime)
+        {
+            if (!CatchLoopExceptions)
+            {
+                RenderFrameCore(gameTime);
+                return;
+            }
+            try { RenderFrameCore(gameTime); }
+            catch (Exception ex) { GlobalExceptionGuard.Capture(ex, "EngineGame.Draw", "主循环 Draw（RenderManager/Rendering/Render）"); }
+        }
+
+        private void RenderFrameCore(GameTime gameTime)
         {
             // ★ task-20：绘制前再对齐一次实际 BackBuffer（Update 后若宿主又改了窗口尺寸，本帧画面也正确）。
             SyncVirtualResolutionToBackBuffer();

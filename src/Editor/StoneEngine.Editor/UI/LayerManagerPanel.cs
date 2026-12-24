@@ -173,7 +173,6 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Separator();
             ImGuiNET.ImGui.TextDisabled("留空 = 不过滤（接收全部类型）");
             ImGuiNET.ImGui.TextDisabled("勾选后仅接收所选类型（含其派生类型）");
-            ImGuiNET.ImGui.TextDisabled("勾选会自动从「排除列表」移出（两列表互斥）");
             ImGuiNET.ImGui.TextDisabled("取消勾选不会加入排除列表");
             ImGuiNET.ImGui.Spacing();
 
@@ -272,8 +271,6 @@ namespace StoneEngine.Editor.UI
 
             ImGuiNET.ImGui.Text($"视差 —— {layer.Name}");
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextDisabled("系数 = 本层跟随相机的比例：1 = 普通世界，0.5 = 半速远景，0 = 钉在相机上");
-            ImGuiNET.ImGui.TextDisabled("仅作用于 ApplyCameraTransform = true 的层（UI 层不受影响）");
             ImGuiNET.ImGui.Spacing();
 
             var factor = layer.ParallaxFactor;
@@ -317,7 +314,6 @@ namespace StoneEngine.Editor.UI
             }
 
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextDisabled("★ 相机旋转时视差不做旋转补偿；流式瓦片地图层不建议用视差。");
             if (ImGuiNET.ImGui.Button("关闭"))
                 ImGuiNET.ImGui.CloseCurrentPopup();
 
@@ -584,7 +580,6 @@ namespace StoneEngine.Editor.UI
                 }
             }
 
-            ImGuiNET.ImGui.TextDisabled("同名的引擎内置图层默认即可共用；重复添加同名返回既有图层。");
         }
 
         /// <summary>属性已写入全局注册表：触发渲染重收集 + 统一表落盘（内置层也落盘）。</summary>

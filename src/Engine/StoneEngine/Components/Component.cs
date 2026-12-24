@@ -35,6 +35,14 @@ namespace StoneEngine.Components
 
         private bool _enabled;
 
+        /// <summary>
+        /// Enabled 是否被显式赋值过（场景构建/存档回填/脚本调用）。
+        /// 2026-12-22：与 Node 同一根因修复 —— InitializeCore 的默认启用只能作用于「未显式设置」的组件；
+        /// 否则 SceneBuilder 写入的 Enabled=false 会在组件挂入场景树时被 InitializeCore 无条件改回 true
+        /// （用户实测：光源组件未勾选「启用」，运行时被强制打开）。
+        /// </summary>
+        private bool _enabledExplicitlySet;
+
         /// <summary>true 表示 Initialize() 已被框架至少调用过一次；子类 LazyEnsureInitialized 用此避免重复初始化。</summary>
         internal bool HasInitializeBeenCalled { get; private set; }
 
@@ -111,6 +119,7 @@ namespace StoneEngine.Components
             set
             {
                 LazyEnsureInitialized();
+                _enabledExplicitlySet = true;
                 if (_enabled == value) return;
                 _enabled = value;
                 if (_enabled)
@@ -209,7 +218,8 @@ namespace StoneEngine.Components
         protected virtual void InitializeCore()
         {
             HasInitializeBeenCalled = true;
-            Enabled = true;
+            // 显式 Enabled=false（场景文档回填 / 脚本设置）不得被初始化默认值覆盖。
+            if (!_enabledExplicitlySet) Enabled = true;
         }
 
         /// <summary>加载内容（<see cref="IUsableContent"/> 外部面）：委托 <see cref="LoadContentCore"/>。</summary>

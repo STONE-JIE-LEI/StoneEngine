@@ -106,9 +106,9 @@ public sealed partial class EditorApp : EngineGame
 
 	internal bool RequestPropsPopup;
 
-	public static readonly string[] ModuleGroupOrder = new string[12]
+	public static readonly string[] ModuleGroupOrder = new string[14]
 	{
-		"核心", "渲染", "物理", "音频", "动画", "粒子", "瓦片地图", "触发器", "AI", "脚本", "GUI",
+		"核心", "渲染", "物理", "音频", "视频", "动画", "骨骼动画", "粒子", "瓦片地图", "触发器", "AI", "脚本", "GUI",
 		"其它"
 	};
 
@@ -151,6 +151,9 @@ public sealed partial class EditorApp : EngineGame
 
 	/// <summary><c>--play-shot</c> 一次性启动标记：等工程加载 + <c>--select</c> 选中完成后再进入 F6（见 Ticking）。</summary>
 	private bool _playShotStarted;
+	private bool _skeletonViewerShotOpened;
+	private bool _skeletalStateMachineShotOpened;
+	private bool _spineImportVersionShotOpened;
 
 
 	/// <summary>主菜单栏高度（ImGui 实测，由 <c>EditorUi.DrawMainMenuBar</c> 每帧写入）。</summary>
@@ -595,9 +598,17 @@ public sealed partial class EditorApp : EngineGame
 		{
 			return "音频";
 		}
+		if (ns.StartsWith("StoneEngine.Video", StringComparison.Ordinal))
+		{
+			return "视频";
+		}
 		if (ns.StartsWith("StoneEngine.Animation", StringComparison.Ordinal))
 		{
 			return "动画";
+		}
+		if (ns.StartsWith("StoneEngine.Skeletal", StringComparison.Ordinal))
+		{
+			return "骨骼动画";
 		}
 		if (ns.StartsWith("StoneEngine.Particles", StringComparison.Ordinal))
 		{
@@ -769,6 +780,14 @@ public sealed partial class EditorApp : EngineGame
 		: base(options?.Config ?? new GameStartConfig())
 	{
 		_options = options;
+		// 2026-12-22：全局异常捕获（主循环/ImGui/线程异常 → 弹窗 + 控制台 + 视口预览安全停播）。
+		InstallGlobalExceptionGuard();
+		// 全量编辑器宿主：在引擎构造资源管理器/解析 assets.json 之前显式触发 Video 模块初始化，
+		// 使 VideoClip 别名与加载器在首次清单解析时就位（Player 由 EngineModuleHost 提前加载）。
+		StoneEngine.Video.VideoModuleBootstrap.EnsureRegistered();
+		// 全量编辑器宿主：同 Video，在资源管理器/清单解析之前显式触发骨骼模块初始化，
+		// 使 SkeletonData / SkeletonAtlas 的清单别名与加载器在首次 assets.json 解析前就位。
+		StoneEngine.Skeletal.SkeletalModuleBootstrap.EnsureRegistered();
 		// ★ task-20：编辑器保持既有「设计分辨率 = 工程初始窗口大小」口径（编辑视口/F6 的呈现/断言不变）。
 		//   Player/独立运行才随实际窗口 resize 自动把 VirtualResolution 同步为实际 BackBuffer。
 		AutoVirtualResolution = false;
@@ -833,6 +852,8 @@ public sealed partial class EditorApp : EngineGame
 		Scan(typeof(EngineGame).Assembly);
 		Scan(typeof(Camera2D).Assembly);
 		Scan(typeof(AudioSource).Assembly);
+		Scan(typeof(StoneEngine.Video.VideoPlayer).Assembly);
+		Scan(typeof(StoneEngine.Skeletal.SkeletonRenderer).Assembly);
 		Scan(typeof(RigidBody2D).Assembly);
 		Scan(typeof(ScriptComponent).Assembly);
 		Scan(typeof(Animator).Assembly);
@@ -1046,6 +1067,30 @@ public sealed partial class EditorApp : EngineGame
 					Console.WriteLine($"[取证] 未找到节点：{_options.SelectNodeName}");
 				}
 			}
+			// --skeleton-viewer=<path>：打开只读骨骼预览面板（取证/回归；与 --project / --smoke / --shot 配合）。
+			if (!_skeletonViewerShotOpened && !string.IsNullOrWhiteSpace(_options.SkeletonViewerPath) && _frameCount >= 4 && _ui != null)
+			{
+				_skeletonViewerShotOpened = true;
+				_ui.OpenSkeletonViewer(_options.SkeletonViewerPath!);
+				if (_options.SmokeFrames > 0 && _options.SmokeFrames < 90) _options.SmokeFrames = 90;
+				Console.WriteLine("[取证] 已打开骨骼预览：" + _options.SkeletonViewerPath);
+			}
+			// --spine-import-version-shot：打开 ImGui「选择 Spine 版本」modal（取证：验证不在帧内弹 WinForms）。
+			if (!_spineImportVersionShotOpened && _options.SpineImportVersionShot && _frameCount >= 6 && _ui != null && EditScene != null)
+			{
+				_spineImportVersionShotOpened = true;
+				_ui.RequestSpineImportVersionPopup();
+				if (_options.SmokeFrames > 0 && _options.SmokeFrames < 180) _options.SmokeFrames = 180;
+				Console.WriteLine("[取证] 已请求 Spine 版本选择 modal");
+			}
+			// --skeletal-state-machine=<skel>：从骨骼动画生成 .asm 并打开既有图编辑器（取证/回归）。
+			if (!_skeletalStateMachineShotOpened && !string.IsNullOrWhiteSpace(_options.SkeletalStateMachineSkeletonPath) && _frameCount >= 4 && _ui != null && EditScene != null)
+			{
+				_skeletalStateMachineShotOpened = true;
+				bool created = _ui.CreateSkeletalStateMachineFromSkeleton(_options.SkeletalStateMachineSkeletonPath!);
+				if (_options.SmokeFrames > 0 && _options.SmokeFrames < 90) _options.SmokeFrames = 90;
+				Console.WriteLine("[取证] 骨骼状态机创建：" + created + " ← " + _options.SkeletalStateMachineSkeletonPath);
+			}
 			// 播放态取证（--play-shot）：等项目加载完（frame≥2）+ 脚本异步编译应用完成 + --select 选中执行后（frame≥4）再一次性进入 F6。
 			// 旧实现放在 OnInitialize：此时项目尚未加载、工作区还是空白场景，既无法形成磁盘快照，--select 也会落空；
 			// 且脚本程序集未应用就装配 play 场景 ⇒ SceneScriptBinder 静默跳过、行为脚本不运行（截图取证看不到脚本行为）。
@@ -1068,7 +1113,8 @@ public sealed partial class EditorApp : EngineGame
 			//   本帧渲染永远用上一帧（甚至更旧）的尺寸：世界按旧 VR 绘制、叠加层按新尺寸绘制，
 			//   表现就是"画布内容与 gizmo/网格整体错位、缩放不一致"（实测）。
 			if (!IsPlaying) SyncViewportTargetBeforeRender();
-			// ★ 编辑态自由比例视口：相机坐标系/世界 RT 取视口 RT 像素空间（F6/Play 清空 ⇒ 回到设计分辨率 WYSIWYG）。
+			// ★ 编辑态自由比例视口：CameraBoundsOverride=视口 RT 像素空间；F6 运行时预览：VR=视口 RT
+			//   （与 Player AutoVirtualResolution 同口径，铺满无信箱，见 SyncCameraSpaceOverride）。
 			SyncCameraSpaceOverride();
 			// ★ 每帧刷新"呈现矩形 + 相机呈现变换"（即使这一帧不重绘）。
 			//   编辑器是按需重绘的：一次绘制可能发生在视口 RT 还没挂上 PresentTarget 的瞬间，
@@ -1212,6 +1258,12 @@ public sealed partial class EditorApp : EngineGame
 				}
 				GuiViewport?.Update();
 			}
+			else if (IsPlaying && PlayUseEditorCamera && _playEditorScene != null)
+			{
+				// 视口预览开启「使用编辑器相机」时：运行中仍允许滚轮缩放 / 中键平移自由相机观察结果，
+				// 但不做节点拾取（运行态只读观察）。
+				_viewport.Update(new GameTime(), _playEditorScene, allowPick: false);
+			}
 			// ★ 编辑器内：<b>只要不在播放态，控件事件一律不派发</b>。
 			//   旧逻辑只在 GuiEditMode 下抑制 ⇒ 关掉「未选中 GUIDesktop 时隐藏界面」后
 			//   GuiEditMode=false，控件绑定的脚本回调会真实执行（EXIT 按钮 → 脚本 RequestExit
@@ -1258,6 +1310,8 @@ public sealed partial class EditorApp : EngineGame
 			// 遮罩压在面板之上；浮窗最后画（两者都用前景 draw list，订阅顺序即层级）。
 			ImGui.OnFrame += DrawRuntimeMask;
 			ImGui.OnFrame += DrawToast;
+			// 异常弹窗必须是最后一个订阅者：前面任何面板异常被 ImGuiSystem 逐个隔离后，它仍能画在最上层。
+			ImGui.OnFrame += DrawExceptionDialog;
 		}
 		ForceInputFocused = _options.SelfCheck || _options.SmokeFrames > 0;
 		if (_options.SelfCheck)
@@ -1274,6 +1328,7 @@ public sealed partial class EditorApp : EngineGame
 		{
 			StartTileMapFallbackShot();
 		}
+		InstallExceptionGuardSmoke();
 		void Scan(Assembly assembly)
 		{
 			registered += Registry.ScanAssembly(assembly, out List<Type> skipped);
@@ -1484,6 +1539,9 @@ public sealed partial class EditorApp : EngineGame
 		_ = GetOrCreateCanvasSession(nodeGuid);
 		DebugLog.Info($"[画布] 已新建矢量内容《{name}》→ {path}");
 	}
+
+	/// <summary>从骨骼资产的全部动画生成一份标准 .asm 骨骼状态机并打开既有图编辑器（转发 EditorUi）。</summary>
+	public bool CreateSkeletalStateMachineFromSkeleton(string skeletonUri) => _ui?.CreateSkeletalStateMachineFromSkeleton(skeletonUri) ?? false;
 
 	public void OpenTextureViewer(string uri)
 	{
@@ -2153,7 +2211,7 @@ public sealed partial class EditorApp : EngineGame
 		};
 	}
 
-	public void ReloadScene(bool preserveCamera = true, UnloadPolicy currentPolicy = UnloadPolicy.UnloadContent,
+	public void ReloadScene(bool preserveCamera = true, UnloadPolicy currentPolicy = UnloadPolicy.DestroyImmediately,
 		TabViewState? restoreView = null)
 	{
 		// ★ 标签装载失败/缺失时也要渲染"空场景"：否则上一个标签的画面会残留在视口里，
@@ -2197,6 +2255,10 @@ public sealed partial class EditorApp : EngineGame
 			{
 				DebugLog.Warn(warning);
 			}
+			// 重建编辑场景必须销毁旧场景节点：旧场景不会被再次 Update，若只 UnloadContent 而保留节点，
+			// 其 MediaPlayer 音频（设备按真实时间播放，不依赖场景刷新）会继续发声；每次启用/禁用节点等操作
+			// 触发重建都会再启动一份新音频，导致多份音频叠加。DestroyImmediately → Nodes.Clear → 组件 Dispose
+			// → MediaPlayer 停止并释放 AudioSystem 声道；旧场景未订阅/资源也会一并清理。
 			Scenes.Change(build.Root, currentPolicy);
 			// ★ 关卡槽：只装配"预览关卡"（候选里其它关不产生场景实例）；聚焦子场景视图不挂
 			if (build.Root is EditorScene editorRoot)

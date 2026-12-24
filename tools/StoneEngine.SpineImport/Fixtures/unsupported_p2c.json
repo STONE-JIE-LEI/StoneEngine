@@ -1,0 +1,127 @@
+{
+  "skeleton": {
+    "hash": "stone-spineimport-unsupported-v3",
+    "spine": "4.2.43",
+    "x": 0,
+    "y": 0,
+    "width": 32,
+    "height": 32
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "arm",
+      "parent": "root",
+      "x": 10,
+      "y": 5
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "root",
+      "attachment": "body"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "type": "region",
+            "x": 8,
+            "y": 8,
+            "width": 16,
+            "height": 16
+          },
+          "linked": {
+            "type": "linkedmesh",
+            "parent": "body"
+          },
+          "clip": {
+            "type": "clipping",
+            "end": "body",
+            "vertices": [
+              -5,
+              5,
+              5,
+              5,
+              5,
+              -5
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "ik": [
+    {
+      "name": "ik_leg",
+      "bones": [
+        "arm"
+      ],
+      "target": "root"
+    }
+  ],
+  "slider": [
+    {
+      "name": "sl_leg",
+      "animation": "wave"
+    }
+  ],
+  "animations": {
+    "wave": {
+      "bones": {
+        "root": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.25,
+              "value": 10
+            }
+          ]
+        }
+      },
+      "slots": {
+        "body": {
+          "alpha2": [
+            {
+              "time": 0,
+              "value": 1
+            }
+          ]
+        }
+      },
+      "ik": {
+        "ik_leg": [
+          {
+            "time": 0,
+            "mix": 0,
+            "bendPositive": true
+          },
+          {
+            "time": 0.25,
+            "mix": 1,
+            "bendPositive": true
+          }
+        ]
+      },
+      "constraints": {
+        "ik_leg": {
+          "rotateMix": [
+            {
+              "time": 0,
+              "value": 0.5
+            }
+          ]
+        }
+      }
+    }
+  }
+}

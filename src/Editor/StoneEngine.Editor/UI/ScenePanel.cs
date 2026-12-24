@@ -141,7 +141,7 @@ namespace StoneEngine.Editor.UI
                 _app.RefreshProjectScenes();
 
             var entries = _app.ProjectScenes.Entries;
-            ImGuiNET.ImGui.TextDisabled($"工程场景（{entries.Count} 个，按父子关系排列）");
+            ImGuiNET.ImGui.TextDisabled($"工程场景（{entries.Count}）");
             if (entries.Count == 0)
             {
                 ImGuiNET.ImGui.TextDisabled("（工程里还没有场景）");
@@ -266,7 +266,7 @@ namespace StoneEngine.Editor.UI
         private void DrawLevelSlotSection(SceneWorkspace workspace)
         {
             if (_app.ActiveTab is { IsSharedSubSceneTab: true }) return;
-            ImGuiNET.ImGui.TextDisabled("关卡槽（按需挂载一关；不写进 SubScenes 就不会全量装配）");
+            ImGuiNET.ImGui.TextDisabled("关卡槽");
             if (!_app.HasLevelSlot)
             {
                 if (ImGuiNET.ImGui.Button("新建关卡目录…")) _app.CreateLevelCatalogAsset();
@@ -700,8 +700,6 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Separator();
                 foreach (var warning in _app.SceneGraphWarnings)
                     ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.90f, 0.55f, 0.35f, 1f), warning);
-                if (workspace.HasMissingFiles)
-                    ImGuiNET.ImGui.TextDisabled("提示：文件缺失的子场景不参与装配；可对该行「另存为」修正路径。");
             }
         }
 

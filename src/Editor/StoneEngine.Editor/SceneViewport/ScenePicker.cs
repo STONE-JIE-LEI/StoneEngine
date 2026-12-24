@@ -117,6 +117,13 @@ namespace StoneEngine.Editor.SceneViewport
                         hit = boundsProvider.ContainsLocalPoint(localPoint);
                     }
                 }
+                else if (node.GetComponent<StoneEngine.Skeletal.SkeletonRenderer>() is { } skeleton
+                         && skeleton.TryGetWorldPickBounds(out Vector2 skMin, out Vector2 skMax))
+                {
+                    // 骨骼动画没有 Sprite：用**当前姿态可绘制内容的世界包围盒**（已含 Anchor/Pivot、Flip、节点世界矩阵）。
+                    // 以前会落到“到 Transform 原点 ≤10px”兜底 → 必须点中脚底中心附近才能选中整个角色。
+                    hit = world.X >= skMin.X && world.X <= skMax.X && world.Y >= skMin.Y && world.Y <= skMax.Y;
+                }
                 else
                 {
                     hit = Vector2.Distance(world, center) <= tol;

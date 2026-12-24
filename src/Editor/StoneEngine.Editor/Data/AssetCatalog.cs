@@ -20,7 +20,7 @@ namespace StoneEngine.Editor.Data
         /// .sepa 不含动画时序、不可被 Animator 引用，混在同一类别会让检查器「剪辑」下拉
         /// 出现永远播不了的 .sepa 条目（曾踩）。
         /// </summary>
-        public enum AssetKind { Texture, Audio, TileMap, Json, Gui, CompositeControl, Font, Animation, Sepa, StateMachine, PostProcessEffect, Shader, Theme, CanvasShape, NodeTemplate, LevelCatalog, NavGrid, AIStateMachine, Other }
+        public enum AssetKind { Texture, Audio, Video, TileMap, Json, Gui, CompositeControl, Font, Animation, Sepa, StateMachine, PostProcessEffect, Shader, Theme, CanvasShape, NodeTemplate, LevelCatalog, NavGrid, AIStateMachine, Skeleton, SkeletonAtlas, Other }
 
         /// <summary>单个资产条目。</summary>
         public sealed record AssetEntry(string RelativePath, string Name, string Uri, string Extension, AssetKind Kind)
@@ -54,6 +54,9 @@ namespace StoneEngine.Editor.Data
 
         /// <summary>音频类资产（.wav/.ogg/.mp3，供音频属性下拉）。</summary>
         public IReadOnlyList<AssetEntry> AudioClips => _assets.Where(a => a.Kind == AssetKind.Audio).ToList();
+
+        /// <summary>视频类资产（.mp4/.mov/.webm/.mkv/.avi 等，供 MediaPlayer 的视频下拉）。</summary>
+        public IReadOnlyList<AssetEntry> Videos => _assets.Where(a => a.Kind == AssetKind.Video).ToList();
 
         /// <summary>瓦片地图资产（.setmx）。</summary>
         public IReadOnlyList<AssetEntry> TileMaps => _assets.Where(a => a.Kind == AssetKind.TileMap).ToList();
@@ -109,14 +112,23 @@ namespace StoneEngine.Editor.Data
         /// <summary>AI 状态机资产（.aifsm；AIStateMachineComponent / AI 工作台状态机页使用）。</summary>
         public IReadOnlyList<AssetEntry> AIStateMachines => _assets.Where(a => a.Kind == AssetKind.AIStateMachine).ToList();
 
+        /// <summary>2D 骨骼动画资产（.skel JSON v1 / 未来 .skelb；SkeletonRenderer.SkeletonAsset 下拉用）。</summary>
+        public IReadOnlyList<AssetEntry> Skeletons => _assets.Where(a => a.Kind == AssetKind.Skeleton).ToList();
+
+        /// <summary>骨骼图集资产（.skatlas；SkeletonData.AtlasName 按名引用，不直接作为场景属性下拉）。</summary>
+        public IReadOnlyList<AssetEntry> SkeletonAtlases => _assets.Where(a => a.Kind == AssetKind.SkeletonAtlas).ToList();
+
         /// <summary>按名称查资产。</summary>
         public AssetEntry? Find(string name) => _assets.FirstOrDefault(a => a.Name == name);
+        /// <summary>2026-12-21：按种类查找，避免 .skatlas/.skel/.png 同名时 Find 返回非纹理资产。</summary>
+        public AssetEntry? Find(string name, AssetKind kind) => _assets.FirstOrDefault(a => a.Kind == kind && a.Name == name);
 
         /// <summary>按种类取资产（Inspector 资源下拉统一入口）。</summary>
         public IReadOnlyList<AssetEntry> AssetsOf(AssetKind kind) => kind switch
         {
             AssetKind.Texture => Textures,
             AssetKind.Audio => AudioClips,
+            AssetKind.Video => Videos,
             AssetKind.TileMap => TileMaps,
             AssetKind.Json => JsonFiles,
             AssetKind.Gui => GuiFiles,
@@ -133,11 +145,31 @@ namespace StoneEngine.Editor.Data
             AssetKind.LevelCatalog => LevelCatalogs,
             AssetKind.NavGrid => NavGrids,
             AssetKind.AIStateMachine => AIStateMachines,
+            AssetKind.Skeleton => Skeletons,
+            AssetKind.SkeletonAtlas => SkeletonAtlases,
             _ => _assets,
         };
 
         /// <summary>扩展名 → 资源种类（与清单 MapType 同一约定）。</summary>
         public static AssetKind ClassifyExtension(string ext) => AssetKindRegistry.Classify(ext);
+
+        /// <summary>Stone 的 .skel 是 JSON（可有 BOM/空白）；Spine 二进制 .skel 是二进制头。用于把导入源从骨骼资产目录中排除。</summary>
+        private static bool LooksLikeStoneSkeleton(string path)
+        {
+            try
+            {
+                using FileStream fs = File.OpenRead(path);
+                int b;
+                while ((b = fs.ReadByte()) >= 0)
+                {
+                    if (b == 0xEF || b == 0xBB || b == 0xBF) continue; // UTF-8 BOM（逐字节忽略）
+                    if (b == ' ' || b == '\t' || b == '\r' || b == '\n') continue;
+                    return b == '{';
+                }
+            }
+            catch { /* 读失败不隐藏；让既有加载器给出错误 */ return true; }
+            return false;
+        }
 
         /// <summary>重新扫描工程 Content 建立索引。</summary>
         public void Load(EditorProject project)
@@ -152,6 +184,9 @@ namespace StoneEngine.Editor.Data
                 AssetKind kind = ext == ".json" && rel.EndsWith(".gui.json", StringComparison.OrdinalIgnoreCase)
                     ? AssetKind.Gui
                     : ClassifyExtension(ext);
+                // Spine 二进制 .skel 是导入源，不是 Stone 运行时资产：不登记为 SkeletonData（避免编辑器把它当坏骨骼显示/注册）。
+                // 用「资产 → 导入 Spine 数据…」把它转成 Content/Skeletal 下的内部缓存即可。
+                if (kind == AssetKind.Skeleton && ext == ".skel" && !LooksLikeStoneSkeleton(abs)) continue;
                 _assets.Add(new AssetEntry(rel, name, abs, ext, kind));
             }
             _assets.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));

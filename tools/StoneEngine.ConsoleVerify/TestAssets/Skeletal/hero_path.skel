@@ -1,0 +1,58 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 200,
+    "height": 80,
+    "fps": 30,
+    "hash": "stone-fixture-hero-path-p2c2-v1"
+  },
+  "bones": [
+    { "name": "root" },
+    { "name": "b0", "parent": "root", "x": 0, "y": 0, "length": 20 },
+    { "name": "b1", "parent": "root", "x": 0, "y": 0, "length": 20 },
+    { "name": "b2", "parent": "root", "x": 0, "y": 0, "length": 20 }
+  ],
+  "slots": [
+    { "name": "track", "bone": "root", "attachment": "track", "blend": "normal" },
+    { "name": "track_closed", "bone": "root", "attachment": "track_closed", "blend": "normal" }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "track": {
+          "track": {
+            "type": "path",
+            "vertices": [
+              { "x": 0, "y": 0 }, { "x": 20, "y": 40 }, { "x": 60, "y": 40 }, { "x": 80, "y": 0 },
+              { "x": 95, "y": 5 }, { "x": 115, "y": 25 }, { "x": 140, "y": 40 }
+            ]
+          }
+        },
+        "track_closed": {
+          "track_closed": {
+            "type": "path",
+            "closed": true,
+            "vertices": [
+              { "x": 0, "y": 0 }, { "x": 0, "y": -30 }, { "x": 90, "y": -30 }, { "x": 90, "y": 0 },
+              { "x": 90, "y": 30 }, { "x": 0, "y": 30 }, { "x": 0, "y": 0 }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "constraints": [
+    {
+      "type": "path", "name": "path_main", "order": 0,
+      "bones": [ "b0", "b1", "b2" ], "target": "track",
+      "positionMode": "percent", "spacingMode": "length", "rotateMode": "tangent",
+      "rotation": 0, "position": 0, "spacing": 24,
+      "rotateMix": 1, "translateMix": 1
+    }
+  ]
+}

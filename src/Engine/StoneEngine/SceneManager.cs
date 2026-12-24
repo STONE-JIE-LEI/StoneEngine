@@ -63,6 +63,8 @@ namespace StoneEngine
         /// <summary>
         /// 阶段 4 之后新增：编辑器临时相机覆盖（默认 null）。
         /// <para>设为 null 即恢复主相机选举。仅编辑器取景使用，运行/发布链路不应设置。</para>
+        /// <para>编辑器 F6 视口预览可显式开启「使用编辑器相机」，此时会话栈用本属性把编辑器自由相机
+        /// 作为主相机；独立运行的 Player/发布产物不设置。</para>
         /// </summary>
         public ICamera2D CameraOverride
         {
@@ -214,6 +216,9 @@ namespace StoneEngine
         public override void Update(GameTime gameTime)
         {
             if (_scenes.Count == 0 || Enabled == false || _current == null || _current.IsFreeze == true) return;
+            // 根场景的 Scene.TimeScale 已乘入 GameTime；同时把该累计因子告诉 Scene/NodeTree，
+            // 这样 ITimeScaleAware 组件（视频/音频等本地时间轴）能拿到与 GameTime 一致的有效缩放。
+            _current.CurrentUpdateTimeScale = _current.TimeScale;
             _current.Update(GetScaledGameTime(gameTime, _current.TimeScale));
             base.Update(gameTime);
         }
@@ -230,6 +235,7 @@ namespace StoneEngine
                 EngineBottomCategory.UpdateLoop,
                 "场景固定步长驱动点，只能由引擎 FixedTick 链调用。脚本请用 Script.OnFixedUpdate。");
             if (_scenes.Count == 0 || Enabled == false || _current == null || _current.IsFreeze == true) return;
+            _current.CurrentUpdateTimeScale = _current.TimeScale;
             _current.FixedUpdate(GetScaledGameTime(gameTime, _current.TimeScale));
 
         }

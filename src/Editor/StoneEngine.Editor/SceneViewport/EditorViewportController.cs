@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using StoneEngine.Core;
@@ -34,7 +34,7 @@ namespace StoneEngine.Editor.SceneViewport
         }
 
         /// <summary>每帧更新（EditorApp Ticking 中调用）。</summary>
-        public void Update(GameTime gameTime, EditorScene scene)
+        public void Update(GameTime gameTime, EditorScene scene, bool allowPick = true)
         {
             var cam = scene.EditorCamera;
             if (cam == null) return;
@@ -71,7 +71,7 @@ namespace StoneEngine.Editor.SceneViewport
                     var editorApp = _app as EditorApp;
                     Microsoft.Xna.Framework.Vector2? guiLocal = editorApp?.ScreenToViewportLocal(
                         new Microsoft.Xna.Framework.Vector2(mouse.X, mouse.Y));
-                    bool consumedByGui = guiLocal != null
+                    bool consumedByGui = allowPick && guiLocal != null
                         && editorApp?.GuiViewport is { } guiViewport
                         && guiViewport.HandleWheel(editorApp.GuiViewTransform.ToDesign(guiLocal.Value), wheel);
                     if (!consumedByGui)
@@ -116,7 +116,7 @@ namespace StoneEngine.Editor.SceneViewport
             // 画布内容编辑作用域：左键全归画布（图元/手柄），节点拾取不参与
             bool canvasMode = (_app as EditorApp)?.Scope.IsCanvasContent ?? false;
             bool left = mouse.LeftButton == ButtonState.Pressed;
-            if (!wantMouse && left && !_leftPrev && !tileMode && !canvasMode)
+            if (allowPick && !wantMouse && left && !_leftPrev && !tileMode && !canvasMode)
             {
                 if (!_leftDragged)
                 {

@@ -49,7 +49,8 @@ namespace StoneEngine.Save
                 Animation.Save.AnimationSaveRegistration.CreateParticipants(),
                 Audio.Save.AudioSaveRegistration.CreateParticipants(),
                 Triggers.Save.TriggersSaveRegistration.CreateParticipants(),
-                Particles.Save.ParticlesSaveRegistration.CreateParticipants());
+                Particles.Save.ParticlesSaveRegistration.CreateParticipants(),
+                Skeletal.Save.SkeletalSaveRegistration.CreateParticipants());
 
             System.Diagnostics.Debug.WriteLine($"[Save] 已注册 {registry.RegisteredKeys.Count} 个内置参与者。");
 

@@ -566,15 +566,18 @@ namespace StoneEngine.ImGui
         {
             if (!IsInited || _renderer == null) return;
             BeforeLayout(gameTime);
-            try
+            // 2026-12-22：逐个订阅者隔离异常。旧实现用 OnFrame?.Invoke()：一个面板抛异常会跳过后续所有面板
+            // （包括全局异常弹窗本身），并直接打到 ImGui 原生层导致 cimgui 断言崩溃。现在每个订阅者单独 try/catch，
+            // 交给 GlobalExceptionGuard 记录/弹窗；后续订阅者照常绘制，下一帧恢复正常。
+            ImGuiFrameCallback? frameHandlers = OnFrame;
+            if (frameHandlers != null)
             {
-                OnFrame?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                // 面板代码异常不得打穿到 ImGui 原生层（Begin/End 栈中断会引发 cimgui 断言崩溃）。
-                // 吞掉并告警：当帧 UI 可能不完整，但下一帧会恢复。
-                Console.Error.WriteLine("[ImGui] 面板绘制异常（已跳过当帧剩余 UI）：" + ex);
+                Delegate[] list = frameHandlers.GetInvocationList();
+                for (int i = 0; i < list.Length; i++)
+                {
+                    try { ((ImGuiFrameCallback)list[i])(); }
+                    catch (Exception ex) { GlobalExceptionGuard.Capture(ex, "ImGui.OnFrame", "OnFrame handler[" + i + "]"); }
+                }
             }
             AfterLayout();
             // 帧末刷新共享 IME 钩子：此时 io.WantTextInput 已按本帧最终状态更新，

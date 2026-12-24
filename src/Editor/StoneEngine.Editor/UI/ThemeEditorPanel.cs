@@ -593,9 +593,6 @@ namespace StoneEngine.Editor.UI
             WriteTheme(Path.Combine(dir, safe + ".uith"), register: true);
         }
 
-        private static XnaColor ToXna(ThemeColor color)
-            => new(color.R, color.G, color.B, color.A);
-
         // ==================== 数据操作 ====================
 
         private static byte Clamp(float value)

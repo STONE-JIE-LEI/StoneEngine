@@ -1,0 +1,114 @@
+{
+  "version": 6,
+  "name": "MainMenu",
+  "designWidth": 1280,
+  "designHeight": 720,
+  "theme": "Light",
+  "fontSize": 36,
+  "root": {
+    "type": "Panel",
+    "name": "Root",
+    "x": 0,
+    "y": 0,
+    "width": 1280,
+    "height": 720,
+    "text": "",
+    "toolTip": "",
+    "visible": true,
+    "enabled": true,
+    "fontSize": 0,
+    "inputTransparent": true,
+    "backgroundColor": "",
+    "children": [
+      {
+        "type": "Button",
+        "name": "Button2",
+        "x": 1056,
+        "y": 632,
+        "width": 200,
+        "height": 68,
+        "text": "\u65F6\u95F4\u6682\u505C",
+        "toolTip": "",
+        "visible": true,
+        "enabled": true,
+        "fontSize": 0,
+        "backgroundColor": "",
+        "events": {
+          "click": "TimeStop"
+        },
+        "children": []
+      },
+      {
+        "type": "Button",
+        "name": "Button3",
+        "x": 1056,
+        "y": 544,
+        "width": 200,
+        "height": 68,
+        "text": "\u65F6\u95F4\u6D41\u52A8",
+        "toolTip": "",
+        "visible": true,
+        "enabled": true,
+        "fontSize": 0,
+        "backgroundColor": "",
+        "events": {
+          "click": "TimePassing"
+        },
+        "children": []
+      },
+      {
+        "type": "TrackBar",
+        "name": "TrackBar",
+        "x": 24,
+        "y": 647,
+        "width": 1004,
+        "height": 38,
+        "text": "",
+        "toolTip": "",
+        "visible": true,
+        "enabled": true,
+        "fontSize": 0,
+        "backgroundColor": "",
+        "events": {
+          "valueChanged": "WriteToSceneTileScale"
+        },
+        "children": [],
+        "twoWayBindings": [
+          {
+            "target": "value",
+            "sourceKind": "GlobalScriptField",
+            "sourceKey": "SpineSombreroDemo.Scripts.GoL",
+            "member": "GaneTimeFlow",
+            "nodePath": "",
+            "mode": "TwoWay",
+            "trigger": "Default",
+            "isEmpty": false
+          }
+        ],
+        "properties": {
+          "minimum": "0",
+          "maximum": "200",
+          "value": "100"
+        }
+      },
+      {
+        "type": "Label",
+        "name": "Label",
+        "x": 24,
+        "y": 601,
+        "width": 200,
+        "height": 28,
+        "text": "\u65F6\u95F4\u6D41\u901Fx1",
+        "toolTip": "",
+        "visible": true,
+        "enabled": true,
+        "fontSize": 0,
+        "backgroundColor": "",
+        "children": [],
+        "properties": {
+          "foreground": "#FFFFFF"
+        }
+      }
+    ]
+  }
+}

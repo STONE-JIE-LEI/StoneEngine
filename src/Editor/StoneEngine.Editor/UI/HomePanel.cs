@@ -159,7 +159,7 @@ namespace StoneEngine.Editor.UI
 
             ImGuiNET.ImGui.SetCursorPos(new NumVec2(margin, 64f));
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, MutedText);
-            ImGuiNET.ImGui.TextUnformatted("2D 游戏引擎编辑器  ·  选择最近的项目，或新建 / 打开一个工程");
+            ImGuiNET.ImGui.TextUnformatted("2D 游戏引擎编辑器");
             ImGuiNET.ImGui.PopStyleColor();
 
             ImGuiNET.ImGui.EndChild();
@@ -172,10 +172,6 @@ namespace StoneEngine.Editor.UI
 
         private static void DrawFooter(float width, float height, float margin)
         {
-            ImGuiNET.ImGui.SetCursorPos(new NumVec2(margin, MathF.Max(0f, height - FooterHeight + 4f)));
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, MutedText);
-            ImGuiNET.ImGui.TextUnformatted("工程文件扩展名：.smgproj  ·  最近项目列表保存在本机用户配置中");
-            ImGuiNET.ImGui.PopStyleColor();
         }
 
         private void DrawRecents(ref RecentProjectEntry? openRecent, ref string? removeRecent, ref bool clearRequested)

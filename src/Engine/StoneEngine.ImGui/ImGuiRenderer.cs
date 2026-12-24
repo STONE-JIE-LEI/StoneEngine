@@ -177,11 +177,6 @@ namespace StoneEngine.ImGui
             _gd.Indices = null;
         }
 
-        /// <summary>ImGui 顶点色（R|G&lt;&lt;8|B&lt;&lt;16|A&lt;&lt;24）→ XNA <see cref="Color"/>。</summary>
-        private static Color ToXnaColor(uint c) => new(
-            (byte)(c & 0xFF), (byte)((c >> 8) & 0xFF),
-            (byte)((c >> 16) & 0xFF), (byte)((c >> 24) & 0xFF));
-
         /// <summary>把 ImDrawList 顶点缓冲原始字节读到宿主数组。</summary>
         private static unsafe ImDrawVertex[] ReadVertices(ImDrawListPtr list, int count)
         {

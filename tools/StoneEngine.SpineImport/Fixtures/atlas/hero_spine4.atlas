@@ -1,0 +1,29 @@
+hero_tex.png
+size: 32, 32
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+pma: false
+body
+  bounds: 0, 0, 32, 16
+  offsets: 0, 0, 32, 16
+  rotate: false
+  index: -1
+tip
+  bounds: 0, 16, 16, 16
+  offsets: 0, 0, 16, 16
+  rotate: false
+  index: -1
+  edges: 0, 1
+
+hero_extra_tex.png
+size: 16, 16
+filter: Nearest,Nearest
+repeat: none
+pma: false
+icon
+  xy: 0, 0
+  size: 16, 16
+  orig: 16, 16
+  offset: 0, 0
+  index: -1

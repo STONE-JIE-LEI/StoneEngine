@@ -85,7 +85,7 @@ namespace StoneEngine.Editor.UI
             bool disabledView = _app.IsViewRootDisabled;
             if (!focusedView && _app.EditorPreviewLevelScene is { } previewLevel)
             {
-                ImGuiNET.ImGui.TextDisabled($"预览关卡：{previewLevel.Name}（按需挂载，编辑请开它的标签）");
+                ImGuiNET.ImGui.TextDisabled($"预览关卡：{previewLevel.Name}");
             }
             ImGuiNET.ImGui.TextDisabled(focusedView
                 ? (disabledView
@@ -95,7 +95,7 @@ namespace StoneEngine.Editor.UI
             if (disabledView)
             {
                 ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.95f, 0.62f, 0.22f, 1f),
-                    "该子场景在父组合中被禁用：不参与父场景装配；此处的编辑仍会保存");
+                    "该子场景已被父组合禁用");
             }
 
             int baseDepth = _app.ViewRoot?.Depth ?? 0;

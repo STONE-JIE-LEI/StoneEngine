@@ -263,6 +263,7 @@ namespace StoneEngine.GUI
                 return;
             }
 
+            value = CoerceValueForTarget(target.Def, value);
             if (!GuiBindingValueFormat.TryFormat(value, target.Format, out string text, out string? formatError))
             {
                 // formatError == null ⇒ 源值为 null（暂无值）：静默跳过，不算失败。
@@ -291,6 +292,38 @@ namespace StoneEngine.GUI
             {
                 Report(entry, target, $"{ex.GetType().Name}: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 目标类型对齐（写入前）：整数型目标（如 TrackBar.value）若收到浮点源值，
+        /// 格式化出的 "0.5" 会被目标的 <c>ParseInt(int.TryParse)</c> 判为非法并写成 0。
+        /// 这里先按四舍五入（AwayFromZero）转成整数，布尔转 1/0；其它类型原样保留。
+        /// </summary>
+        internal static object? CoerceValueForTarget(GuiPropertyDef? def, object? value)
+        {
+            if (value == null || def == null || def.Kind != GuiPropertyKind.Int) return value;
+            switch (value)
+            {
+                case bool b:
+                    return b ? 1 : 0;
+                case float f when !float.IsNaN(f) && !float.IsInfinity(f):
+                    return ClampRoundToInt(f);
+                case double d when !double.IsNaN(d) && !double.IsInfinity(d):
+                    return ClampRoundToInt(d);
+                case decimal m:
+                    decimal rounded = Math.Round(m, MidpointRounding.AwayFromZero);
+                    return rounded > int.MaxValue ? int.MaxValue : rounded < int.MinValue ? int.MinValue : (int)rounded;
+                default:
+                    return value;
+            }
+        }
+
+        private static int ClampRoundToInt(double value)
+        {
+            double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
+            if (rounded > int.MaxValue) return int.MaxValue;
+            if (rounded < int.MinValue) return int.MinValue;
+            return (int)rounded;
         }
 
         private static void Report(NodeEntry entry, TargetBinding target, string reason)

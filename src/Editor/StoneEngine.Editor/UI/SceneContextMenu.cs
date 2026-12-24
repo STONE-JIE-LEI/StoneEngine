@@ -237,14 +237,14 @@ namespace StoneEngine.Editor.UI
             var frozenState = app.IsSceneFrozen(node);
             if (frozenState == null)
             {
-                ImGuiNET.ImGui.TextDisabled("冻结：仅视口预览中可用（作用于运行中的场景实例）");
+                ImGuiNET.ImGui.TextDisabled("冻结：仅预览中可用");
             }
             else
             {
                 bool frozen = frozenState.Value;
                 if (ImGuiNET.ImGui.Checkbox("冻结（立即生效）", ref frozen)) app.SetSceneFrozen(node, frozen);
                 if (ImGuiNET.ImGui.IsItemHovered())
-                    ImGuiNET.ImGui.SetTooltip("不参与 Update，但仍参与显示（递归到子场景）");
+                    ImGuiNET.ImGui.SetTooltip("不参与 Update，仍显示");
             }
 
             bool isRoot = node.IsRoot;

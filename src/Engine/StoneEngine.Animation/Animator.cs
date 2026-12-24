@@ -82,7 +82,7 @@ namespace StoneEngine.Animation
     /// </remarks>
     [UniqueComponent]
     [DependsOn(typeof(Sprite), isSoftDependency: false)]
-    public class Animator : Component, IUpdatableSettings, IUpdatableDriver
+    public class Animator : Component, IUpdatableSettings, IUpdatableDriver, IAnimationClipHost
     {
         private readonly Dictionary<string, AnimationClip> _clips = new(StringComparer.Ordinal);
         private readonly AnimationPlayer _player = new();
@@ -102,11 +102,38 @@ namespace StoneEngine.Animation
         /// <summary>当前剪辑的轨道是否已绑定到 <see cref="_trackPlayer"/>。</summary>
         private bool _tracksBound;
 
+        /// <summary>
+        /// 构造：把<b>主播放器</b>的生命周期事件转发为 <see cref="IAnimationClipHost"/> 的带剪辑名事件。
+        /// 只监听主播放器（= 入场/当前剪辑），不监听 <c>_fadeOutPlayer</c>——与旧状态机只订阅 Player 的语义一致。
+        /// </summary>
+        public Animator()
+        {
+            _player.Started += (_, _) => ClipStarted?.Invoke(ClipNameOfPlayer());
+            _player.Completed += (_, _) => ClipCompleted?.Invoke(ClipNameOfPlayer());
+            _player.LoopCompleted += (_, _) => ClipLoopCompleted?.Invoke(ClipNameOfPlayer());
+            _player.EventTriggered += (_, e) => ClipEventTriggered?.Invoke(e.Clip?.Name ?? ClipNameOfPlayer(), e.Event);
+        }
+
+        private string ClipNameOfPlayer() => _player.Clip?.Name ?? _currentClipName ?? string.Empty;
+
         /// <summary>内部播放器，承载时间推进/帧计算/事件触发的纯逻辑。可直接订阅其事件。</summary>
         public AnimationPlayer Player => _player;
 
         /// <summary>当前正在播放的剪辑名称；未播放时为 null。</summary>
         public string? CurrentClipName => _currentClipName;
+
+        /// <summary><see cref="IAnimationClipHost"/>：当前剪辑内归一化进度（委托 <see cref="AnimationPlayer.NormalizedTime"/>）。</summary>
+        public float NormalizedTime => _player.NormalizedTime;
+
+        /// <summary><see cref="IAnimationClipHost"/>：当前播放速率倍率（读写 <see cref="AnimationPlayer.PlaybackSpeed"/>；Play/CrossFade 不清零）。</summary>
+        public float PlaybackSpeed
+        {
+            get => _player.PlaybackSpeed;
+            set => _player.PlaybackSpeed = value;
+        }
+
+        /// <summary><see cref="IAnimationClipHost"/>：Animator 恒就绪。</summary>
+        public bool IsReady => true;
 
         /// <summary>当前正在播放的剪辑；未播放时为 null。</summary>
         public AnimationClip? CurrentClip => _player.Clip;
@@ -555,6 +582,20 @@ namespace StoneEngine.Animation
             if (_player.Clip == null || _player.FrameIndex < 0) return;
             _output.ApplyFrame(_player.CurrentFrame, _player.Clip);
         }
+
+        // ==================== IAnimationClipHost（P3b 状态机宿主契约）====================
+
+        /// <inheritdoc />
+        public event Action<string>? ClipStarted;
+        /// <inheritdoc />
+        public event Action<string>? ClipCompleted;
+        /// <inheritdoc />
+        public event Action<string>? ClipLoopCompleted;
+        /// <inheritdoc />
+        public event Action<string, AnimationEvent>? ClipEventTriggered;
+
+        /// <inheritdoc />
+        void IAnimationClipHost.Seek(float seconds) => _player.Seek(seconds);
 
         /// <summary>UpdateOrder 变化事件（满足 IUpdateable 接口，供 ComponentCollection 排序订阅）。</summary>
         public event EventHandler<EventArgs>? UpdateOrderChanged;

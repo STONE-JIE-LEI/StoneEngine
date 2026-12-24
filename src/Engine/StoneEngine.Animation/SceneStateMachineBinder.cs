@@ -16,6 +16,12 @@ namespace StoneEngine.SceneAssets
     /// 装载统一走 <see cref="StateMachineAssetIO"/>（宽容解析，失败仅告警不抛出，避免坏档中断整场装配）。
     /// </para>
     /// <para>
+    /// ★ P3b 宿主选择：节点有 <see cref="Animator"/> → 旧路径（把状态引用的全部 .anim 预装入 Animator）；
+    /// 否则取同节点实现 <see cref="IAnimationClipHost"/> 的组件（典型为 SkeletonRenderer）：.skel 的动画已在
+    /// <c>SkeletonData.Animations</c> 中，<b>绝不</b>把状态 ClipName 当 .anim 字节载入；仅当宿主已就绪
+    /// （<see cref="IAnimationClipHost.IsReady"/>）时校验状态剪辑存在，未就绪则在 ApplyState 绑定时再告警。
+    /// </para>
+    /// <para>
     /// ★ task-7 模块解耦：本文件从 <c>StoneEngine.SceneAssets</c> 迁入 <c>StoneEngine.Animation</c>
     /// （保留原 namespace）；由 Animation 模块的 <c>IEngineModule.OnSceneInitialized</c> 调用。
     /// </para>
@@ -73,7 +79,28 @@ namespace StoneEngine.SceneAssets
                         }
                         else
                         {
-                            warnings?.Add($"[SceneAssets] 节点「{node.Name}」挂有状态机但缺少 Animator（状态机不会播放）");
+                            // P3b：非 Animator 宿主（如仅挂 SkeletonRenderer 的节点）。.skel 动画已随 SkeletonData 装载，
+                            // 不能把状态 ClipName 当 .anim 字节读取；只在宿主就绪时校验引用存在性，未就绪时留给
+                            // ApplyState 在 SkeletonRenderer 绑定 SkeletonData 后再告警（运行时 binder 顺序：Animation 30 先于 Skeletal 35）。
+                            IAnimationClipHost? host = null;
+                            foreach (var candidate in node.Components)
+                            {
+                                if (candidate is IAnimationClipHost hostCandidate) { host = hostCandidate; break; }
+                            }
+                            if (host == null)
+                            {
+                                warnings?.Add($"[SceneAssets] 节点「{node.Name}」挂有状态机但缺少 Animator / 动画剪辑宿主（IAnimationClipHost，如 SkeletonRenderer），状态机不会播放");
+                            }
+                            else if (host.IsReady)
+                            {
+                                foreach (var state in machine.States)
+                                {
+                                    string clipName = state.ClipName;
+                                    if (string.IsNullOrEmpty(clipName)) continue;
+                                    if (!host.HasClip(clipName))
+                                        warnings?.Add($"[SceneAssets] 状态机《{name}》引用的剪辑《{clipName}》在宿主剪辑库 / 骨骼动画中不存在（状态「{state.Name}」不会播放）");
+                                }
+                            }
                         }
 
                         component.LoadAsset(machine, name);

@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using StoneEngine.Components;
 using StoneEngine.Core;
 using StoneEngine.Editor.Gui;
 using StoneEngine.GUI;
 using StoneEngine.Nodes;
+using StoneEngine.Script;
+using StoneEngine.Script.API;
 
 namespace StoneEngine.Editor.UI
 {
@@ -37,12 +40,8 @@ namespace StoneEngine.Editor.UI
             Node? owner = _app.GuiPreview.EventOwner?.Invoke();
             bool hasContext = owner != null;
 
-            ImGuiNET.ImGui.TextDisabled("单向：场景组件属性 → 控件。值不落盘，运行时每帧解析。");
             if (!hasContext)
-            {
-                ImGuiNET.ImGui.TextDisabled("无场景上下文：组合控件/独立资产编辑器不能选择绑定源；");
-                ImGuiNET.ImGui.TextDisabled("请在场景里选中挂载界面的节点，进入「编辑界面」后再绑定。");
-            }
+                ImGuiNET.ImGui.TextDisabled("无场景上下文，无法绑定");
 
             IReadOnlyList<(string Key, string Label, bool IsText)> targets =
                 GuiBindableTargets.For(node.Type);
@@ -74,7 +73,7 @@ namespace StoneEngine.Editor.UI
 
             if (bindings.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("还没有绑定。点「添加绑定…」，再给该行选源。");
+                ImGuiNET.ImGui.TextDisabled("无绑定");
                 return;
             }
 
@@ -155,13 +154,13 @@ namespace StoneEngine.Editor.UI
                 return;
             }
             ImGuiNET.ImGui.TextDisabled("    " + binding.Path);
-            if (!hasContext) return;
             if (!GuiBindingPath.TryParse(binding.Path, out GuiBindingPath? path, out string? pathError)
                 || path == null)
             {
                 ImGuiNET.ImGui.TextColored(BindingWarnColor, "    ⚠ " + (pathError ?? "路径非法"));
                 return;
             }
+            if (!hasContext && path.Kind != GuiBindingSourceKind.GlobalScriptField) return;
             if (!GuiBindingSources.Current.TryResolve(owner, path, out object? value, out string? error))
             {
                 ImGuiNET.ImGui.TextColored(BindingWarnColor, "    ⚠ " + (error ?? "源不可用"));
@@ -216,17 +215,20 @@ namespace StoneEngine.Editor.UI
             }
             try
             {
+                ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                ImGuiNET.ImGui.InputTextWithHint("##binding_src_search", "搜索 节点/组件/属性/脚本/字段…",
+                    ref _bindingPickerSearch, 128);
+                ImGuiNET.ImGui.Separator();
+
+                // 全局脚本不依赖场景节点，直接列在列表顶部；节点组件属性 / ScriptComponent 变量在下方场景树中展开。
+                DrawGlobalScriptBindingSources();
+
                 Node? owner = _app.GuiPreview.EventOwner?.Invoke();
                 if (owner == null)
                 {
-                    ImGuiNET.ImGui.TextColored(BindingWarnColor, "无场景上下文：先选中挂载界面的节点并进入编辑界面。");
+                    ImGuiNET.ImGui.TextColored(BindingWarnColor, "无场景上下文（仅全局脚本可绑定）");
                     return;
                 }
-                ImGuiNET.ImGui.TextDisabled("源：场景节点的组件 [SceneProperty] 属性（绝对路径）。");
-                ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                ImGuiNET.ImGui.InputTextWithHint("##binding_src_search", "搜索 节点/组件/属性…",
-                    ref _bindingPickerSearch, 64);
-                ImGuiNET.ImGui.Separator();
                 Node root = owner;
                 while (root.Parent != null) root = root.Parent;
                 DrawBindingSourceNode(root, root, 0);
@@ -235,6 +237,68 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.End();
                 if (!open) _bindingPickerOpen = false;
+            }
+        }
+
+        /// <summary>选择器顶部：全局脚本 → [ScriptField] 变量列表（点击即绑定到当前目标）。</summary>
+        private void DrawGlobalScriptBindingSources()
+        {
+            string search = _bindingPickerSearch.Trim();
+            var types = new List<Type>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Type type in Scripts.GlobalScriptTypes)
+            {
+                if (type?.FullName != null && seen.Add(type.FullName)) types.Add(type);
+            }
+            // 兜底：程序集尚未就绪但宿主仍有活实例的过渡期，也能列出实例上的字段。
+            foreach (StoneEngine.Script.API.Script script in Scripts.GlobalScripts)
+            {
+                Type type = script.GetType();
+                if (type.FullName != null && seen.Add(type.FullName)) types.Add(type);
+            }
+            types.Sort((a, b) => string.CompareOrdinal(a.FullName, b.FullName));
+
+            var matched = new List<(Type Type, List<FieldInfo> Fields)>();
+            foreach (Type type in types)
+            {
+                List<FieldInfo> fields = FilterScriptFields(type, search);
+                if (search.Length > 0 && fields.Count == 0) continue;
+                matched.Add((type, fields));
+            }
+            if (matched.Count == 0) return;
+
+            if (!ImGuiNET.ImGui.TreeNodeEx($"全局脚本 ({matched.Count})###bind_global_scripts",
+                    ImGuiNET.ImGuiTreeNodeFlags.DefaultOpen))
+                return;
+            try
+            {
+                foreach ((Type type, List<FieldInfo> fields) in matched)
+                {
+                    string fullName = type.FullName ?? type.Name;
+                    bool scriptOpen = ImGuiNET.ImGui.TreeNodeEx(type.Name + "###bind_gscript_" + fullName);
+                    if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip(fullName);
+                    if (!scriptOpen) continue;
+                    try
+                    {
+                        if (fields.Count == 0)
+                            ImGuiNET.ImGui.TextDisabled("（该全局脚本没有 public [ScriptField] 字段）");
+                        foreach (FieldInfo field in fields)
+                        {
+                            if (!ImGuiNET.ImGui.Selectable(
+                                    FormatScriptFieldLabel(field) + "###bind_gfield_" + fullName + "_" + field.Name))
+                                continue;
+                            PickBindingSource(GuiBindingPath.FormatGlobalScript(fullName, field.Name));
+                        }
+                    }
+                    finally
+                    {
+                        ImGuiNET.ImGui.TreePop();
+                    }
+                }
+            }
+            finally
+            {
+                ImGuiNET.ImGui.TreePop();
             }
         }
 
@@ -250,16 +314,19 @@ namespace StoneEngine.Editor.UI
             if (!open) return;
             try
             {
-                // 组件 → 属性
+                // 组件 → 属性；ScriptComponent 额外展开对应脚本的 [ScriptField] 变量列表
                 for (int i = 0; i < node.Components.Count; i++)
                 {
                     IComponent component = node.Components[i];
                     Type type = component.GetType();
                     string compLabel = type.Name;
+                    string scriptTypeName = (component as ScriptComponent)?.ScriptTypeFullName ?? string.Empty;
                     if (search.Length > 0
                         && compLabel.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0
                         && node.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0
-                        && !AnyPropertyMatches(type, search))
+                        && !AnyPropertyMatches(type, search)
+                        && !ScriptTypeNameMatches(scriptTypeName, search)
+                        && !ScriptFieldsMatch(scriptTypeName, search))
                     {
                         continue;
                     }
@@ -267,6 +334,11 @@ namespace StoneEngine.Editor.UI
                         continue;
                     try
                     {
+                        bool hasScriptFields = false;
+                        if (component is ScriptComponent scriptComp)
+                            hasScriptFields = DrawNodeScriptFields(scriptComp, node, root, i, search);
+
+                        bool headerWritten = !hasScriptFields;
                         foreach (ScenePropertyInfo info in ScenePropertyReflection.GetProperties(type))
                         {
                             if (!info.CanReadEffective) continue;
@@ -275,6 +347,11 @@ namespace StoneEngine.Editor.UI
                                 && propLabel.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0
                                 && info.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)
                                 continue;
+                            if (!headerWritten)
+                            {
+                                ImGuiNET.ImGui.TextDisabled("  组件属性：");
+                                headerWritten = true;
+                            }
                             string text = propLabel;
                             if (!string.Equals(propLabel, info.Name, StringComparison.Ordinal))
                                 text += "  (" + info.Name + ")";
@@ -295,6 +372,102 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.TreePop();
             }
+        }
+
+        /// <summary>在节点 <c>ScriptComponent</c> 节点下展开脚本 [ScriptField] 变量；返回是否画出了变量列表。</summary>
+        private bool DrawNodeScriptFields(ScriptComponent scriptComp, Node node, Node root, int compIndex,
+            string search)
+        {
+            string scriptName = scriptComp.ScriptTypeFullName ?? string.Empty;
+            if (scriptName.Length == 0)
+            {
+                if (search.Length == 0) ImGuiNET.ImGui.TextDisabled("  （未选择脚本）");
+                return false;
+            }
+
+            Type? scriptType = null;
+            foreach (Type t in Scripts.BehaviourTypes)
+            {
+                if (string.Equals(t.FullName, scriptName, StringComparison.Ordinal))
+                {
+                    scriptType = t;
+                    break;
+                }
+            }
+            if (scriptType == null)
+            {
+                if (search.Length == 0)
+                    ImGuiNET.ImGui.TextColored(BindingWarnColor, "  （所选脚本未编译或不存在）");
+                return false;
+            }
+
+            List<FieldInfo> fields = FilterScriptFields(scriptType, search);
+            if (fields.Count == 0)
+            {
+                if (search.Length == 0) ImGuiNET.ImGui.TextDisabled("  （该脚本没有 public [ScriptField] 字段）");
+                return false;
+            }
+
+            ImGuiNET.ImGui.TextDisabled("  脚本变量：");
+            foreach (FieldInfo field in fields)
+            {
+                if (!ImGuiNET.ImGui.Selectable(
+                        FormatScriptFieldLabel(field) + $"###bind_sfield_{node.Guid}_{compIndex}_{field.Name}"))
+                    continue;
+                List<string> segments = BuildNodeSegments(node, root);
+                PickBindingSource(GuiBindingPath.FormatNodeScript(true, segments, scriptName, field.Name));
+            }
+            return true;
+        }
+
+        private static string FormatScriptFieldLabel(FieldInfo field)
+            => $"{field.Name}  ({FriendlyFieldTypeName(field.FieldType)})";
+
+        private static string FriendlyFieldTypeName(Type type)
+        {
+            Type? underlying = Nullable.GetUnderlyingType(type);
+            if (underlying != null) return FriendlyFieldTypeName(underlying) + "?";
+            if (type == typeof(float)) return "float";
+            if (type == typeof(int)) return "int";
+            if (type == typeof(bool)) return "bool";
+            if (type == typeof(string)) return "string";
+            if (type == typeof(double)) return "double";
+            return type.Name;
+        }
+
+        private static List<FieldInfo> FilterScriptFields(Type scriptType, string search)
+        {
+            IReadOnlyList<FieldInfo> all = ScriptFieldReflection.GetFields(scriptType);
+            if (search.Length == 0) return all.ToList();
+            var result = new List<FieldInfo>();
+            foreach (FieldInfo field in all)
+            {
+                if (field.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)
+                    result.Add(field);
+            }
+            // 命中脚本类名本身时列出全部变量，便于按脚本名查找后挑选。
+            if (result.Count == 0
+                && (scriptType.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0
+                    || (scriptType.FullName?.IndexOf(search, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0))
+            {
+                result.AddRange(all);
+            }
+            return result;
+        }
+
+        private static bool ScriptTypeNameMatches(string scriptTypeFullName, string search)
+            => scriptTypeFullName.Length > 0
+               && scriptTypeFullName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private static bool ScriptFieldsMatch(string scriptTypeFullName, string search)
+        {
+            if (scriptTypeFullName.Length == 0 || search.Length == 0) return false;
+            foreach (Type t in Scripts.BehaviourTypes)
+            {
+                if (string.Equals(t.FullName, scriptTypeFullName, StringComparison.Ordinal))
+                    return FilterScriptFields(t, search).Count > 0;
+            }
+            return false;
         }
 
         private static bool AnyPropertyMatches(Type type, string search)
@@ -320,6 +493,12 @@ namespace StoneEngine.Editor.UI
                 Type type = node.Components[i].GetType();
                 if (type.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0) return true;
                 if (AnyPropertyMatches(type, search)) return true;
+                if (node.Components[i] is ScriptComponent sc)
+                {
+                    string scriptName = sc.ScriptTypeFullName ?? string.Empty;
+                    if (ScriptTypeNameMatches(scriptName, search) || ScriptFieldsMatch(scriptName, search))
+                        return true;
+                }
             }
             foreach (Node child in node.Children)
             {

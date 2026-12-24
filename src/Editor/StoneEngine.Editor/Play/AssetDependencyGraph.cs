@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -53,7 +53,9 @@ namespace StoneEngine.Editor.Play
 
                     string ext = Path.GetExtension(uri).ToLowerInvariant();
                     // 动画/状态机/图集/瓦片地图通常有同目录子资源；保守纳入整个目录。
-                    if (ext is ".anim" or ".asm" or ".sepa" or ".setmx")
+                    // 骨骼动画：.skel/.skelb 对应 .skatlas + 页面贴图，.skatlas 对应页面贴图，均在 Content 内；
+                    // 同目录保守纳入可兜底「页面名/图集名未按资产名书写」或 .skel 超过文本扫描大小上限的情况。
+                    if (ext is ".anim" or ".asm" or ".sepa" or ".setmx" or ".skel" or ".skelb" or ".skatlas")
                     {
                         string? dir = Path.GetDirectoryName(uri.Replace('/', Path.DirectorySeparatorChar));
                         if (!string.IsNullOrEmpty(dir))
@@ -70,7 +72,9 @@ namespace StoneEngine.Editor.Play
                     }
 
                     // 文本元数据中出现的已知资产名（atlas/anim/asm 的间接引用；.gui 引用字体/主题/贴图）。
-                    if (ext is ".anim" or ".asm" or ".sepa" or ".setmx" or ".json" or ".fx" or ".gui" or ".comc" or ".uith" or ".cvsh" or ".sntpl")
+                    // 骨骼动画：.skel 的 skeleton.atlas 引用 .skatlas；.skatlas 的页名引用页面贴图 —— 二者都是文本，按名闭包。
+                    // （.skelb 是二进制，无法文本扫描，由上面的同目录保守纳入兜底。）
+                    if (ext is ".anim" or ".asm" or ".sepa" or ".setmx" or ".json" or ".fx" or ".gui" or ".comc" or ".uith" or ".cvsh" or ".sntpl" or ".skel" or ".skatlas")
                     {
                         string full = Path.Combine(contentDirectory, uri.Replace('/', Path.DirectorySeparatorChar));
                         try

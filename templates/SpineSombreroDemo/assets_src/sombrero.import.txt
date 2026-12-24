@@ -1,0 +1,14 @@
+StoneEngine.SpineImport report (Spine 4.x JSON -> Stone .skel v1.7 subset)
+source: D:\StoneEngine\templates\SpineSombreroDemo\assets_src\sombrero.json
+output: D:\StoneEngine\templates\SpineSombreroDemo\Data\Content\SpineSombrero\sombrero.skel
+outputAtlas: D:\StoneEngine\templates\SpineSombreroDemo\Data\Content\SpineSombrero\sombrero_atlas.skatlas
+status: PASS
+counts: animations=1 atlasPages=1 atlasRegions=10 attachments=10 boneTimelines=14 bones=16 regionAttachments=10 skeleton=1 skins=1 slots=10
+issues: 7 (error=0, skipped=0, warning=4)
+  [INFO] SPINE_VERSION @skeleton.spine — Spine 4.2（按 4.2 字段子集导入）
+  [INFO] IGNORED_NONESSENTIAL @skeleton.images — 忽略非必要/不影响渲染的字段 skeleton.images。
+  [INFO] SKELETON_AABB_XY_IGNORED @skeleton.x/y — Spine skeleton.x/y 是 AABB 元数据（x=-250, y=0），不参与骨骼变换；Stone 的 skeleton.x/y 是根偏移，已写 0（保留 width/height 名义尺寸）。
+  [WARN] CURVE_X_CLAMPED @animations.idle.bones.head.rotate[1].curve[2] — Bezier 控制点 x=1.225 超出 Stone 冻结范围 [0,1]；已钳制（y 超调保留；时间分布为近似）。
+  [WARN] CURVE_X_CLAMPED @animations.idle.bones.hat.rotate[1].curve[2] — Bezier 控制点 x=1.225 超出 Stone 冻结范围 [0,1]；已钳制（y 超调保留；时间分布为近似）。
+  [WARN] CURVE_X_CLAMPED @animations.idle.bones.left-shoulder.rotate[1].curve[2] — Bezier 控制点 x=1.4 超出 Stone 冻结范围 [0,1]；已钳制（y 超调保留；时间分布为近似）。
+  [WARN] CURVE_X_CLAMPED @animations.idle.bones.left-hand-bone.rotate[1].curve[2] — Bezier 控制点 x=1.05 超出 Stone 冻结范围 [0,1]；已钳制（y 超调保留；时间分布为近似）。

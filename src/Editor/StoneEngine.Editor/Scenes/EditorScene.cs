@@ -159,6 +159,10 @@ namespace StoneEngine.Editor.Scenes
             // 按 FontName 绑定 Text 字体；未指定时注入内置默认字体（保证预览有字可显）
             SceneFontBinder.Bind(Game, this, bindWarnings);
             SceneAnimationBinder.Bind(Game, this, bindWarnings);
+            // 视频资产（.mp4/.webm/.mkv 等）：按 MediaPlayer.ClipName 装载 VideoClip 并呈现首帧/自动播放
+            SceneVideoBinder.Bind(Game, this, bindWarnings);
+            // 骨骼动画资产（.skel/.skatlas）：按 SkeletonRenderer.SkeletonAsset 装载并绑定（P0 空姿态，P1 起完整绑定）
+            SceneSkeletonBinder.Bind(Game, this, bindWarnings);
             // 状态机资产（.asm）：按组件的 StateMachineAsset 装载并写入 Machine
             SceneStateMachineBinder.Bind(Game, this, bindWarnings);
             // AI 资产（.ainav / .aifsm）：按 ChaseAgentComponent / AIPerceptionComponent / AIStateMachineComponent

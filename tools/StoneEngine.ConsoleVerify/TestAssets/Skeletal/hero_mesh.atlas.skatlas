@@ -1,0 +1,39 @@
+Characters/hero_mesh_tex
+size: 64,32
+filter: Linear,Linear
+repeat: none
+pma: false
+cloak
+  rotate: false
+  xy: 0, 0
+  size: 32, 32
+  orig: 32, 32
+  offset: 0, 0
+  index: -1
+badge
+  rotate: false
+  xy: 32, 0
+  size: 16, 16
+  orig: 16, 16
+  offset: 0, 0
+  index: -1
+tag
+  rotate: false
+  xy: 48, 0
+  size: 8, 8
+  orig: 8, 8
+  offset: 0, 0
+  index: -1
+
+Characters/hero_mesh_extra_tex
+size: 32,32
+filter: Nearest,Nearest
+repeat: none
+pma: false
+cloak_alt
+  rotate: false
+  xy: 0, 0
+  size: 32, 32
+  orig: 32, 32
+  offset: 0, 0
+  index: -1

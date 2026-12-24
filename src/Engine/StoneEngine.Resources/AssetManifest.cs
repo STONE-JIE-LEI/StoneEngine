@@ -48,6 +48,9 @@ namespace StoneEngine.Resources
             // ★ 旧实现只登记了上面 7 个：工程里只要有 .png 以外资产（.fx/.wav/.anim/.setmx/.ttf），
             //   整份 assets.json 会在第一个未知别名处抛异常并被静默吞掉 ⇒ Player 启动后所有资产都未注册。
             ["AudioClip"] = typeof(byte[]),
+            // Video 模块启用时由模块初始化器覆盖为 typeof(VideoClip) / 加载 VideoClipLoader。
+            // 这里保留 byte[] 仅作为校验器（在加载模块前先做清单预检）的已知别名兜底。
+            ["VideoClip"] = typeof(byte[]),
             ["Shader"] = typeof(byte[]),
             ["Animation"] = typeof(byte[]),
             ["StateMachine"] = typeof(byte[]),

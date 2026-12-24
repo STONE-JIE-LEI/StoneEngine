@@ -31,7 +31,14 @@ namespace StoneEngine.Script.API
         /// <b>本脚本激活时的所属场景</b>（实例上下文快照；节点脱树后仍可取）。
         /// <para>与 <see cref="ScriptEnvironment.ActiveScene"/> 的区别见 <see cref="GameHost"/>。</para>
         /// </summary>
-        public Scene? CurrentScene => _context?.Scene;
+        // 2026-12-23：全局脚本（Node==null）的 CurrentScene 永远跟随当前活跃场景；
+        // 旧实现只有 context.Scene（全局脚本创建时恒为 null）⇒ GoL 的 EventCallback 里 CurrentScene.TimeScale 直接 NRE。
+        // 行为脚本（Node!=null）仍优先返回激活期快照（脱树后仍可取），无快照时才回退活跃场景。
+        public Scene? CurrentScene => _context == null
+            ? null
+            : (_context.Node == null
+                ? (_context.Game?.Scenes?.Current ?? _context.Scene)
+                : (_context.Scene ?? _context.Game?.Scenes?.Current));
 
         /// <summary>是否启用（禁用后 <see cref="OnUpdate"/> / <see cref="OnFixedUpdate"/> 不再被驱动）。</summary>
         public bool Enabled { get; set; } = true;

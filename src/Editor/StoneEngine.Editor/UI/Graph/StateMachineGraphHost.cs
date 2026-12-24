@@ -124,13 +124,14 @@ namespace StoneEngine.Editor.UI.Graph
                 new GraphParamDef
                 {
                     Name = KeyClip,
-                    Label = "动画剪辑",
+                    Label = "动画剪辑（.anim / 骨骼）",
                     Kind = GraphParamKind.Asset,
                     Default = "",
                     EnumOptions = clipOptions,
-                    // ★ 声明资源种类 ⇒ 面板在该下拉右侧显示「编辑」按钮（AssetEditorRegistry 判据）
+                    // ★ 声明资源种类 ⇒ 面板在该下拉右侧显示「编辑」按钮（AssetEditorRegistry 判据）；
+                    //   骨骼动画名不是 .anim 资产：GraphEditorPanel 只在目录里确有同名 .anim 时才显示编辑按钮。
                     AssetKind = StoneEngine.Editor.Data.AssetCatalog.AssetKind.Animation,
-                    Tooltip = "该状态播放的 .anim 资产（下拉列出工程内全部动画；存的是资产名）。可点右侧「编辑」直接改这个动画",
+                    Tooltip = "该状态播放的剪辑名（下拉含工程内全部 .anim 动画 + .skel/.skelb 骨骼动画名；存名字）。.anim 资产可点右侧「编辑」；骨骼动画用于挂 SkeletonRenderer 的节点（由骨骼动画状态机驱动）。",
                 },
                 new GraphParamDef
                 {
@@ -466,6 +467,36 @@ namespace StoneEngine.Editor.UI.Graph
         /// <summary>该参数类型是否可用于「参数比较」条件（触发器只能用于触发器条件）。</summary>
         /// <param name="type">参数类型。</param>
         public static bool CanCompare(AnimationParameterType type) => type != AnimationParameterType.Trigger;
+
+        /// <summary>
+        /// 2026-12-22：新建「参数比较」条件行的默认值（FSM 专用路径）。
+        /// 选择首个非 Trigger 变量并按它的声明类型设置 ValueType/Mode/Value，避免旧实现固定生成 `(未命名) == 0`（Float）——
+        /// 用户随后只能看到数值比较，Bool 条件也无法出现 true/false 下拉。
+        /// </summary>
+        public static GraphConditionRow CreateDefaultParameterCondition(IReadOnlyList<AnimationParameter> parameters)
+        {
+            GraphConditionRow row = new GraphConditionRow { Kind = GraphConditionList.KindParameter, Mode = "==", Value = "0" };
+            row.ValueType = nameof(AnimationValueType.Float);
+            if (parameters != null)
+            {
+                for (int i = 0; i < parameters.Count; i++)
+                {
+                    AnimationParameter p = parameters[i];
+                    if (p == null || string.IsNullOrWhiteSpace(p.Name) || p.Type == AnimationParameterType.Trigger) continue;
+                    row.Param = p.Name;
+                    row.ValueType = ParameterValueType(p.Type).ToString();
+                    row.Value = row.ValueType switch
+                    {
+                        nameof(AnimationValueType.Bool) => "true",
+                        nameof(AnimationValueType.String) => string.Empty,
+                        nameof(AnimationValueType.Vector2) or nameof(AnimationValueType.Vector3) or nameof(AnimationValueType.Vector4) => "0,0",
+                        _ => "0",
+                    };
+                    return row;
+                }
+            }
+            return row;
+        }
 
         /// <summary>
         /// <b>收集条件里引用了但未声明的变量</b>（含建议类型）。

@@ -175,7 +175,8 @@ internal static class Program
                 Animation.Save.AnimationSaveRegistration.CreateParticipants(),
                 Audio.Save.AudioSaveRegistration.CreateParticipants(),
                 Triggers.Save.TriggersSaveRegistration.CreateParticipants(),
-                Particles.Save.ParticlesSaveRegistration.CreateParticipants());
+                Particles.Save.ParticlesSaveRegistration.CreateParticipants(),
+                Skeletal.Save.SkeletalSaveRegistration.CreateParticipants());
             Console.WriteLine($"  已注册参与者：{registry.RegisteredKeys.Count} 个");
 
             // 用 ObjectGameAccessor 注入测试场景，绕过 EngineGame 依赖
@@ -303,6 +304,9 @@ internal static class Program
 
             // --- 阶段 3：模块组件往返 + 派生节点排除 ---
             ok &= VerifyModuleComponents(registry, host);
+
+            // --- 阶段 3b：Skeletal 存档往返（P3a-1；SkeletonRendererSaveParticipant）---
+            ok &= VerifySkeletalSave(registry, host);
 
             // --- 阶段 4：跨对象 Guid 引用两阶段回填 ---
             ok &= VerifyGuidReferences(registry, host);
@@ -723,6 +727,189 @@ internal static class Program
         catch (Exception ex)
         {
             Console.WriteLine($"  [FAIL] 阶段 3 异常：{ex.GetType().Name}: {ex.Message}");
+            Console.WriteLine(ex.StackTrace);
+            return false;
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, true); } catch { }
+        }
+    }
+
+    // ==================== 阶段 3b：Skeletal 存档往返（P3a-1） ====================
+
+    /// <summary>阶段 3b 自编最小夹具（纯自研）：2 骨/2 槽/2 皮肤（default, alt）/2 动画（run, idle）；body 颜色/dark 非默认。</summary>
+    private const string SkeletalVerifyJson = """
+    {
+      "format": "stone-skeleton", "version": 1,
+      "skeleton": { "atlas": "Characters/hero.atlas", "width": 32, "height": 32, "fps": 30 },
+      "bones": [ { "name": "root" }, { "name": "arm", "parent": "root", "x": 16, "y": 16, "length": 24 } ],
+      "slots": [
+        { "name": "body", "bone": "root", "attachment": "body", "blend": "normal", "color": "ff8040ff", "dark": "0000ffff" },
+        { "name": "tip", "bone": "arm", "attachment": "tip", "blend": "normal" }
+      ],
+      "skins": [
+        { "name": "default", "attachments": {
+            "body": { "body": { "type": "region", "path": "body", "x": 16, "y": 8, "width": 32, "height": 16 } },
+            "tip": { "tip": { "type": "region", "path": "tip", "x": -8, "y": 8, "width": 16, "height": 16 } } } },
+        { "name": "alt", "attachments": {
+            "body": { "body": { "type": "region", "path": "body", "x": 16, "y": 8, "width": 32, "height": 16 } },
+            "tip": { "tip_alt": { "type": "region", "path": "tip", "x": -8, "y": 8, "width": 16, "height": 16 } } } }
+      ],
+      "animations": {
+        "run": {
+          "bones": { "arm": { "rotate": [ { "time": 0, "value": -30 }, { "time": 0.2, "value": 30 }, { "time": 0.4, "value": -30 } ] } },
+          "slots": { "body": { "attachment": [ { "time": 0, "name": "body" } ] } }
+        },
+        "idle": { "bones": { "root": { "rotate": [ { "time": 0, "value": 0 }, { "time": 0.5, "value": 4 }, { "time": 1.0, "value": 0 } ] } } }
+      }
+    }
+    """;
+
+    /// <summary>
+    /// 阶段 3b：SkeletonRendererSaveParticipant 往返 — SkeletonAsset/SkinName/非空 current 轨（track/time/loop/timeScale）
+    /// + slot 附件覆盖（含清空）/Color/DarkColor 覆盖；另验证未绑定 renderer 读档安全（warn、不崩）。
+    /// </summary>
+    private static bool VerifySkeletalSave(SaveRegistry registry, EngineGame host)
+    {
+        Console.WriteLine("  --- 阶段 3b：Skeletal 存档往返（SkeletonRendererSaveParticipant） ---");
+        string tmpRoot = Path.Combine(Path.GetTempPath(), "stone_save_skel_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Scene? scene = null;
+            var accessor = new ObjectGameAccessor(() => scene, () => null);
+            var system = new SaveSystem(accessor, registry) { SaveRoot = tmpRoot };
+            system.DerivedNodeFilter = DerivedNodeTag.IsDerived;
+
+            scene = new VerifyScene(host);
+            Node root = scene.Nodes.Root;
+            StoneEngine.Skeletal.SkeletonData data = StoneEngine.Skeletal.SkeletonJsonReader.Parse(SkeletalVerifyJson, "hero.skel", "Characters/hero");
+
+            Node entity = NewNode("SkelHero", 9101, new Vector3(20f, 30f, 0f));
+            root.AddChild(entity);
+            var skel = new StoneEngine.Skeletal.SkeletonRenderer
+            {
+                SkeletonAsset = "Characters/hero",
+                SkinName = "default",
+                AutoPlay = false,
+                InitialAnimation = string.Empty,
+            };
+            entity.Components.Add(skel);
+            if (!skel.BindData(data) || skel.AnimationState == null || skel.Skeleton == null)
+            {
+                Console.WriteLine("  [FAIL] SkeletonRenderer.BindData 失败");
+                return false;
+            }
+
+            // 设计态：皮肤 alt；track0=run@0.25（loop, TimeScale=.5）；track3=idle@0.3（once, TimeScale=2）；track1/2 空。
+            bool skinSet = skel.SetSkin("alt");
+            StoneEngine.Skeletal.SkeletalAnimationState st = skel.AnimationState;
+            var e0 = st.SetAnimation(0, "run", true);
+            e0.TimeScale = 0.5f;
+            st.Seek(0, 0.25);
+            var e3 = st.SetAnimation(3, "idle", false);
+            e3.TimeScale = 2f;
+            st.Seek(3, 0.3);
+            skel.ApplyPose();
+
+            // 插槽覆盖（与 setup 比较）：body 附件清空 + Color/DarkColor 改写；tip 附件 tip_alt；tip 颜色保持 setup（不应产生覆盖）。
+            var skBody = skel.Skeleton.FindSlot("body");
+            var skTip = skel.Skeleton.FindSlot("tip");
+            if (skBody == null || skTip == null) { Console.WriteLine("  [FAIL] 夹具缺少 body/tip 插槽"); return false; }
+            skBody.SetAttachment(null);
+            skTip.SetAttachment("tip_alt");
+            skBody.Color = new Color(10, 20, 30, 40);
+            skBody.DarkColor = new Color(1, 2, 3, 4);
+
+            // 未绑定安全：挂一个未绑定（无 Data）的 renderer；读档应 warn 且不崩，保持未绑定。
+            Node unboundNode = NewNode("UnboundHero", 9102, new Vector3(-5f, 0f, 0f));
+            root.AddChild(unboundNode);
+            var unbound = new StoneEngine.Skeletal.SkeletonRenderer { SkeletonAsset = "Characters/missing", AutoPlay = false, InitialAnimation = string.Empty };
+            unboundNode.Components.Add(unbound);
+
+            var status = system.SaveBlocking(4, new SaveMetadata { SceneName = "VerifyScene", PlayerName = "Scaffold" });
+            if (status.State != "Completed")
+            {
+                Console.WriteLine($"  [FAIL] Skeletal 保存未完成（状态={status.State}, 错误={status.ErrorMessage}）");
+                return false;
+            }
+
+            // 破坏运行时状态：换回 default 皮肤、清轨后播 idle@0.9、附件与颜色全回 setup。
+            skel.SetSkin("default");
+            st.ClearTracks();
+            st.SetAnimation(0, "idle", true);
+            st.Seek(0, 0.9);
+            skBody.SetAttachment("body");
+            skTip.SetAttachment("tip");
+            skBody.Color = Color.White;
+            skBody.DarkColor = Color.White;
+            skel.ApplyPose();
+
+            system.Load(4);
+            foreach (string w in system.LastLoadWarnings) Console.WriteLine($"  [WARN] {w}");
+
+            var liveByGuid = new Dictionary<Guid, Node>();
+            foreach (Node n in scene.Nodes.GetNodes()) liveByGuid[n.Guid] = n;
+            if (!liveByGuid.TryGetValue(entity.Guid, out Node? liveNode))
+            {
+                Console.WriteLine("  [FAIL] SkeletonRenderer 节点未在加载后场景中");
+                return false;
+            }
+            var live = liveNode.GetComponent<StoneEngine.Skeletal.SkeletonRenderer>();
+            if (live == null)
+            {
+                Console.WriteLine("  [FAIL] 加载后节点缺少 SkeletonRenderer");
+                return false;
+            }
+
+            bool ok = true;
+            ok &= Check("Skeletal.SkeletonAsset", live.SkeletonAsset, "Characters/hero");
+            ok &= Check("Skeletal.SkinName", live.SkinName, "alt");
+            ok &= Check("Skeletal.ActiveSkinName", live.Skeleton?.ActiveSkinName, "alt");
+            var ls = live.AnimationState;
+            var c0 = ls?.GetCurrent(0);
+            var c3 = ls?.GetCurrent(3);
+            ok &= Check("Skeletal.Track0.Name", c0?.AnimationName, "run");
+            ok &= Check("Skeletal.Track0.Loop", c0?.Loop, true);
+            ok &= Check("Skeletal.Track0.TimeScale=.5", c0 == null ? -1f : Math.Abs(c0.TimeScale - 0.5f) < 1e-6f, true);
+            ok &= Check("Skeletal.Track0.TrackTime=.25", c0 == null ? -1d : Math.Abs(c0.TrackTime - 0.25d) < 1e-9, true);
+            ok &= Check("Skeletal.Track3.Name", c3?.AnimationName, "idle");
+            ok &= Check("Skeletal.Track3.Loop=false", c3?.Loop, false);
+            ok &= Check("Skeletal.Track3.TimeScale=2", c3 == null ? -1f : Math.Abs(c3.TimeScale - 2f) < 1e-6f, true);
+            ok &= Check("Skeletal.Track3.TrackTime=.3", c3 == null ? -1d : Math.Abs(c3.TrackTime - 0.3d) < 1e-9, true);
+            ok &= Check("Skeletal.Track1.Empty", ls?.GetCurrent(1) == null, true);
+            ok &= Check("Skeletal.Track2.Empty", ls?.GetCurrent(2) == null, true);
+            ok &= Check("Skeletal.Next.Empty", ls?.GetNext(0) == null, true);
+            var lSkel = live.Skeleton;
+            var lb = lSkel?.FindSlot("body");
+            var lt = lSkel?.FindSlot("tip");
+            ok &= Check("Skeletal.Body.AttachmentCleared", lb?.AttachmentName, (string?)null);
+            ok &= Check("Skeletal.Body.Color", lb?.Color, new Color(10, 20, 30, 40));
+            ok &= Check("Skeletal.Body.DarkColor", lb?.DarkColor, new Color(1, 2, 3, 4));
+            ok &= Check("Skeletal.Tip.AttachmentOverride", lt?.AttachmentName, "tip_alt");
+            ok &= Check("Skeletal.Tip.Color=setup(no override)", lt?.Color, new Color(255, 255, 255, 255));
+            ok &= Check("Skeletal.Tip.DarkColor=setup(no override)", lt?.DarkColor, new Color(255, 255, 255, 255));
+            // 姿态：run@.25 → arm.rotate=15°；idle@.3 → root.rotate=2.4°（linear）。
+            float armExpected = 15f * MathF.PI / 180f;
+            float rootExpected = 2.4f * MathF.PI / 180f;
+            var armBone = lSkel?.FindBone("arm");
+            var rootBone = lSkel?.FindBone("root");
+            ok &= Check("Skeletal.Pose.Arm=15deg", armBone == null ? false : Math.Abs(armBone.Rotation - armExpected) < 0.002f, true);
+            ok &= Check("Skeletal.Pose.Root=2.4deg", rootBone == null ? false : Math.Abs(rootBone.Rotation - rootExpected) < 0.002f, true);
+
+            // 未绑定安全：节点仍在、renderer 仍未绑定、告警包含 SkeletonRenderer。
+            bool unboundWarn = system.LastLoadWarnings.Any(w => w.Contains("SkeletonRenderer", StringComparison.Ordinal));
+            Node? liveUnboundNode = liveByGuid.TryGetValue(unboundNode.Guid, out Node? un) ? un : null;
+            var liveUnbound = liveUnboundNode?.GetComponent<StoneEngine.Skeletal.SkeletonRenderer>();
+            ok &= Check("Skeletal.Unbound.SafeNoCrash", liveUnbound != null && !liveUnbound.IsBound, true);
+            ok &= Check("Skeletal.Unbound.Warned", unboundWarn, true);
+
+            Console.WriteLine(ok ? "  阶段 3b：PASS" : "  阶段 3b：FAIL");
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  [FAIL] 阶段 3b 异常：{ex.GetType().Name}: {ex.Message}");
             Console.WriteLine(ex.StackTrace);
             return false;
         }

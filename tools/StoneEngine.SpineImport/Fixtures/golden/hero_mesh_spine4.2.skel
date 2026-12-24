@@ -1,0 +1,341 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero_mesh.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 64,
+    "height": 48,
+    "fps": 30,
+    "hash": "stone-spineimport-hero-mesh4.2-v1"
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "arm",
+      "parent": "root",
+      "length": 36,
+      "x": 40,
+      "y": -8,
+      "rotation": -30,
+      "scaleX": 1.2,
+      "scaleY": 0.8,
+      "shearX": -10
+    },
+    {
+      "name": "hand",
+      "parent": "arm",
+      "length": 14,
+      "x": 30,
+      "y": 0,
+      "rotation": 15
+    }
+  ],
+  "slots": [
+    {
+      "name": "cloak",
+      "bone": "hand",
+      "attachment": "cloak"
+    },
+    {
+      "name": "badge",
+      "bone": "arm",
+      "attachment": "badge",
+      "color": "ff8000ff"
+    },
+    {
+      "name": "tag",
+      "bone": "root",
+      "attachment": "tag"
+    }
+  ],
+  "skins": [
+    {
+      "name": "alt",
+      "attachments": {
+        "cloak": {
+          "cloak": {
+            "type": "mesh",
+            "path": "cloak_alt",
+            "uvs": [
+              0,
+              0,
+              1,
+              0,
+              0.5,
+              1
+            ],
+            "triangles": [
+              0,
+              1,
+              2
+            ],
+            "vertices": [
+              {
+                "x": -4,
+                "y": -2
+              },
+              {
+                "x": 20,
+                "y": -2
+              },
+              {
+                "x": 8,
+                "y": 12
+              }
+            ],
+            "color": "ff8080ff"
+          }
+        }
+      }
+    },
+    {
+      "name": "default",
+      "attachments": {
+        "cloak": {
+          "cloak": {
+            "type": "mesh",
+            "path": "cloak",
+            "weighted": true,
+            "uvs": [
+              0,
+              0,
+              0.5,
+              0,
+              0.5,
+              1,
+              0,
+              1
+            ],
+            "triangles": [
+              0,
+              1,
+              2,
+              0,
+              2,
+              3
+            ],
+            "vertices": [
+              {
+                "weights": [
+                  {
+                    "bone": "arm",
+                    "x": 0,
+                    "y": 0,
+                    "weight": 1
+                  },
+                  {
+                    "bone": "hand",
+                    "x": 0,
+                    "y": 0,
+                    "weight": 3
+                  }
+                ]
+              },
+              {
+                "weights": [
+                  {
+                    "bone": "arm",
+                    "x": 16,
+                    "y": 8,
+                    "weight": 0.25
+                  },
+                  {
+                    "bone": "hand",
+                    "x": 4,
+                    "y": 0,
+                    "weight": 0.75
+                  }
+                ]
+              },
+              {
+                "weights": [
+                  {
+                    "bone": "arm",
+                    "x": 16,
+                    "y": -8,
+                    "weight": 0.25
+                  },
+                  {
+                    "bone": "hand",
+                    "x": 4,
+                    "y": -12,
+                    "weight": 0.75
+                  }
+                ]
+              },
+              {
+                "weights": [
+                  {
+                    "bone": "arm",
+                    "x": 0,
+                    "y": -8,
+                    "weight": 0.25
+                  },
+                  {
+                    "bone": "hand",
+                    "x": 0,
+                    "y": -12,
+                    "weight": 0.75
+                  }
+                ]
+              }
+            ],
+            "hull": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "width": 32,
+            "height": 32
+          },
+          "cloak_alt": {
+            "type": "mesh",
+            "path": "cloak_alt",
+            "uvs": [
+              0,
+              0,
+              1,
+              0,
+              0.5,
+              1
+            ],
+            "triangles": [
+              0,
+              1,
+              2
+            ],
+            "vertices": [
+              {
+                "x": -8,
+                "y": -10
+              },
+              {
+                "x": 16,
+                "y": -10
+              },
+              {
+                "x": 4,
+                "y": 8
+              }
+            ],
+            "color": "ffcc00ff"
+          }
+        },
+        "badge": {
+          "badge": {
+            "type": "mesh",
+            "uvs": [
+              0.5,
+              0,
+              0.75,
+              0,
+              0.75,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "triangles": [
+              0,
+              1,
+              2,
+              0,
+              2,
+              3
+            ],
+            "vertices": [
+              {
+                "x": -8,
+                "y": 8
+              },
+              {
+                "x": 8,
+                "y": 8
+              },
+              {
+                "x": 8,
+                "y": -8
+              },
+              {
+                "x": -8,
+                "y": -8
+              }
+            ],
+            "hull": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "color": "80ffffff"
+          }
+        },
+        "tag": {
+          "tag": {
+            "type": "region",
+            "x": 6,
+            "y": -6,
+            "width": 8,
+            "height": 8
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "swap": {
+      "slots": {
+        "cloak": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "cloak"
+            },
+            {
+              "time": 0.25,
+              "name": "cloak_alt"
+            }
+          ]
+        }
+      },
+      "deform": [
+        {
+          "slot": "cloak",
+          "attachment": "cloak",
+          "keys": [
+            {
+              "time": 0,
+              "value": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "time": 0.25,
+              "value": [
+                4,
+                0,
+                4,
+                0,
+                0,
+                6,
+                0,
+                6
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

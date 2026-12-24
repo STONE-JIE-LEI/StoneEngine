@@ -223,6 +223,8 @@ namespace StoneEngine.Editor.Data
         public bool ShowParticleBounds { get; set; }
         /// <summary>非编辑相机视锥叠加。</summary>
         public bool ShowCameraFrustum { get; set; }
+        /// <summary>视口预览（F6）运行时使用编辑器自由相机作为主相机（默认关闭 = 场景主相机）。</summary>
+        public bool PlayUseEditorCamera { get; set; }
         /// <summary>音频监听器叠加。</summary>
         public bool ShowAudioListener { get; set; }
         /// <summary>画布边界/设计尺寸叠加。</summary>
@@ -231,6 +233,12 @@ namespace StoneEngine.Editor.Data
         public bool ShowCanvasShapeOutlines { get; set; }
         /// <summary>AI 调试叠加（选中节点的追击/感知/状态机可视化；网格阻挡、路径、视锥、听觉圈、当前状态）。</summary>
         public bool ShowAIDebug { get; set; }
+        /// <summary>骨骼调试叠加（P4；SkeletalDebugDraw；默认关）。</summary>
+        public bool ShowSkeletonDebug { get; set; }
+        /// <summary>骨骼调试叠加范围：true=全部已绑定骨架；false=仅选中节点（默认）。</summary>
+        public bool ShowSkeletonDebugAll { get; set; }
+        /// <summary>骨骼调试叠加图层位掩码（SkeletalDebugLayer；默认 All=127）。</summary>
+        public int SkeletonDebugLayers { get; set; } = (int)StoneEngine.Skeletal.SkeletalDebugLayer.All;
 
         // ---------- GUI / 画布编辑偏好（吸附、设计框、轮廓） ----------
 

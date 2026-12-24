@@ -1,7 +1,8 @@
 {
   "profiles": {
     "StoneEngine.Editor": {
-      "commandName": "Project"
+      "commandName": "Project",
+      "debugEngines": "managed,native"
     }
   }
 }

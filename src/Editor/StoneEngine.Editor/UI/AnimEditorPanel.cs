@@ -524,7 +524,7 @@ namespace StoneEngine.Editor.UI
         /// </summary>
         private void DrawTracksSection()
         {
-            ImGui.TextDisabled("属性轨道（Transform / Sprite 的预置目标；播放时随动画驱动）");
+            ImGui.TextDisabled("属性轨道");
 
             // 添加轨道（目标下拉，显示中文标签）
             var targets = TrackTargetInfo.All;
@@ -554,7 +554,7 @@ namespace StoneEngine.Editor.UI
 
             if (_def.Tracks.Count == 0)
             {
-                ImGui.TextDisabled("（无轨道——选择目标后点「添加轨道」；播放到关键帧时间时属性被驱动）");
+                ImGui.TextDisabled("无轨道");
                 return;
             }
 
@@ -1082,7 +1082,7 @@ namespace StoneEngine.Editor.UI
         /// <summary>「事件」标签页：时间点 + 方法（脚本检索下拉）+ 参数（Unity 式动画事件）。</summary>
         private void DrawEventsSection()
         {
-            ImGui.TextDisabled("事件（播放到时间点触发节点上带 [EventCallback] 的方法：组件 / 脚本）");
+            ImGui.TextDisabled("事件");
             var methods = _methodOptionsCache ??= LoadEventMethods();
 
             if (ImGui.Button("刷新方法列表", new Vector2(120f, 0f)))
@@ -1107,7 +1107,7 @@ namespace StoneEngine.Editor.UI
             ImGui.SameLine();
             ImGui.TextDisabled($"共 {_def.Events.Count} 条 · 脚本方法 {methods.Count} 个");
             if (methods.Count == 0)
-                ImGui.TextDisabled("（未找到合规方法——需要 [EventCallback] 标注 + public 实例 + 0/1 参 int/float/string/Node/AnimationEvent）");
+                ImGui.TextDisabled("无 [EventCallback] 方法");
 
             // 时间轴可视化（帧分段 + 事件标记 + 播放头；点击选中最近事件并定位预览）
             ImGui.BeginChild("##anim_event_rows", new Vector2(0f, 0f),
@@ -1115,7 +1115,7 @@ namespace StoneEngine.Editor.UI
             for (int i = 0; i < _def.Events.Count; i++)
                 DrawEventRow(i, _def.Events[i], methods);
             if (_def.Events.Count == 0)
-                ImGui.TextDisabled("（无事件——点「添加事件」）");
+                ImGui.TextDisabled("无事件");
             ImGui.EndChild();
         }
 
@@ -1322,14 +1322,13 @@ namespace StoneEngine.Editor.UI
                 }
                 if (methods.Count == 0)
                 {
-                    ImGui.TextDisabled("（无合规方法——需要 [EventCallback] 标注）");
+                    ImGui.TextDisabled("无 [EventCallback] 方法");
                 }
                 // ★ 事件方法列表下方：常驻显示 Label：Description（悬停项优先，否则当前已选项）
                 var descOpt = hoveredDesc != null ? null : currentOpt;
                 string? showText = hoveredDesc ?? descOpt?.HintText;
                 ImGui.Separator();
                 if (!string.IsNullOrEmpty(showText)) ImGui.TextWrapped(showText);
-                else ImGui.TextDisabled("（悬停方法查看说明）");
                 ImGui.EndCombo();
             }
 
@@ -1401,7 +1400,7 @@ namespace StoneEngine.Editor.UI
 
         private void DrawFrameList()
         {
-            ImGui.TextDisabled("帧轨（点击选中；播放头行高亮）");
+            ImGui.TextDisabled("帧轨");
 
             // 帧轨行直接排布（滚动由外层标签页滚动容器负责——固定高度会裁剪下方控件）
             // ★ child 自适应标志（两次踩坑）：
@@ -1428,7 +1427,7 @@ namespace StoneEngine.Editor.UI
                 ImGui.PopID();
             }
             if (_def.Frames.Count == 0)
-                ImGui.TextDisabled("（无帧——用「从 .sepa 导入」添加）");
+                ImGui.TextDisabled("无帧");
             ImGui.EndChild();
 
             // 选中帧详情 + 帧操作

@@ -32,7 +32,14 @@ namespace StoneEngine.Audio
         /// <summary>
         /// 所属分类。
         /// </summary>
-        public AudioCategoryName Category => _category;
+        public AudioCategoryName Category
+        {
+            get => _category;
+            set
+            {
+                if (Enum.IsDefined(typeof(AudioCategoryName), value)) _category = value;
+            }
+        }
 
         /// <summary>
         /// 是否正在播放。
@@ -130,6 +137,10 @@ namespace StoneEngine.Audio
         /// 底层 SoundEffectInstance（内部使用）。
         /// </summary>
         internal SoundEffectInstance Instance => _instance;
+
+        /// <summary>该声道当前是否仍绑定着指定实例（用于外部流式音频在声道池回收后安全解耦）。</summary>
+        public bool IsBoundTo(SoundEffectInstance instance)
+            => _instance != null && ReferenceEquals(_instance, instance);
 
         /// <summary>
         /// 绑定 SoundEffectInstance 并重置状态（由 AudioSystem 池化调用）。

@@ -24,6 +24,7 @@ namespace StoneEngine.Editor.SceneViewport
         private readonly Func<Node?> _getSelected;
         private readonly IReadOnlyList<IComponentGizmo> _providers;
         private readonly TransformGizmo _transformGizmo;   // 兼容自检 DebugHitTest（Transform 语义）
+        private readonly TransformGizmo _centerMoveGizmo;  // 2026-12-22：非 Transform 焦点时的独立中心小矩形（只移动节点）
 
         private IComponentGizmo? _activeProvider;
         private IComponent? _activeComponent;
@@ -37,6 +38,8 @@ namespace StoneEngine.Editor.SceneViewport
             _getScene = getScene;
             _getSelected = getSelected;
             _transformGizmo = new TransformGizmo(app);
+            _centerMoveGizmo = new TransformGizmo(app);
+            _centerMoveGizmo.SetCenterOnly(true);
             _providers = providers ?? new IComponentGizmo[]
             {
                 _transformGizmo,
@@ -188,23 +191,29 @@ namespace StoneEngine.Editor.SceneViewport
             //   （与「拖拽出视口连续性」的既有语义一致，见 ConvertMouseForDrag）。
             else if (leftPressed && _app.IsMouseOverViewport)
             {
-                // 按 Provider 顺序拾取：选中节点的每个组件 → 首个 CanEdit 的 Provider 做命中
-                _transformGizmo.SetScreenSpace(IsScreenSpaceNode(selected));
-                foreach (var (provider, comp) in EnumerateEditable(selected))
+                // 2026-12-22：不再叠加 Transform 三轴 Gizmo。
+                // 焦点组件 Provider 只画自己的拾取画面；非 Transform 焦点额外提供独立中心小矩形（仅移动节点）。
+                // 拾取优先级：中心小矩形 → 焦点组件 Provider（避免大形状内部命中吞掉中心点）。
+                bool screenSpace = IsScreenSpaceNode(selected);
+                _transformGizmo.SetScreenSpace(screenSpace);
+                _centerMoveGizmo.SetScreenSpace(screenSpace);
+                var entries = EnumerateEditable(selected);
+                bool picked = false;
+                for (int pass = 0; pass < 2 && !picked; pass++)
                 {
-                    // 焦点=Trigger 时 Trigger 形状覆盖范围很大；Transform 手柄优先命中，
-                    // 避免“选中 Trigger 后无法拖动节点”。Trigger 的边框/角点仍可正常拾取。
-                    if (provider is TriggerGizmo
-                        && _transformGizmo.Pick(selected, selected.Transform, cam, mouseScreen))
-                        continue;
-
-                    if (provider.Pick(selected, comp, cam, mouseScreen))
+                    foreach (var (provider, comp) in entries)
                     {
-                        _activeProvider = provider;
-                        _activeComponent = comp;
-                        _activeNode = selected;
-                        provider.BeginDrag(selected, comp, cam, mouseScreen);
-                        break;
+                        bool isCenter = ReferenceEquals(provider, _centerMoveGizmo);
+                        if ((pass == 0) != isCenter) continue;
+                        if (provider.Pick(selected, comp, cam, mouseScreen))
+                        {
+                            _activeProvider = provider;
+                            _activeComponent = comp;
+                            _activeNode = selected;
+                            provider.BeginDrag(selected, comp, cam, mouseScreen);
+                            picked = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -239,24 +248,34 @@ namespace StoneEngine.Editor.SceneViewport
         {
             var list = new List<(IComponentGizmo, IComponent)>();
             Type? targetType = _app.EditComponentType;
-            if (targetType != null && targetType != typeof(Components.Transform))
+
+            // 焦点=Transform（默认）或无效键：完整 Transform Gizmo（移动/旋转/缩放）——历史行为不变。
+            if (targetType == null || targetType == typeof(Components.Transform))
             {
-                foreach (var comp in node.Components)
-                {
-                    if (comp.GetType() != targetType) continue;   // 仅编辑焦点组件
-                    foreach (var provider in _providers)
-                    {
-                        if (provider.CanEdit(comp))
-                        {
-                            list.Add((provider, comp));
-                            break;
-                        }
-                    }
-                }
+                list.Add((_transformGizmo, node.Transform));
+                return list;
             }
 
-            // Transform 常驻兜底：Pick 最后命中（焦点手柄优先）、Draw 最后画（前景）
-            list.Add((_transformGizmo, node.Transform));
+            IComponent? targetComponent = null;
+            foreach (var comp in node.Components)
+                if (comp.GetType() == targetType) { targetComponent = comp; break; }
+
+            // 焦点键在当前节点没有实例（或未注册）：回退完整 Transform，用户仍能移动节点。
+            if (targetComponent == null)
+            {
+                list.Add((_transformGizmo, node.Transform));
+                return list;
+            }
+
+            // 2026-12-22：只绘制/拾取当前选中组件自己的 Provider；**不再叠加** TransformGizmo。
+            foreach (var provider in _providers)
+            {
+                if (ReferenceEquals(provider, _transformGizmo)) continue;
+                if (provider.CanEdit(targetComponent)) { list.Add((provider, targetComponent)); break; }
+            }
+
+            // 必须提供中心点来移动节点：独立的小矩形（TransformGizmo center-only 实例，不是完整 Transform Gizmo）。
+            list.Add((_centerMoveGizmo, node.Transform));
             return list;
         }
 
@@ -297,6 +316,7 @@ namespace StoneEngine.Editor.SceneViewport
             // Screen 模式画布的内容画在视口像素空间，Gizmo 必须用同一坐标系（否则手柄与内容错位）
             bool screenSpace = IsScreenSpaceNode(selected);
             _transformGizmo.SetScreenSpace(screenSpace);
+            _centerMoveGizmo.SetScreenSpace(screenSpace);
 
             using var g = screenSpace ? DebugDraw.Screen(sb) : DebugDraw.World(sb, cam);
             foreach (var (provider, comp) in EnumerateEditable(selected))

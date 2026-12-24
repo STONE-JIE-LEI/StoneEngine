@@ -1,0 +1,121 @@
+{
+  "skeleton": {
+    "hash": "stone-spineimport-legacy41-v1",
+    "spine": "4.1.24",
+    "x": 0,
+    "y": 0,
+    "width": 64,
+    "height": 64,
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "anchor",
+      "parent": "root",
+      "x": 20,
+      "y": 10,
+      "rotation": 30,
+      "scaleX": 1.1,
+      "scaleY": 0.9
+    },
+    {
+      "name": "target",
+      "parent": "root",
+      "x": 40,
+      "y": 30
+    },
+    {
+      "name": "follower",
+      "parent": "anchor",
+      "x": 12,
+      "y": -6,
+      "rotation": 15,
+      "scaleX": 1.2,
+      "scaleY": 0.8,
+      "shearY": 10,
+      "transform": "noScale"
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "root",
+      "attachment": "body"
+    },
+    {
+      "name": "mark",
+      "bone": "follower",
+      "attachment": "mark",
+      "color": "ffeeddcc"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "type": "region",
+            "path": "body",
+            "x": 8,
+            "y": 8,
+            "width": 24,
+            "height": 12
+          }
+        },
+        "mark": {
+          "mark": {
+            "type": "region",
+            "path": "tip",
+            "x": 4,
+            "y": 3,
+            "width": 8,
+            "height": 8,
+            "rotation": 10
+          }
+        }
+      }
+    }
+  ],
+  "ik": [
+    {
+      "name": "ik_follow",
+      "order": 2,
+      "bones": [
+        "follower"
+      ],
+      "target": "target",
+      "mix": 0.5,
+      "bendPositive": false,
+      "compress": true,
+      "stretch": true,
+      "uniform": true,
+      "softness": 0
+    }
+  ],
+  "transform": [
+    {
+      "name": "xf_follow",
+      "order": 1,
+      "target": "anchor",
+      "bones": [
+        "follower"
+      ],
+      "rotation": 5,
+      "x": 3,
+      "y": -4,
+      "scaleX": 0.1,
+      "scaleY": -0.2,
+      "shearY": 6,
+      "rotateMix": 0.75,
+      "translateMix": 1,
+      "scaleMix": 0.5,
+      "shearMix": 0.25,
+      "local": true,
+      "relative": true
+    }
+  ]
+}

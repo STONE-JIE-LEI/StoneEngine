@@ -232,6 +232,40 @@ namespace StoneEngine.Editor.Gui
         }
     }
 
+    /// <summary>「双向数据源绑定」独立撤销命令（只读写 <see cref="GuiNodeData.TwoWayBindings"/>，与旧 GuiBindingCommand 隔离）。</summary>
+    public sealed class GuiTwoWayBindingCommand : IGuiCommand
+    {
+        private readonly GuiNodeData _node;
+        private readonly List<TwoWayDataBinding>? _before;
+        private readonly List<TwoWayDataBinding>? _after;
+
+        public string Name { get; }
+        public GuiChangeKind Change => GuiChangeKind.Properties;
+
+        public GuiTwoWayBindingCommand(string name, GuiNodeData node,
+            List<TwoWayDataBinding>? before, List<TwoWayDataBinding>? after)
+        {
+            Name = name;
+            _node = node ?? throw new ArgumentNullException(nameof(node));
+            _before = Clone(before);
+            _after = Clone(after);
+        }
+
+        public void Do() => _node.TwoWayBindings = Clone(_after);
+        public void Undo() => _node.TwoWayBindings = Clone(_before);
+
+        public static List<TwoWayDataBinding>? Clone(List<TwoWayDataBinding>? source)
+        {
+            if (source == null || source.Count == 0) return null;
+            var copy = new List<TwoWayDataBinding>(source.Count);
+            foreach (TwoWayDataBinding tw in source)
+            {
+                if (tw != null) copy.Add(tw.Clone());
+            }
+            return copy.Count == 0 ? null : copy;
+        }
+    }
+
     public sealed class GuiOverrideCommand : IGuiCommand
     {
         private readonly GuiNodeData _node;

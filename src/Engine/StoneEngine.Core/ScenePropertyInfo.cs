@@ -20,6 +20,8 @@ namespace StoneEngine.Core
         Texture,
         /// <summary>音频剪辑（.wav/.ogg/.mp3）。</summary>
         Audio,
+        /// <summary>视频剪辑（.mp4/.mov/.webm/.mkv/.avi 等 FFmpeg 可解码容器；资源类型为 VideoClip）。</summary>
+        Video,
         /// <summary>瓦片地图（.setmx）。</summary>
         TileMap,
         /// <summary>JSON 数据（.json）。</summary>
@@ -67,6 +69,9 @@ namespace StoneEngine.Core
 
         /// <summary>AI 状态机资产（<c>.aifsm</c>，JSON；由 AIStateMachineComponent 绑定；与动画状态机 .asm 独立）。</summary>
         AIStateMachine,
+
+        /// <summary>骨骼动画资产（<c>.skel</c>，由 SkeletonRenderer 绑定；纯自研 StoneEngine.Skeletal）。</summary>
+        Skeleton,
     }
 
     /// <summary>

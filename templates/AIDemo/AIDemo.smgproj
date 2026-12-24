@@ -1,5 +1,5 @@
 {
-  "FormatVersion": 1,
+  "FormatVersion": 2,
   "Name": "AIDemo",
   "Scenes": [
     "AIDemo.scene.json"
@@ -7,8 +7,6 @@
   "EntryScene": "AIDemo.scene.json",
   "PlayWindow": {
     "Title": "",
-    "VirtualWidth": 1024,
-    "VirtualHeight": 768,
     "WindowWidth": 1024,
     "WindowHeight": 768,
     "AdapterMode": "Stretch",
@@ -105,6 +103,9 @@
     "HdrEnabled": true,
     "Tonemap": "Reinhard",
     "Exposure": 1,
+    "RenderResolutionMode": "Native",
+    "RenderResolutionScale": 1,
+    "RenderResolutionHeight": 720,
     "StencilEnabled": false,
     "DirectionalShadowDistance": 512,
     "AmbientLightEnabled": false,
@@ -127,6 +128,7 @@
     }
   ],
   "ActiveBuildProfileName": "Default",
+  "EnabledModules": null,
   "ShowWelcomeOnOpen": false,
   "LayerSettings": [
     {
@@ -243,16 +245,16 @@
   "CustomScriptTemplateGlobal": "",
   "ShowHierarchy": true,
   "ShowInspector": true,
-  "ShowContentView": true,
+  "ShowContentView": false,
   "ShowConsole": true,
-  "ShowScenePanel": true,
-  "ShowProjectBrowser": false,
+  "ShowScenePanel": false,
+  "ShowProjectBrowser": true,
   "ShowSavePanel": false,
   "ShowPostProcessing": false,
   "ShowProjectSettings": false,
   "ShowEngineSettings": false,
   "ShowThemeEditor": false,
-  "ShowAIWorkbench": true,
+  "ShowAIWorkbench": false,
   "ShowLayerManager": false,
   "ShowEnumOptions": false,
   "ShowWelcomeOnEditStart": false,

@@ -1,0 +1,13 @@
+SkeletalDemo/hero48_tex
+size: 32, 32
+filter: Linear,Linear
+repeat: none
+format: RGBA8888
+pma: false
+ribbon
+  rotate: false
+  xy: 0, 0
+  size: 16, 16
+  orig: 16, 16
+  offset: 0, 0
+  index: -1

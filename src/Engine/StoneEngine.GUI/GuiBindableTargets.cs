@@ -80,7 +80,7 @@ namespace StoneEngine.GUI
             foreach (GuiPropertyDef def in GuiPropertySchema.For(type))
             {
                 if (def.NotWritable) continue; // 控件不绘制/只读的属性不给绑（写进去也没视觉）
-                list.Add((def.Key, def.Label, false));
+                list.Add((def.Key, TargetLabel(def), false));
             }
             return list;
         }
@@ -108,7 +108,15 @@ namespace StoneEngine.GUI
         {
             if (string.Equals(key, TextKey, StringComparison.OrdinalIgnoreCase)) return "文本";
             GuiPropertyDef? def = GuiPropertySchema.Find(type, key);
-            return def?.Label ?? (key ?? string.Empty);
+            return def != null ? TargetLabel(def) : (key ?? string.Empty);
         }
+
+        /// <summary>
+        /// 绑定目标显示名：属性面板里 <c>value</c> 是设计期「初始值」，但在数据绑定里写的是运行时<b>当前值</b>，
+        /// 若沿用「初始值」会让用户误以为当前数值不可绑定（TrackBar / NumericUpDown 曾因此踩坑）。
+        /// 只改显示标签，不改 key，旧 <c>.gui</c> 资产完全兼容。
+        /// </summary>
+        private static string TargetLabel(GuiPropertyDef def)
+            => string.Equals(def.Key, "value", StringComparison.OrdinalIgnoreCase) ? "当前值" : def.Label;
     }
 }

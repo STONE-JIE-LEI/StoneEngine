@@ -23,6 +23,10 @@ public static class AssetKindRegistry
             or AssetKind.Theme or AssetKind.NodeTemplate or AssetKind.LevelCatalog => typeof(string),
         // AI 资产（.ainav / .aifsm）：运行时按原始 UTF-8 字节装载（SceneAIBinder 走 IResourceManager.Load<byte[]> 再交 AI 资产 IO 解析）
         AssetKind.NavGrid or AssetKind.AIStateMachine => typeof(byte[]),
+        AssetKind.Video => typeof(StoneEngine.Video.VideoClip),
+        // 2D 骨骼动画：.skel/.skelb → SkeletonData；.skatlas → SkeletonAtlas（均为 P0 占位类型，P1 起由 Skeletal 加载器装填）
+        AssetKind.Skeleton => typeof(StoneEngine.Skeletal.SkeletonData),
+        AssetKind.SkeletonAtlas => typeof(StoneEngine.Skeletal.SkeletonAtlas),
         _ => typeof(byte[]),
     };
 
@@ -33,7 +37,11 @@ public static class AssetKindRegistry
         AssetKind.Json or AssetKind.Gui or AssetKind.CompositeControl
             or AssetKind.Theme or AssetKind.NodeTemplate or AssetKind.LevelCatalog => "string",
         AssetKind.Audio => "AudioClip",
+        AssetKind.Video => "VideoClip",
         AssetKind.Shader => "Shader",
+        // 骨骼资产清单类型与运行时注册类型同名（ManifestParser.RegisterAlias 由 Skeletal 模块在资源管理器初始化时登记）
+        AssetKind.Skeleton => "SkeletonData",
+        AssetKind.SkeletonAtlas => "SkeletonAtlas",
         // AI 资产（.ainav / .aifsm）：清单类型与运行时注册类型同源 = byte[]
         AssetKind.NavGrid or AssetKind.AIStateMachine => "byte[]",
         _ => "byte[]",
@@ -60,6 +68,20 @@ public static class AssetKindRegistry
         [".wav"] = AssetKind.Audio,
         [".ogg"] = AssetKind.Audio,
         [".mp3"] = AssetKind.Audio,
+        [".mp4"] = AssetKind.Video,
+        [".m4v"] = AssetKind.Video,
+        [".mov"] = AssetKind.Video,
+        [".webm"] = AssetKind.Video,
+        [".mkv"] = AssetKind.Video,
+        [".avi"] = AssetKind.Video,
+        [".wmv"] = AssetKind.Video,
+        [".flv"] = AssetKind.Video,
+        [".mpg"] = AssetKind.Video,
+        [".mpeg"] = AssetKind.Video,
+        [".ts"] = AssetKind.Video,
+        [".m2ts"] = AssetKind.Video,
+        [".ogv"] = AssetKind.Video,
+        [".3gp"] = AssetKind.Video,
         [".setmx"] = AssetKind.TileMap,
         [".json"] = AssetKind.Json,
         [".gui"] = AssetKind.Gui,
@@ -79,6 +101,10 @@ public static class AssetKindRegistry
         // AI 资产：.ainav = 导航网格（NavGrid），.aifsm = AI 状态机（与动画状态机 .asm 独立）
         [".ainav"] = AssetKind.NavGrid,
         [".aifsm"] = AssetKind.AIStateMachine,
+        // 2D 骨骼动画：.skel = JSON v1（P4 起同扩展名可装二进制 .skelb），.skelb = 预留二进制，.skatlas = 图集文本
+        [".skel"] = AssetKind.Skeleton,
+        [".skelb"] = AssetKind.Skeleton,
+        [".skatlas"] = AssetKind.SkeletonAtlas,
         // MSDF 字体描述（BMFont JSON，图集 PNG 同名页）；与 .ttf/.otf 同属字体类资源
         [".msdf"] = AssetKind.Font,
     };
@@ -89,12 +115,14 @@ public static class AssetKindRegistry
         ".png", ".jpg", ".jpeg",
         ".json", ".gui", ".comc",
         ".wav", ".ogg", ".mp3",
+        ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts", ".ogv", ".3gp",
         ".setmx",
         ".ttf", ".otf",
         ".anim", ".sepa", ".sepps", ".sntpl", ".lvlset",
         ".asm", ".ppef", ".cvsh", ".uith", ".fx",
         ".msdf",
         ".ainav", ".aifsm",
+        ".skel", ".skelb", ".skatlas",
     };
 
     /// <summary>自检：字典与顺序表是否一一对应（漏加一处会静默丢扩展名）。</summary>

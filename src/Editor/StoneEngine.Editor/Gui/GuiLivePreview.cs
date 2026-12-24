@@ -194,6 +194,7 @@ namespace StoneEngine.Editor.Gui
             // 数据绑定：就地 Apply 时也要同步一次（编辑器里「刚加的绑定」不会重建控件树）。
             GuiBindings.AttachAll(_desktop, _map, EventOwner, _resolver);
             GuiBindings.AttachAll(_desktop, _map, EventOwner, _resolver);
+            TwoWayDataBindingEngine.AttachAll(_desktop, _map, EventOwner);
             // 资产里的根尺寸可能大于桌面：桌面按 1:1 设计像素绘制，不额外缩放。
             return true;
         }
@@ -231,6 +232,7 @@ namespace StoneEngine.Editor.Gui
             }
             // 数据绑定：就地 Apply 也要同步（编辑器里「刚加的绑定」不会触发重建，光靠 Rebuild 挂接会漏）。
             GuiBindings.AttachAll(_desktop, _map, EventOwner, _resolver);
+            TwoWayDataBindingEngine.AttachAll(_desktop, _map, EventOwner);
         }
 
         /// <summary>实例名/宽高/组合控件名/缩放策略/外观来源/覆盖内容变化 → 内容与前缀必须重新烘焙。</summary>
@@ -273,6 +275,7 @@ namespace StoneEngine.Editor.Gui
         {
             // 退出 GUI 编辑：恢复桌面输入，避免场景里的 UI 永远不响应鼠标。
             GuiBindings.DetachAll(_desktop);
+            TwoWayDataBindingEngine.DetachAll(_desktop);
             if (_desktop != null) _desktop.InputEnabled = true;
             _inputEnabled = true;
             _desktop = null;

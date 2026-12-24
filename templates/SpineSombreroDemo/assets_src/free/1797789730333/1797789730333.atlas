@@ -1,0 +1,45 @@
+1797789730333.png
+size: 2048, 2000
+filter: Linear, Linear
+_base_plate
+  bounds: 2, 2, 756, 1344
+skirt_front_panel
+  bounds: 760, 2, 168, 594
+right_arm
+  bounds: 930, 2, 176, 446
+left_arm
+  bounds: 1108, 2, 176, 446
+skirt
+  bounds: 1286, 2, 458, 441
+back_hair
+  bounds: 2, 1348, 454, 427
+left_leg
+  bounds: 458, 1348, 154, 401
+right_leg
+  bounds: 614, 1348, 108, 365
+dragon_tail
+  bounds: 724, 1348, 162, 362
+right_hair_braid
+  bounds: 888, 1348, 144, 314
+left_hair_braid
+  bounds: 1034, 1348, 146, 312
+head
+  bounds: 1182, 1348, 224, 245
+body
+  bounds: 1408, 1348, 274, 231
+waist_belt
+  bounds: 1684, 1348, 258, 231
+front_hair
+  bounds: 2, 1777, 258, 218
+left_foot
+  bounds: 262, 1777, 121, 204
+right_foot
+  bounds: 385, 1777, 106, 204
+right_dragon_horn
+  bounds: 493, 1777, 99, 186
+left_dragon_horn
+  bounds: 594, 1777, 99, 186
+right_hand
+  bounds: 695, 1777, 91, 163
+left_hand
+  bounds: 788, 1777, 91, 163

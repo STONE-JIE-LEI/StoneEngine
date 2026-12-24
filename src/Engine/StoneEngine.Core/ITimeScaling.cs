@@ -1,4 +1,4 @@
-﻿namespace StoneEngine.Core
+namespace StoneEngine.Core
 {
     public enum TimeScaleMode
     {
@@ -41,5 +41,20 @@
         /// 时间缩放模式改变时得到回调
         /// </summary>
         event EventHandler<EventArgs> TimeScaleModeChanged;
+    }
+
+    /// <summary>
+    /// 时间缩放感知接口：由节点更新链在每帧调用组件的 Update 之前通知其累计有效时间缩放，
+    /// 供「本地时间轴」与引擎 GameTime 解耦的对象（视频/音频播放器等）同步速度。
+    /// <para>
+    /// 有效值 = 应用到本节点 <see cref="GameTime.ElapsedGameTime"/> 的整体因子，包含场景/子场景 TimeScale
+    /// 与祖先节点到本节点的 TimeScale/TimeScaleMode 累计；1 表示实时，0 表示冻结，大于 1 表示快进。
+    /// 组件应在收到非正因子的那一帧暂停本地时间轴（音频设备不随 GameTime 自动变速）。
+    /// </para>
+    /// </summary>
+    public interface ITimeScaleAware
+    {
+        /// <summary>更新链通知本帧的累计有效时间缩放（相对引擎原始时间）。</summary>
+        void OnEffectiveTimeScale(float effectiveTimeScale);
     }
 }

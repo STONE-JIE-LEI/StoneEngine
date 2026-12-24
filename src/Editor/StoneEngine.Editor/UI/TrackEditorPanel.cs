@@ -234,7 +234,7 @@ namespace StoneEngine.Editor.UI
                 bool alive = true;
                 if (ImGui.Begin("轨道编辑 - （目标缺失）###track_editor", ref alive))
                 {
-                    ImGui.TextDisabled("请先在层级/检查器里选择一个带 TrackPlayer 组件的节点。");
+                    ImGui.TextDisabled("未选中带 TrackPlayer 的节点");
                     if (ImGui.Button("关闭")) Close();
                 }
                 ImGui.End();
@@ -388,7 +388,7 @@ namespace StoneEngine.Editor.UI
                     ImGui.SetTooltip("中键平移 · 滚轮缩放 · 「适配」回到全貌");
             }
 
-            ImGui.TextDisabled($"节点预览（真实批次绘制，预览不修改场景）  {_zoom:0.##}x");
+            ImGui.TextDisabled($"节点预览  {_zoom:0.##}x");
         }
 
         private void DrawCheckerboard(NumVec2 origin, NumVec2 size)
@@ -867,7 +867,7 @@ namespace StoneEngine.Editor.UI
 
             if (string.IsNullOrWhiteSpace(clipName))
             {
-                ImGui.TextDisabled("剪辑专属轨道（只读）：未绑定 .anim");
+                ImGui.TextDisabled("剪辑专属轨道（未绑定 .anim）");
                 var candidate = FindSameNameClip(node);
                 if (candidate != null)
                 {
@@ -884,7 +884,6 @@ namespace StoneEngine.Editor.UI
 
             ImGui.TextColored(new NumVec4(0.95f, 0.72f, 0.35f, 1f),
                 $"剪辑专属轨道（只读）  《{clipName}》");
-            ImGui.TextDisabled("由 .anim 声明并占用对应属性；此处禁止新增/修改/删除，只能打开剪辑编辑。");
 
             if (ImGui.Button("打开剪辑编辑", new NumVec2(104f, 0f)))
             {
@@ -997,8 +996,7 @@ namespace StoneEngine.Editor.UI
             if (_selectedTrack < -1) _selectedTrack = -1;
 
             ImGui.Separator();
-            ImGui.TextDisabled("普通轨道（可编辑，与剪辑专属轨道隔离）");
-            ImGui.TextDisabled("普通轨道 = 目标节点 + 属性 + 关键帧；曲线 X=时间、多条分量曲线共享关键帧时间。");
+            ImGui.TextDisabled("普通轨道");
             TrackTarget? defaultTarget = FirstFreeTarget(occupied);
             if (defaultTarget == null)
             {
@@ -1214,8 +1212,6 @@ namespace StoneEngine.Editor.UI
                 ImGui.SameLine();
                 ImGui.TextColored(CurveColor(c), ComponentName(type, c));
             }
-            ImGui.SameLine();
-            ImGui.TextDisabled("（同一关键帧共享时间；竖直拖动只改当前分量）");
 
             var keys = track.Keyframes ?? new List<TrackKeyframeSpec>();
             bool draggingThisTrack = _dragTrack == trackIndex && _dragKey >= 0 && _draftTracks != null;

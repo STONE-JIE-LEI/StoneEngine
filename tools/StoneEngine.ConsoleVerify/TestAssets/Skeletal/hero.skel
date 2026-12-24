@@ -1,0 +1,67 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 32,
+    "height": 32,
+    "fps": 30,
+    "hash": "stone-fixture-hero-v1"
+  },
+  "bones": [
+    { "name": "root" },
+    { "name": "arm", "parent": "root", "x": 16, "y": 16, "rotation": 0, "length": 24 }
+  ],
+  "slots": [
+    { "name": "body", "bone": "root", "attachment": "body", "blend": "normal" },
+    { "name": "tip", "bone": "arm", "attachment": "tip", "blend": "normal" }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": { "type": "region", "path": "body", "x": 16, "y": 8, "width": 32, "height": 16 }
+        },
+        "tip": {
+          "tip": { "type": "region", "path": "tip", "x": -8, "y": 8, "width": 16, "height": 16 }
+        }
+      }
+    }
+  ],
+  "events": {
+    "OnFootstep": { "int": 1, "float": 0, "string": "" }
+  },
+  "animations": {
+    "run": {
+      "bones": {
+        "arm": {
+          "rotate": [
+            { "time": 0, "value": -30, "curve": [0.25, 0.1, 0.25, 1] },
+            { "time": 0.2, "value": 30, "curve": "stepped" },
+            { "time": 0.4, "value": -30 }
+          ]
+        }
+      },
+      "slots": {
+        "body": { "attachment": [ { "time": 0, "name": "body" } ] }
+      },
+      "events": [
+        { "time": 0.1, "name": "OnFootstep" }
+      ]
+    },
+    "idle": {
+      "bones": {
+        "root": {
+          "rotate": [
+            { "time": 0, "value": 0 },
+            { "time": 0.5, "value": 4 },
+            { "time": 1.0, "value": 0 }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -570,16 +570,6 @@ namespace StoneEngine.Editor.CanvasEdit
             }
         }
 
-        private static Microsoft.Xna.Framework.Rectangle ToLocalRect(
-            Microsoft.Xna.Framework.Rectangle? selectionBounds, CanvasShape fallback)
-        {
-            if (selectionBounds is { Width: > 0, Height: > 0 } r) return r;
-            XnaRectangleF b = fallback.GetLocalBounds();
-            return new Microsoft.Xna.Framework.Rectangle(
-                (int)MathF.Round(b.X), (int)MathF.Round(b.Y),
-                Math.Max(1, (int)MathF.Round(b.Width)), Math.Max(1, (int)MathF.Round(b.Height)));
-        }
-
         /// <summary>角度归一化到 (-180,180]。</summary>
         private static float NormalizeDegrees(float degrees)
         {

@@ -1,4 +1,4 @@
-﻿#define DEBUG
+#define DEBUG
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -923,6 +923,31 @@ public sealed partial class EditorApp : EngineGame
 				{
 					DebugLog.Warn("[Editor] 动画剪辑《" + clipRef + "》重载失败：" + ex.Message);
 				}
+			}
+		}
+		// 2D 骨骼动画：实况改 SkeletonAsset → 立即按名重绑（照上方 Animator.ClipName 与 TileMap.MapAssetName 先例；
+		// 失败只告警不抛）。清空资产时解除当前绑定（P0 无独立 Unbind，BindData(null, null) 即清空 Data/Atlas）。
+		// SkinName / InitialAnimation 的即时生效要等 P1 的换肤/播放 API（P0 无 SetSkin/Play，字符串字段已随 SetValue 写入）。
+		if (liveComp is StoneEngine.Skeletal.SkeletonRenderer liveSkeleton && propName == "SkeletonAsset")
+		{
+			try
+			{
+				if (string.IsNullOrWhiteSpace(liveSkeleton.SkeletonAsset))
+				{
+					liveSkeleton.BindData(null, null);
+				}
+				else
+				{
+					var skeletonWarnings = new List<string>();
+					bool bound = SceneSkeletonBinder.BindOne(GetService<IResourceManager>(), liveSkeleton, skeletonWarnings);
+					foreach (string warning in skeletonWarnings) DebugLog.Warn(warning);
+					if (!bound)
+						DebugLog.Warn($"[Editor] 骨骼资产《{liveSkeleton.SkeletonAsset}》重载失败（资源管理器未启用/资产未注册或缺失；旧绑定保持）。");
+				}
+			}
+			catch (Exception ex)
+			{
+				DebugLog.Warn("[Editor] 骨骼资产《" + liveSkeleton.SkeletonAsset + "》重载失败：" + ex.Message);
 			}
 		}
 		if (liveComp is RigidBody2D liveBody2D)

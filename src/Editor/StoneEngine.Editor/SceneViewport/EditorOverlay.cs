@@ -99,6 +99,12 @@ namespace StoneEngine.Editor.SceneViewport
             if (showAIDebug && aiEditorApp != null)
                 AIOverlay.Draw(aiEditorApp, spriteBatch, scene, selected);
 
+            // P4 骨骼调试叠加（SkeletalDebugDraw）：视图 → 视口叠加 → 骨骼调试（总开关，默认关）；
+            // 仅选中节点 / 全部骨架 + 图层位掩码；用现有 DebugDraw.World + 编辑器相机；画在选中框之前。
+            // 关时 DrawForEditor 首行快路径返回 0（不枚举场景/不建 DebugDraw 作用域）。
+            if (app is EditorApp skeletonDebugApp)
+                SkeletalDebugOverlay.DrawForEditor(skeletonDebugApp, spriteBatch, scene, selected);
+
             if (selected != null
                 && !(selected is IEditorNodePolicy policy && policy.IsTransformLocked))
             {
@@ -496,6 +502,13 @@ namespace StoneEngine.Editor.SceneViewport
                 center = new Vector2(transform.GetWorldPosition2D().X + (bounds.X + bounds.Width * 0.5f) * sx,
                                      transform.GetWorldPosition2D().Y + (bounds.Y + bounds.Height * 0.5f) * sy);
                 half = new Vector2(Math.Max(8f, bounds.Width * sx * 0.5f), Math.Max(8f, bounds.Height * sy * 0.5f));
+            }
+            else if (selected.GetComponent<StoneEngine.Skeletal.SkeletonRenderer>() is { } skeletonSel
+                     && skeletonSel.TryGetWorldPickBounds(out Vector2 skMin, out Vector2 skMax))
+            {
+                // 骨骼动画：选中框 = 当前姿态内容的真实世界 AABB（与 ScenePicker 同一判据，含 Anchor/Flip/旋转缩放）
+                center = (skMin + skMax) * 0.5f;
+                half = new Vector2(Math.Max(8f, (skMax.X - skMin.X) * 0.5f), Math.Max(8f, (skMax.Y - skMin.Y) * 0.5f));
             }
 
             using var g = DebugDraw.World(sb, cam);

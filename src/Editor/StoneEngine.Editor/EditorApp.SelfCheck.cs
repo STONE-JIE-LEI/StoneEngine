@@ -4983,7 +4983,7 @@ public sealed partial class EditorApp : EngineGame
 																			throw new InvalidOperationException("[SelfCheck] 布局文件内容异常（没有 [Window] 段）");
 																		}
 																		Console.WriteLine($"[SelfCheck] 布局随工程 PASS：保存工程写出 {Path.GetFileName(layoutPath)}（{new FileInfo(layoutPath).Length} 字节，位于工程根目录）");
-																		(string, string)[] mustHave = new (string, string)[17]
+																		(string, string)[] mustHave = new (string, string)[19]
 																		{
 																			("核心", "StoneEngine.Components.SecondTimer"),
 																			("核心", "StoneEngine.Components.FrameTimer"),
@@ -4992,10 +4992,12 @@ public sealed partial class EditorApp : EngineGame
 																			("渲染", "StoneEngine.Rendering.Camera2D"),
 																			("物理", "StoneEngine.Physics.RigidBody2D"),
 																			("音频", "StoneEngine.Audio.AudioSource"),
+																			("视频", "StoneEngine.Video.MediaPlayer"),
 																			("动画", "StoneEngine.Animation.Animator"),
 																			("动画", "StoneEngine.Animation.TweenComponent"),
 																			("动画", "StoneEngine.Animation.TrackPlayer"),
 																			("动画", "StoneEngine.Animation.AnimationStateMachineComponent"),
+																			("骨骼动画", "StoneEngine.Skeletal.SkeletonRenderer"),
 																			("粒子", "StoneEngine.Particles.ParticleSystem"),
 																			("瓦片地图", "StoneEngine.Tilemap.Functional.TileMapCollision2D"),
 																			("瓦片地图", "StoneEngine.Tilemap.Functional.TileMapEventZone"),
@@ -5008,7 +5010,7 @@ public sealed partial class EditorApp : EngineGame
 																		{
 																			throw new InvalidOperationException($"[SelfCheck] 组件注册表缺 {missing.Count} 个必备组件（模块接入断链）：{string.Join("、", missing)}");
 																		}
-																		string[] abstractBases = new string[3] { "StoneEngine.Components.Timer", "StoneEngine.Tilemap.Functional.TileMapComponent", "StoneEngine.Rendering.RenderableComponent`1" };
+																		string[] abstractBases = new string[4] { "StoneEngine.Components.Timer", "StoneEngine.Tilemap.Functional.TileMapComponent", "StoneEngine.Rendering.RenderableComponent`1", "StoneEngine.Video.VideoPlayer" };
 																		List<string> wronglyRegistered = abstractBases.Where((string k) => Registry.Resolve(k) != null).ToList();
 																		if (wronglyRegistered.Count > 0)
 																		{
@@ -7980,6 +7982,22 @@ public sealed partial class EditorApp : EngineGame
 	private void SelfCheckRuntimeExit()
 	{
 		NewEmptyScene();
+		// 运行时预览口径回归：给一个与设计分辨率不同比例的临时视口 RT（641×359 非 16:9），
+		// 断言 F6 预览按 Player 的 AutoVirtualResolution 口径铺满视口（VR=视口 RT、presentRect=整块 RT），
+		// 而不是按设计分辨率信箱留黑边；结束预览后必须恢复设计分辨率。
+		bool tempPreviewViewport = false;
+		if (ViewportTarget == null)
+		{
+			EnsureViewportTarget(641, 359);
+			tempPreviewViewport = true;
+		}
+		StoneEngine.Core.Size2 editVirtualBeforePlay = VirtualResolution;
+		// H2 基线修复（Round 9）：退出预览应恢复为**工程设计分辨率**（PlayWindow.VirtualWidth/Height，ApplyProjectWindowSettings 的同一来源），
+		// 而不是恢复为启动时被 --selfcheck 覆盖的编辑 VR（本机 1463×818）。旧断言误把 editVirtualBeforePlay 当设计分辨率。
+		var selfCheckPlayWindow = Project?.PlayWindow;
+		StoneEngine.Core.Size2 designVirtualAfterPlay = (selfCheckPlayWindow != null && selfCheckPlayWindow.VirtualWidth > 0 && selfCheckPlayWindow.VirtualHeight > 0)
+			? new StoneEngine.Core.Size2(selfCheckPlayWindow.VirtualWidth, selfCheckPlayWindow.VirtualHeight)
+			: editVirtualBeforePlay;
 		string probePath = Path.Combine(Path.GetTempPath(),
 			"stone_runtime_gate_" + Guid.NewGuid().ToString("N") + ".scene.json");
 		try
@@ -8008,6 +8026,35 @@ public sealed partial class EditorApp : EngineGame
 			{
 				throw new InvalidOperationException("[SelfCheck] 运行时退出：StartPlay 未进入播放态（探针前提不成立）");
 			}
+			// ★ 运行时预览画面口径（2026-12-22 最终）：VR=工程设计分辨率 + AdapterMode=Stretch 铺满视口。
+			//   相机 bounds/zoom 与 Play 完全同构（1280×720）；presentRect=整块视口 RT（无信箱黑边、无额外世界、无裁切）。
+			if (ViewportTarget is { } previewRt)
+			{
+				if (VirtualResolution.Width != designVirtualAfterPlay.Width || VirtualResolution.Height != designVirtualAfterPlay.Height)
+				{
+					throw new InvalidOperationException(
+						$"[SelfCheck] 运行时预览虚拟分辨率未保持工程设计分辨率：VR={VirtualResolution.Width}x{VirtualResolution.Height}，设计={designVirtualAfterPlay.Width}x{designVirtualAfterPlay.Height}");
+				}
+				if (CameraBoundsOverride != null)
+				{
+					throw new InvalidOperationException("[SelfCheck] 运行时预览不应设置 CameraBoundsOverride（应保持与 Play 同一相机口径）");
+				}
+				if (AdapterMode != StoneEngine.ViewportAdapterMode.Stretch)
+				{
+					throw new InvalidOperationException($"[SelfCheck] 运行时预览应临时 AdapterMode=Stretch 铺满视口（当前 {AdapterMode}）");
+				}
+				if (RenderManager is StoneEngine.Rendering.RenderManager rmPreview)
+				{
+					Microsoft.Xna.Framework.Rectangle previewPresent = rmPreview.RefreshPresentRect();
+					if (previewPresent.X != 0 || previewPresent.Y != 0 || previewPresent.Width != previewRt.Width || previewPresent.Height != previewRt.Height)
+					{
+						throw new InvalidOperationException(
+							$"[SelfCheck] 运行时预览未铺满视口：presentRect={previewPresent}，视口RT={previewRt.Width}x{previewRt.Height}，VR={VirtualResolution.Width}x{VirtualResolution.Height}");
+					}
+				}
+				Console.WriteLine(
+					$"[SelfCheck] 运行时预览 Stretch 铺满 PASS：视口RT={previewRt.Width}x{previewRt.Height}，VR={VirtualResolution.Width}x{VirtualResolution.Height}（=设计/Play 同构），presentRect=整块 RT（无黑边）");
+			}
 			if (!SceneWorkspace.WritesBlocked || !EditorProject.WritesBlocked)
 			{
 				throw new InvalidOperationException("[SelfCheck] 运行时预览：写盘闸门未打开（底层仍可能落盘）");
@@ -8022,6 +8069,34 @@ public sealed partial class EditorApp : EngineGame
 				throw new InvalidOperationException(
 					$"[SelfCheck] 运行时预览：活跃栈应只含 1 个会话场景，实际 {Scenes.Count}（编辑场景混入）");
 			}
+			// ★ 视口预览「使用编辑器相机作主相机」选项：默认关闭 = 场景主相机；开启后会话栈
+			//   CameraOverride / ActiveCamera 都指向编辑栈的自由相机；关闭后立即恢复场景主相机。
+			if (_playEditorScene?.FreeCamera is not Camera2D previewEditorCamera || _playEditorCamera == null)
+			{
+				throw new InvalidOperationException("[SelfCheck] 视口预览编辑器相机：会话未保留编辑自由相机");
+			}
+			if (PlayUseEditorCamera)
+			{
+				throw new InvalidOperationException("[SelfCheck] 视口预览编辑器相机：默认应关闭（使用场景主相机）");
+			}
+			ICamera2D? previewSceneMain = Scenes.ActiveCamera;
+			if (previewSceneMain == null || ReferenceEquals(previewSceneMain, previewEditorCamera))
+			{
+				throw new InvalidOperationException("[SelfCheck] 视口预览编辑器相机：默认应使用场景主相机");
+			}
+			PlayUseEditorCamera = true;
+			if (!ReferenceEquals(Scenes.CameraOverride, previewEditorCamera)
+				|| !ReferenceEquals(Scenes.ActiveCamera, previewEditorCamera))
+			{
+				throw new InvalidOperationException("[SelfCheck] 视口预览编辑器相机：开启后主相机未指向编辑自由相机");
+			}
+			PlayUseEditorCamera = false;
+			if (Scenes.CameraOverride != null || ReferenceEquals(Scenes.ActiveCamera, previewEditorCamera)
+				|| !ReferenceEquals(Scenes.ActiveCamera, previewSceneMain))
+			{
+				throw new InvalidOperationException("[SelfCheck] 视口预览编辑器相机：关闭后未恢复场景主相机");
+			}
+			Console.WriteLine("[SelfCheck] 视口预览编辑器相机 PASS：默认场景主相机 → 开启后自由相机作主相机 → 关闭恢复（运行期可切换）");
 			// ★ 底层闸门实测：绕过 EditorApp 的上层守卫，直接调 SceneWorkspace.SaveNode。
 			//   先往目标路径写一个哨兵串——闸门若失效，SaveNode 会把它覆盖成真实场景 JSON。
 			File.WriteAllText(probePath, "SENTINEL");
@@ -8078,6 +8153,12 @@ public sealed partial class EditorApp : EngineGame
 			if (IsPlaying || _stopPlayRequested)
 			{
 				throw new InvalidOperationException("[SelfCheck] 运行时退出：帧末处理后仍处于播放态");
+			}
+			if (VirtualResolution.Width != designVirtualAfterPlay.Width || VirtualResolution.Height != designVirtualAfterPlay.Height)
+			{
+				throw new InvalidOperationException(
+					$"[SelfCheck] 运行时退出：虚拟分辨率未恢复为设计分辨率：期望 {designVirtualAfterPlay.Width}x{designVirtualAfterPlay.Height}（工程设计分辨率），" +
+					$"现在 {VirtualResolution.Width}x{VirtualResolution.Height}（播放前编辑 VR {editVirtualBeforePlay.Width}x{editVirtualBeforePlay.Height}）");
 			}
 			if (SceneWorkspace.WritesBlocked || EditorProject.WritesBlocked)
 			{
@@ -8162,6 +8243,10 @@ public sealed partial class EditorApp : EngineGame
 		}
 		finally
 		{
+			if (tempPreviewViewport)
+			{
+				try { ReleaseViewportTarget(); } catch { }
+			}
 			try
 			{
 				if (File.Exists(probePath))

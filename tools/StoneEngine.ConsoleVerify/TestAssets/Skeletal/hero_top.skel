@@ -1,0 +1,68 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero_mesh.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 256,
+    "height": 64,
+    "fps": 30,
+    "hash": "stone-fixture-hero-top-p3a1-v1"
+  },
+  "bones": [
+    { "name": "root" }
+  ],
+  "slots": [
+    { "name": "normal", "bone": "root", "attachment": "node", "blend": "normal" },
+    { "name": "additive", "bone": "root", "attachment": "add", "blend": "additive", "dark": "ff4040ff" },
+    { "name": "multiply", "bone": "root", "attachment": "mul", "blend": "multiply", "dark": "20408080" },
+    { "name": "screen", "bone": "root", "attachment": "scr", "blend": "screen" }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "normal": { "node": { "type": "region", "path": "badge", "x": 10, "y": 0, "width": 16, "height": 16 } },
+        "additive": { "add": { "type": "region", "path": "badge", "x": 40, "y": 0, "width": 16, "height": 16 } },
+        "multiply": { "mul": { "type": "region", "path": "badge", "x": 70, "y": 0, "width": 16, "height": 16 } },
+        "screen": { "scr": { "type": "region", "path": "badge", "x": 100, "y": 0, "width": 16, "height": 16 } }
+      }
+    }
+  ],
+  "animations": {
+    "top": {
+      "slots": {
+        "additive": {
+          "rgba": [
+            { "time": 0, "value": [1, 1, 1, 1] },
+            { "time": 0.5, "value": [1, 0.5, 0.5, 1] },
+            { "time": 1, "value": [0.5, 0.5, 1, 1] }
+          ],
+          "rgba2": [
+            { "time": 0, "value": [1, 0.25, 0.25, 1] },
+            { "time": 0.5, "value": [0.25, 0.5, 1, 0.5] },
+            { "time": 1, "value": [0.25, 0.25, 0.25, 1] }
+          ]
+        },
+        "multiply": {
+          "rgb": [
+            { "time": 0, "value": [1, 0.5, 0.5] },
+            { "time": 0.5, "value": [0.5, 1, 0.5] },
+            { "time": 1, "value": [0.5, 0.5, 1] }
+          ],
+          "alpha": [
+            { "time": 0, "value": 1 },
+            { "time": 0.5, "value": 0.5 },
+            { "time": 1, "value": 1 }
+          ],
+          "rgb2": [
+            { "time": 0, "value": [0.25, 0.5, 0.75] },
+            { "time": 0.5, "value": [0.75, 0.75, 0.25] },
+            { "time": 1, "value": [0.5, 0.25, 0.5] }
+          ]
+        }
+      }
+    }
+  }
+}

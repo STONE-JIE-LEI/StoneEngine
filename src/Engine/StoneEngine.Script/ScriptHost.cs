@@ -233,6 +233,8 @@ namespace StoneEngine.Script
             for (int i = 0; i < _globals.Count; i++)
             {
                 var script = _globals[i];
+                // 全局脚本无节点：激活期快照要在场景切换时刷新，否则 CurrentScene 仍指向旧场景/空场景。
+                if (script._context != null) script._context.Scene = _manager.Engine.Scenes?.Current;
                 try
                 {
                     ScriptBoundaryGuard.EnterScriptCall();
@@ -411,7 +413,10 @@ namespace StoneEngine.Script
                 GameHost = _manager.Engine,
                 Host = this,
                 Node = node,
-                Scene = node?.OwnerScene,
+                // 2026-12-23 修复：全局脚本（node==null）此前 Scene 恒为 null ⇒ 其 CurrentScene 永远为空，
+                // [EventCallback] 里访问 `CurrentScene.TimeScale` 直接 NullReferenceException（GUI 报 TargetInvocationException）。
+                // 全局脚本的上下文场景 = 当前活跃场景快照；场景切换时 NotifySceneChanged 会刷新。
+                Scene = node != null ? node.OwnerScene : _manager.Engine.Scenes?.Current,
                 Cycle = cycle
             };
         }

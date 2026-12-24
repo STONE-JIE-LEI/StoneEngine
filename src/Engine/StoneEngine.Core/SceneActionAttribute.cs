@@ -64,6 +64,12 @@ namespace StoneEngine.Core
         /// 一键补齐要添加的组件类型全名；null ⇒ 取 <see cref="RequiresAnyOf"/> 里第一个未满足者。
         /// </summary>
         public string? RequirementFixTypeName { get; set; }
+
+        /// <summary>
+        /// 可选能力：依赖不满足时**直接隐藏**该入口，不显示“缺少依赖”提示/一键补齐（组件本身不依赖这些类型）。
+        /// 例：RigidBody2D 的「生成碰撞体」只在节点有 Sprite/Text 时出现，没有也不影响刚体使用。
+        /// </summary>
+        public bool Optional { get; set; }
     }
 
     /// <summary>
@@ -89,7 +95,8 @@ namespace StoneEngine.Core
         string[] RequiresAnyOf,
         string? RequirementHint,
         string? RequirementFixLabel,
-        string? RequirementFixTypeName)
+        string? RequirementFixTypeName,
+        bool Optional = false)
     {
         /// <summary>按钮显示名（Label 优先，回落方法名）。</summary>
         public string DisplayLabel => Label ?? Name;
@@ -148,7 +155,8 @@ namespace StoneEngine.Core
                     attr.RequiresAnyOf ?? Array.Empty<string>(),
                     attr.RequirementHint,
                     attr.RequirementFixLabel,
-                    attr.RequirementFixTypeName));
+                    attr.RequirementFixTypeName,
+                    attr.Optional));
             }
             return result.OrderBy(x => x.Order)
                          .ThenBy(x => x.Name, StringComparer.Ordinal)
@@ -206,6 +214,10 @@ namespace StoneEngine.Core
                 if (string.IsNullOrEmpty(name)) continue;
                 if (hasComponent(name)) return new SceneActionDependencyResult(true, string.Empty, null, null);
             }
+
+            // 可选能力：仅用于控制入口显隐（不提示缺失、不自动补组件）。
+            if (info.Optional)
+                return new SceneActionDependencyResult(false, string.Empty, null, null);
 
             // 全部缺失：给出说明 + 可补齐的目标类型（显式指定优先，否则取第一个非空候选）
             string? fixType = info.RequirementFixTypeName;

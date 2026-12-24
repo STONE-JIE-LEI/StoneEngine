@@ -19,6 +19,7 @@ using StoneEngine.Script.API;
 using StoneEngine.SceneAssets;
 using StoneEngine.Tilemap.Functional;
 using StoneEngine.Triggers;
+using StoneEngine.Video;
 
 namespace StoneEngine.Editor.Play
 {
@@ -224,6 +225,9 @@ namespace StoneEngine.Editor.Play
                          typeof(AISystemInitializer).Assembly,
                          typeof(Camera2D).Assembly,
                          typeof(AudioSource).Assembly,
+                         typeof(VideoPlayer).Assembly,
+                         // 2D 骨骼动画：SkeletonRenderer 的 [SceneProperty(AssetType=Skeleton)] 是 .skel 资产预检/裁剪闭包扫描的依据。
+                         typeof(StoneEngine.Skeletal.SkeletonRenderer).Assembly,
                          typeof(RigidBody2D).Assembly,
                          typeof(ScriptComponent).Assembly,
                          typeof(Animator).Assembly,

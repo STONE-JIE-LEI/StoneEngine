@@ -130,6 +130,8 @@ namespace StoneEngine.Animation
         private string? _transitionToName;
         private float _transitionWeight;
         private float _transitionDuration;
+        // 2026-12-22：上一帧剪辑归一化进度（用于识别 Loop 剪辑回绕；ExitTime=1 应视为到达循环末尾）。
+        private float _lastClipNormalized = -1f;
 
         /// <summary>所依据的状态机资产。</summary>
         public AnimationStateMachine Machine => _machine;
@@ -194,6 +196,7 @@ namespace StoneEngine.Animation
             _transitionWeight = 0f;
             _transitionDuration = 0f;
             ElapsedInState = 0f;
+            _lastClipNormalized = -1f;
             Events.Clear();
             Blackboard.Reset();
             Blackboard.ApplyDefaults(_machine.Parameters);
@@ -223,6 +226,7 @@ namespace StoneEngine.Animation
             _transitionWeight = 0f;
             _transitionDuration = 0f;
             ElapsedInState = 0f;
+            _lastClipNormalized = -1f;
             Events.Clear();                     // 离开原状态 ⇒ 旧锁存作废
             _currentStateName = stateName;
             StateChanged?.Invoke(this, previous, stateName);
@@ -237,6 +241,13 @@ namespace StoneEngine.Animation
         {
             if (_currentStateName == null) return;
 
+            // Loop 剪辑的 NormalizedTime 在每轮末尾回绕（1→0），永远不会正好等于 1；
+            // 因此把「归一化进度明显回退」视为到达循环末尾（exitTime=1 的循环过渡可在回绕帧命中；
+            // 之前 hasExitTime=true + 默认 ExitTime=1.0 的 Trigger 过渡永远不会触发）。
+            bool loopWrapped = _lastClipNormalized >= 0f && clipNormalizedTime < _lastClipNormalized - 0.25f;
+            float exitNormalized = loopWrapped ? 1f : clipNormalizedTime;
+            _lastClipNormalized = clipNormalizedTime;
+
             if (_transitionToName != null)
             {
                 _transitionWeight = _transitionDuration > 0f
@@ -246,7 +257,7 @@ namespace StoneEngine.Animation
             else
             {
                 ElapsedInState += deltaTime;
-                AnimationTransition? t = _machine.FindTransition(_currentStateName, clipNormalizedTime,
+                AnimationTransition? t = _machine.FindTransition(_currentStateName, exitNormalized,
                     Blackboard, Events, PlayingClipName);
                 if (t != null)
                 {
@@ -255,6 +266,7 @@ namespace StoneEngine.Animation
                     // ★ 触发器也在**命中这一刻**才消费（判定期不消费 ⇒ 守卫不满足不会白吞输入；
                     //   顺序无关；前一条过渡守卫不满足也不会挡住后一条用同一触发器的过渡）。
                     t.ConsumeTriggers(Blackboard);
+                    _lastClipNormalized = -1f;
                     _transitionToName = t.ToState;
                     _transitionDuration = t.Duration > 0f ? t.Duration : 0f;
                     _transitionWeight = _transitionDuration > 0f ? 0f : 1f;
@@ -270,6 +282,7 @@ namespace StoneEngine.Animation
                 _transitionWeight = 0f;
                 _transitionDuration = 0f;
                 ElapsedInState = 0f;
+                _lastClipNormalized = -1f;
             }
         }
     }

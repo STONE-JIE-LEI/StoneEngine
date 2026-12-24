@@ -27,7 +27,7 @@ namespace StoneEngine.Editor.SceneViewport
     {
         private readonly EditorApp _app;
 
-        internal enum DragKind { None, Offset, Size }
+        internal enum DragKind { None, Offset, Size, EdgeLeft, EdgeRight, EdgeTop, EdgeBottom }
 
         private DragKind _dragKind;
         private Vector2 _startOffset;   // 起始偏移
@@ -35,8 +35,11 @@ namespace StoneEngine.Editor.SceneViewport
         private float _startRadius;     // 起始半径（Circle）
         private Vector2 _grabWorld;     // 按下时世界坐标
         private Vector2 _centerWorld;   // 形状中心世界坐标
+        private Vector2 _nodeWorldAtStart;      // 拖拽开始时节点世界位置
+        private float _edgeLeft, _edgeRight, _edgeTop, _edgeBottom; // 拖拽开始时的矩形四边世界坐标
 
         private const float HitTolerance = 10f;   // 命中容差（屏幕像素）
+        private const float MinBoxSide = 2f;      // 矩形最小边（像素）
         private const int LoopHandleLimit = 16;   // 闭环链顶点数 ≤ 此值才逐个画句柄（瓦片大多边形避免刷屏）
 
         public ColliderGizmo(EditorApp app) { _app = app; }
@@ -110,18 +113,27 @@ namespace StoneEngine.Editor.SceneViewport
             {
                 case ColliderShapeType.Box:
                 {
-                    // ① 四角句柄 → 改大小
+                    // 2026-12-22：矩形改为**每条边独立调整**（左/右/上/下边中点手柄，或直接抓边）。
+                    // 不再用四角对称缩放（那样一次会同时改两条边，全部顶点跟着动）。
                     Vector2 half = rb.BoxSize * 0.5f;
-                    foreach (var corner in new[] { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1) })
+                    float left = _centerWorld.X - half.X, right = _centerWorld.X + half.X;
+                    float top = _centerWorld.Y - half.Y, bottom = _centerWorld.Y + half.Y;
+                    Vector2 sL = cam.WorldToScreen(new Vector2(left, top)), sR = cam.WorldToScreen(new Vector2(right, bottom));
+                    // 四条边的屏幕线段（上/下 = 水平，左/右 = 垂直）
+                    float dl = DistanceToSegment(mouseScreen, new Vector2(sL.X, sL.Y), new Vector2(sL.X, sR.Y));
+                    float dr = DistanceToSegment(mouseScreen, new Vector2(sR.X, sL.Y), new Vector2(sR.X, sR.Y));
+                    float dt = DistanceToSegment(mouseScreen, new Vector2(sL.X, sL.Y), new Vector2(sR.X, sL.Y));
+                    float db = DistanceToSegment(mouseScreen, new Vector2(sL.X, sR.Y), new Vector2(sR.X, sR.Y));
+                    float best = Math.Min(Math.Min(dl, dr), Math.Min(dt, db));
+                    if (best <= HitTolerance)
                     {
-                        Vector2 cScreen = cam.WorldToScreen(_centerWorld + corner * half);
-                        if (Vector2.Distance(mouseScreen, cScreen) <= HitTolerance + 4f)
-                        {
-                            _dragKind = DragKind.Size;
-                            return true;
-                        }
+                        if (best == dl) _dragKind = DragKind.EdgeLeft;
+                        else if (best == dr) _dragKind = DragKind.EdgeRight;
+                        else if (best == dt) _dragKind = DragKind.EdgeTop;
+                        else _dragKind = DragKind.EdgeBottom;
+                        return true;
                     }
-                    // ② 形状内部 → 移动偏移
+                    // 形状内部 → 移动碰撞体偏移（注意：节点原点的中心小矩形由 GizmoController 优先拾取=移动节点）
                     float sx = Math.Abs(mouseScreen.X - centerScreen.X);
                     float sy = Math.Abs(mouseScreen.Y - centerScreen.Y);
                     if (sx <= half.X && sy <= half.Y)
@@ -184,6 +196,11 @@ namespace StoneEngine.Editor.SceneViewport
             _startOffset = CurrentOffset(rb);
             _startSize = rb.BoxSize;
             _startRadius = rb.CircleRadius;
+            _nodeWorldAtStart = node.Transform.GetWorldPosition2D();
+            _centerWorld = ShapeCenterWorld(node, rb);
+            Vector2 half = rb.BoxSize * 0.5f;
+            _edgeLeft = _centerWorld.X - half.X; _edgeRight = _centerWorld.X + half.X;
+            _edgeTop = _centerWorld.Y - half.Y; _edgeBottom = _centerWorld.Y + half.Y;
         }
 
         public void UpdateDrag(Node node, IComponent component, Camera2D cam, Vector2 mouseScreen)
@@ -200,17 +217,26 @@ namespace StoneEngine.Editor.SceneViewport
                 }
                 case DragKind.Size:
                 {
-                    if (rb.ColliderShape == ColliderShapeType.Box)
-                    {
-                        // 对称放大/缩小：半宽 = |鼠标 - 中心|
-                        float halfX = Math.Max(1f, Math.Abs(worldMouse.X - _centerWorld.X));
-                        float halfY = Math.Max(1f, Math.Abs(worldMouse.Y - _centerWorld.Y));
-                        rb.BoxSize = new Vector2(halfX * 2f, halfY * 2f);
-                    }
-                    else if (rb.ColliderShape == ColliderShapeType.Circle)
-                    {
+                    if (rb.ColliderShape == ColliderShapeType.Circle)
                         rb.CircleRadius = Math.Max(1f, Vector2.Distance(worldMouse, _centerWorld));
+                    break;
+                }
+                case DragKind.EdgeLeft:
+                case DragKind.EdgeRight:
+                case DragKind.EdgeTop:
+                case DragKind.EdgeBottom:
+                {
+                    // 每条边只改自己；对边固定 ⇒ 中心随大小变化（BoxOffset 同步移动）。
+                    float left = _edgeLeft, right = _edgeRight, top = _edgeTop, bottom = _edgeBottom;
+                    switch (_dragKind)
+                    {
+                        case DragKind.EdgeLeft: left = Math.Min(worldMouse.X, right - MinBoxSide); break;
+                        case DragKind.EdgeRight: right = Math.Max(worldMouse.X, left + MinBoxSide); break;
+                        case DragKind.EdgeTop: top = Math.Min(worldMouse.Y, bottom - MinBoxSide); break;
+                        case DragKind.EdgeBottom: bottom = Math.Max(worldMouse.Y, top + MinBoxSide); break;
                     }
+                    rb.BoxSize = new Vector2(right - left, bottom - top);
+                    rb.BoxOffset = new Vector2((left + right) * 0.5f - _nodeWorldAtStart.X, (top + bottom) * 0.5f - _nodeWorldAtStart.Y);
                     break;
                 }
             }
@@ -226,10 +252,15 @@ namespace StoneEngine.Editor.SceneViewport
                     _app.SetProperty(node.Guid, typeKey, OffsetPropName(rb.ColliderShape), CurrentOffset(rb));
                     break;
                 case DragKind.Size:
-                    if (rb.ColliderShape == ColliderShapeType.Box)
-                        _app.SetProperty(node.Guid, typeKey, "BoxSize", rb.BoxSize);
-                    else if (rb.ColliderShape == ColliderShapeType.Circle)
+                    if (rb.ColliderShape == ColliderShapeType.Circle)
                         _app.SetProperty(node.Guid, typeKey, "CircleRadius", rb.CircleRadius);
+                    break;
+                case DragKind.EdgeLeft:
+                case DragKind.EdgeRight:
+                case DragKind.EdgeTop:
+                case DragKind.EdgeBottom:
+                    if (rb.ColliderShape == ColliderShapeType.Box)
+                        _app.SetProperties(node.Guid, typeKey, ("BoxSize", rb.BoxSize), ("BoxOffset", rb.BoxOffset));
                     break;
             }
             _dragKind = DragKind.None;
@@ -254,13 +285,15 @@ namespace StoneEngine.Editor.SceneViewport
                     var rect = new RectangleF(centerWorld.X - half.X, centerWorld.Y - half.Y,
                         rb.BoxSize.X, rb.BoxSize.Y);
                     g.DrawRectangle(rect, shapeColor, thick);
-                    // 四角大小句柄
-                    foreach (var corner in new[] { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1) })
+                    // 2026-12-22：四条边各自一个中点手柄（只改该边）；不再画四角对称缩放柄。
+                    var handles = new[]
                     {
-                        var h = new RectangleF(centerWorld.X + corner.X * half.X - handle * 0.5f,
-                            centerWorld.Y + corner.Y * half.Y - handle * 0.5f, handle, handle);
-                        g.DrawRectangle(h, Color.White, thick * 0.6f);
-                    }
+                        new RectangleF(centerWorld.X - half.X - handle * 0.5f, centerWorld.Y - handle * 0.5f, handle, handle), // 左边
+                        new RectangleF(centerWorld.X + half.X - handle * 0.5f, centerWorld.Y - handle * 0.5f, handle, handle), // 右边
+                        new RectangleF(centerWorld.X - handle * 0.5f, centerWorld.Y - half.Y - handle * 0.5f, handle, handle), // 上边
+                        new RectangleF(centerWorld.X - handle * 0.5f, centerWorld.Y + half.Y - handle * 0.5f, handle, handle), // 下边
+                    };
+                    foreach (var h in handles) g.DrawRectangle(h, Color.White, thick * 0.6f);
                     DrawCenterDot(g, centerWorld, thick, cam);
                     break;
                 }
@@ -309,6 +342,16 @@ namespace StoneEngine.Editor.SceneViewport
                     break;
                 }
             }
+        }
+
+        /// <summary>点 p 到屏幕线段 a-b 的最短距离（像素）。</summary>
+        private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float len2 = ab.X * ab.X + ab.Y * ab.Y;
+            if (len2 < 1e-6f) return Vector2.Distance(p, a);
+            float t = Math.Clamp(((p.X - a.X) * ab.X + (p.Y - a.Y) * ab.Y) / len2, 0f, 1f);
+            return Vector2.Distance(p, a + ab * t);
         }
 
         private static void DrawCenterDot(DebugDraw g, Vector2 centerWorld, float thick, Camera2D cam)

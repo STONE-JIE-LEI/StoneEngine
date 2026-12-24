@@ -420,7 +420,16 @@ namespace StoneEngine.Nodes
         /// <param name="gameTime">当前帧游戏时间。</param>
         [EngineBottom(EngineBottomCategory.UpdateLoop,
             "整棵子树的逐帧递归驱动入口，只能由引擎场景更新链调用。脚本请用 Script.OnUpdate。")]
-        void IUpdatableDriver.Update(GameTime gameTime)
+        void IUpdatableDriver.Update(GameTime gameTime) => UpdateTree(gameTime, 1f);
+
+        /// <summary>
+        /// 场景更新链入口：<paramref name="baseTimeScale"/> 是已经乘入 <paramref name="gameTime"/> 的场景/子场景
+        /// 时间缩放链乘积。NodeTree 在此基础上继续累计节点层级缩放，并在驱动每个节点前通过
+        /// <see cref="ITimeScaleAware"/> 把「真实时间 → 本节点有效时间」的完整因子通知给组件。
+        /// </summary>
+        internal void Update(GameTime gameTime, float baseTimeScale) => UpdateTree(gameTime, baseTimeScale);
+
+        private void UpdateTree(GameTime gameTime, float baseTimeScale)
         {
             // 运行期守卫：脚本主动回调上来时记录上报（观测层，不阻断）
             ScriptBoundaryGuard.CheckEntry(
@@ -434,7 +443,7 @@ namespace StoneEngine.Nodes
             EnterTraversal();
             try
             {
-                UpdateNodeRecursive(_rootNode, gameTime, gameTime);
+                UpdateNodeRecursive(_rootNode, gameTime, gameTime, 1f, SanitizeTimeScale(baseTimeScale));
             }
             finally
             {
@@ -446,7 +455,12 @@ namespace StoneEngine.Nodes
         /// <param name="gameTime">固定步长游戏时间。</param>
         [EngineBottom(EngineBottomCategory.UpdateLoop,
             "整棵子树的固定步长递归驱动入口，只能由引擎场景更新链调用。脚本请用 Script.OnFixedUpdate。")]
-        void IFixedUpdateDriver.FixedUpdate(GameTime gameTime)
+        void IFixedUpdateDriver.FixedUpdate(GameTime gameTime) => FixedUpdateTree(gameTime, 1f);
+
+        /// <summary>场景固定步长更新入口（时间缩放因子口径同 <see cref="Update(GameTime, float)"/>）。</summary>
+        internal void FixedUpdate(GameTime gameTime, float baseTimeScale) => FixedUpdateTree(gameTime, baseTimeScale);
+
+        private void FixedUpdateTree(GameTime gameTime, float baseTimeScale)
         {
             // 运行期守卫：脚本主动回调上来时记录上报（观测层，不阻断）
             ScriptBoundaryGuard.CheckEntry(
@@ -460,7 +474,7 @@ namespace StoneEngine.Nodes
             EnterTraversal();
             try
             {
-                FixedUpdateNodeRecursive(_rootNode, gameTime, gameTime);
+                FixedUpdateNodeRecursive(_rootNode, gameTime, gameTime, 1f, SanitizeTimeScale(baseTimeScale));
             }
             finally
             {
@@ -484,17 +498,21 @@ namespace StoneEngine.Nodes
             UpdateOrderChanged?.Invoke(sender, e);
         }
 
-        private void UpdateNodeRecursive(Node node, GameTime currentTime, GameTime originalTime)
+        private void UpdateNodeRecursive(Node node, GameTime currentTime, GameTime originalTime,
+            float parentTimeScale, float baseTimeScale)
         {
             if (!node.Enabled || node.IsDisposed)
             {
                 return;
             }
 
+            float selfFactor = GetSelfTimeFactor(node, parentTimeScale);
+            node.CurrentEffectiveTimeScale = baseTimeScale * selfFactor;
             var selfTime = GetSelfTime(node, currentTime, originalTime);
 
             ((IUpdatableDriver)node).Update(selfTime);
 
+            float childFactor = GetChildTimeFactor(node, parentTimeScale);
             var childTime = GetChildTime(node, currentTime, originalTime);
             // ===== 快照遍历：Children 副本提前拷出 =====
             // 老代码：int count = node.Children.Count; for (int i = 0; i < count; i++) node.Children[i]
@@ -517,7 +535,7 @@ namespace StoneEngine.Nodes
                 {
                     var child = snap[i];
                     if (child == null || child.IsDisposed || !child.Enabled) continue;
-                    UpdateNodeRecursive(child, childTime, originalTime);
+                    UpdateNodeRecursive(child, childTime, originalTime, childFactor, baseTimeScale);
                 }
             }
             finally
@@ -526,16 +544,20 @@ namespace StoneEngine.Nodes
             }
         }
 
-        private void FixedUpdateNodeRecursive(Node node, GameTime currentTime, GameTime originalTime)
+        private void FixedUpdateNodeRecursive(Node node, GameTime currentTime, GameTime originalTime,
+            float parentTimeScale, float baseTimeScale)
         {
             if (!node.Enabled || node.IsDisposed)
             {
                 return;
             }
 
+            float selfFactor = GetSelfTimeFactor(node, parentTimeScale);
+            node.CurrentEffectiveTimeScale = baseTimeScale * selfFactor;
             var selfTime = GetSelfTime(node, currentTime, originalTime);
             ((IFixedUpdateDriver)node).FixedUpdate(selfTime);
 
+            float childFactor = GetChildTimeFactor(node, parentTimeScale);
             var childTime = GetChildTime(node, currentTime, originalTime);
             // 与 Update 相同：ArrayPool 快照 Children，防御池化/Dispose 中对 Children 的修改
             int count = node.Children.Count;
@@ -548,7 +570,7 @@ namespace StoneEngine.Nodes
                 {
                     var child = snap[i];
                     if (child == null || child.IsDisposed || !child.Enabled) continue;
-                    FixedUpdateNodeRecursive(child, childTime, originalTime);
+                    FixedUpdateNodeRecursive(child, childTime, originalTime, childFactor, baseTimeScale);
                 }
             }
             finally
@@ -571,6 +593,37 @@ namespace StoneEngine.Nodes
 
             var elapsed = currentTime.ElapsedGameTime * node.TimeScale;
             return new GameTime(currentTime.TotalGameTime, elapsed);
+        }
+
+        /// <summary>
+        /// 与 <see cref="GetSelfTime"/> 完全同口径的「本节点自身时间因子」：相对传入 NodeTree 的时间，
+        /// 不含场景基因子（场景因子由 Scene/SceneManager 作为 baseTimeScale 传入）。
+        /// Absolute 丢弃祖先节点因子并忽略自身 TimeScale；其余模式为 parentFactor × node.TimeScale。
+        /// </summary>
+        private static float GetSelfTimeFactor(Node node, float parentFactor)
+        {
+            if (node.TimeScaleMode == TimeScaleMode.Absolute) return 1f;
+            return parentFactor * node.TimeScale;
+        }
+
+        /// <summary>与 <see cref="GetChildTime"/> 完全同口径的「传给子节点的时间因子」。</summary>
+        private static float GetChildTimeFactor(Node node, float parentFactor)
+        {
+            switch (node.TimeScaleMode)
+            {
+                case TimeScaleMode.SelfOnly:
+                    return parentFactor;
+                case TimeScaleMode.Absolute:
+                    return 1f;
+                default:
+                    return GetSelfTimeFactor(node, parentFactor);
+            }
+        }
+
+        private static float SanitizeTimeScale(float timeScale)
+        {
+            if (float.IsNaN(timeScale)) return 1f;
+            return timeScale < 0f ? 0f : timeScale;
         }
 
         private GameTime GetChildTime(Node node, GameTime currentTime, GameTime originalTime)
@@ -682,23 +735,18 @@ namespace StoneEngine.Nodes
             }
         }
 
-        private void DisposeNodeRecursive(Node node)
-        {
-            foreach (Node child in node.Children)
-            {
-                DisposeNodeRecursive(child);
-            }
-            ((StoneEngine.Core.IEngineDisposable)node).Dispose();
-        }
-
         private void NodeChildren_Added(object? sender, NodeCollectionEventArgs e)
         {
             InitializeSubtree(e.Node);
             Invalidate();
             //节点树被修改时，为所有游戏核心组件刷新缓存
-            foreach (IMarkableInvalidate markInvComp in OwnerScene?.Game.Components.OfType<IMarkableInvalidate>())
+            var game = OwnerScene?.Game;
+            if (game != null)
             {
-                markInvComp.Invalidate();
+                foreach (IMarkableInvalidate markInvComp in game.Components.OfType<IMarkableInvalidate>())
+                {
+                    markInvComp.Invalidate();
+                }
             }
             SubscribeNode(e.Node);  // 为新子节点及其后代订阅
         }
@@ -736,9 +784,13 @@ namespace StoneEngine.Nodes
             }
             Invalidate();
             //节点树被修改时，为所有游戏核心组件刷新缓存
-            foreach (IMarkableInvalidate markInvComp in OwnerScene?.Game.Components.OfType<IMarkableInvalidate>())
+            var game = OwnerScene?.Game;
+            if (game != null)
             {
-                markInvComp.Invalidate();
+                foreach (IMarkableInvalidate markInvComp in game.Components.OfType<IMarkableInvalidate>())
+                {
+                    markInvComp.Invalidate();
+                }
             }
         }
     }

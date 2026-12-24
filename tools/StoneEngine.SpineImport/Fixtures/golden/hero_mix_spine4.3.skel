@@ -1,0 +1,530 @@
+{
+  "format": "stone-skeleton",
+  "version": 1,
+  "skeleton": {
+    "atlas": "Characters/hero_mix.atlas",
+    "x": 0,
+    "y": 0,
+    "width": 320,
+    "height": 160,
+    "fps": 30,
+    "hash": "stone-spineimport-hero-mix-v1"
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "upper",
+      "parent": "root",
+      "length": 40,
+      "x": 20,
+      "y": -70
+    },
+    {
+      "name": "lower",
+      "parent": "upper",
+      "length": 30,
+      "x": 40,
+      "y": 0
+    },
+    {
+      "name": "end",
+      "parent": "lower",
+      "x": 30,
+      "y": 0
+    },
+    {
+      "name": "ik_target",
+      "parent": "root",
+      "x": 55,
+      "y": -45
+    },
+    {
+      "name": "src",
+      "parent": "root",
+      "x": 150,
+      "y": -20,
+      "rotation": -10
+    },
+    {
+      "name": "follow",
+      "parent": "root",
+      "length": 20,
+      "x": 100,
+      "y": -10,
+      "rotation": 5
+    },
+    {
+      "name": "b0",
+      "parent": "root",
+      "length": 20,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "name": "b1",
+      "parent": "root",
+      "length": 20,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "name": "b2",
+      "parent": "root",
+      "length": 20,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "name": "phy",
+      "parent": "root",
+      "length": 20,
+      "x": 200,
+      "y": -10
+    },
+    {
+      "name": "tail",
+      "parent": "root",
+      "length": 20,
+      "x": 230,
+      "y": -10
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "root",
+      "attachment": "body"
+    },
+    {
+      "name": "track",
+      "bone": "root",
+      "attachment": "track"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "type": "region",
+            "path": "body",
+            "x": 0,
+            "y": 0,
+            "width": 16,
+            "height": 16
+          }
+        },
+        "track": {
+          "track": {
+            "type": "path",
+            "constantSpeed": true,
+            "vertices": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 20,
+                "y": 40
+              },
+              {
+                "x": 60,
+                "y": 40
+              },
+              {
+                "x": 80,
+                "y": 0
+              },
+              {
+                "x": 95,
+                "y": 5
+              },
+              {
+                "x": 115,
+                "y": 25
+              },
+              {
+                "x": 140,
+                "y": 40
+              }
+            ],
+            "color": "80ff80ff"
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "timeline": {
+      "constraints": {
+        "ik_leg": {
+          "mix": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "xf_follow": {
+          "rotateMix": [
+            {
+              "time": 0,
+              "value": 0.5
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.5
+            }
+          ],
+          "translateMix": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.5,
+              "value": 0.25
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ],
+          "scaleMix": [
+            {
+              "time": 0,
+              "value": 0.5
+            },
+            {
+              "time": 0.5,
+              "value": 0.75
+            },
+            {
+              "time": 1,
+              "value": 0.5
+            }
+          ],
+          "shearMix": [
+            {
+              "time": 0,
+              "value": 0.25
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.25
+            }
+          ]
+        },
+        "path_main": {
+          "rotateMix": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": 0.5
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ],
+          "translateMix": [
+            {
+              "time": 0,
+              "value": 0.25
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.25
+            }
+          ]
+        },
+        "phy_sway": {
+          "mix": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.5,
+              "value": 0.5
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ]
+        },
+        "phy_tail": {
+          "mix": [
+            {
+              "time": 0,
+              "value": 0.5
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      }
+    },
+    "native": {
+      "constraints": {
+        "ik_leg": {
+          "mix": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "xf_follow": {
+          "rotateMix": [
+            {
+              "time": 0,
+              "value": 0.5
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.5
+            }
+          ],
+          "translateMix": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ],
+          "scaleMix": [
+            {
+              "time": 0,
+              "value": 0.5
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.5
+            }
+          ],
+          "shearMix": [
+            {
+              "time": 0,
+              "value": 0.25
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.25
+            }
+          ]
+        },
+        "path_main": {
+          "rotateMix": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": 0.5
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ],
+          "translateMix": [
+            {
+              "time": 0,
+              "value": 0.25
+            },
+            {
+              "time": 0.5,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.25
+            }
+          ]
+        },
+        "phy_sway": {
+          "mix": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.5,
+              "value": 0.5
+            },
+            {
+              "time": 1,
+              "value": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  "constraints": [
+    {
+      "type": "ik",
+      "name": "ik_leg",
+      "order": 10,
+      "bones": [
+        "upper",
+        "lower"
+      ],
+      "target": "ik_target",
+      "mix": 1,
+      "bendPositive": false,
+      "compress": true,
+      "stretch": true,
+      "uniform": true,
+      "softness": 0
+    },
+    {
+      "type": "transform",
+      "name": "xf_follow",
+      "order": 20,
+      "source": "src",
+      "bones": [
+        "follow"
+      ],
+      "rotation": -30,
+      "x": 4,
+      "y": 6,
+      "scaleX": 0.25,
+      "scaleY": -0.5,
+      "shearY": -10,
+      "rotateMix": 0.5,
+      "translateMix": 1,
+      "scaleMix": 0.5,
+      "shearMix": 0.75
+    },
+    {
+      "type": "path",
+      "name": "path_main",
+      "order": 30,
+      "bones": [
+        "b0",
+        "b1",
+        "b2"
+      ],
+      "target": "track",
+      "positionMode": "percent",
+      "spacingMode": "length",
+      "rotateMode": "tangent",
+      "rotation": 0,
+      "position": 0,
+      "spacing": 24,
+      "rotateMix": 1,
+      "translateMix": 1
+    },
+    {
+      "type": "physics",
+      "name": "phy_sway",
+      "order": 40,
+      "bone": "phy",
+      "x": true,
+      "rotate": true,
+      "strength": 100,
+      "damping": 1,
+      "inertia": 1,
+      "mass": 1,
+      "mix": 1,
+      "limit": 5000,
+      "gravity": [
+        40,
+        0
+      ],
+      "wind": [
+        -10,
+        0
+      ]
+    },
+    {
+      "type": "physics",
+      "name": "phy_tail",
+      "order": 50,
+      "bone": "tail",
+      "x": true,
+      "y": true,
+      "rotate": true,
+      "scaleX": true,
+      "shearX": true,
+      "strength": 50,
+      "damping": 8,
+      "inertia": 0.5,
+      "mass": 2,
+      "mix": 0.5,
+      "limit": 100,
+      "gravity": [
+        20,
+        10
+      ],
+      "wind": [
+        -5,
+        0
+      ]
+    }
+  ]
+}

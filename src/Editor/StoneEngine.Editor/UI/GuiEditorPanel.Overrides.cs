@@ -138,7 +138,7 @@ namespace StoneEngine.Editor.UI
             }
             else
             {
-                ImGuiNET.ImGui.TextDisabled("选一个目标后编辑字段；勾选「覆盖」才会写进资产。");
+                ImGuiNET.ImGui.TextDisabled("未选择覆盖目标");
             }
         }
 
@@ -168,7 +168,7 @@ namespace StoneEngine.Editor.UI
                 p => p.Removed, (p, v) => p.Removed = v, false);
             if (draft.Removed == true)
             {
-                ImGuiNET.ImGui.TextDisabled("已标记删除：构建时该控件不会出现（其余字段被忽略）。");
+                ImGuiNET.ImGui.TextDisabled("已标记删除");
                 return;
             }
 

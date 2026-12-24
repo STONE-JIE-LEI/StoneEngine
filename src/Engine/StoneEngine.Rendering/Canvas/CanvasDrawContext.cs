@@ -292,14 +292,6 @@ namespace StoneEngine.Rendering.Canvas
             RunOutsideBatch(() => SpriteBatch.FillTriangles(vertices, color, layerDepth));
         }
 
-        /// <summary>矩阵的平均缩放（用于把局部半径换算到目标空间）。</summary>
-        private static float ScaleOf(Matrix m)
-        {
-            float sx = MathF.Sqrt(m.M11 * m.M11 + m.M12 * m.M12);
-            float sy = MathF.Sqrt(m.M21 * m.M21 + m.M22 * m.M22);
-            return (sx + sy) * 0.5f;
-        }
-
         // ====== 圆弧 / 椭圆 ======
 
         /// <summary>绘制圆弧（角度制）。签名与语义同 <see cref="SpriteBatchExpansion.DrawArc(Vector2, Vector2, float, float, Color, float, float)"/>。</summary>

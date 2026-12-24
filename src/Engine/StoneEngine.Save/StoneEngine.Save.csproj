@@ -21,6 +21,8 @@
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Audio\StoneEngine.Audio.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Triggers\StoneEngine.Triggers.csproj" />
     <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Particles\StoneEngine.Particles.csproj" />
+    <!-- P3a-1：骨骼动画存档参与者（Save 闭包 Q2-A：Save → Skeletal；Skeletal 不反向引用 Save，参与者走 Core 契约） -->
+    <ProjectReference Include="$(STONE_ENGINE_ROOT)\src\Engine\StoneEngine.Skeletal\StoneEngine.Skeletal.csproj" />
   </ItemGroup>
 
 </Project>

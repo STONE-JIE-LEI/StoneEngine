@@ -13,6 +13,8 @@
 | `AIDemo/` | AI 示例工程：AI 工作台/调试叠加层、`.ainav` / `.aifsm` 资产与 `GuardBrain` 等脚本（旧 v1 工程，模块语义=全量）|
 | `2d-TestProject/` | 渲染实验示例工程：`Data/Scenes/RenderLab.scene.json` |
 | `GameWorkExamples/Fruit Ninja/` | 完整玩法示例工程：显式 `EnabledModules` = rendering/script/resources + audio/particles/triggers/gui |
+| `SkeletalDemo/` | **P4 骨骼压力示例**：300 个 SkeletonRenderer（48 骨/4 mesh 槽、共享 SkeletonData、单图集）+ FPS/托管内存采集；`--smoke=600` 自动跑测，详见 [README](SkeletalDemo/README.md) |
+| `SpineSombreroDemo/` | **免费 Spine 完整角色导入新工程**：Spine 4.2 Sombrero（16 骨/10 region/1 个 2s `idle`；PolyForm NC 仅非商业）→ 自研导入器（新增 8 元逐分量 curve/overshoot clamp）→ Stone；3 个完整实例错峰 + `P/R/1/2/3` 控制脚本 + `SkeletonRenderer.Anchor` 沿用 Sprite `PivotPreset`/0..1 `Pivot`（按锚点位置：TopRight=右上；示例 BottomCenter/脚底中心）+ 骨骼节点按包围盒选中；`--validate`/`--smoke`/`--shot` 已实测。详见 [README](SpineSombreroDemo/README.md)（**许可：仅非商业**） |
 | `EmptyProject/` | 历史最小独立宿主示例（`.csproj`：`Program.cs` + `GameEntry.cs` + `GameScene.cs` + `.Scripts` 示例）；用于构建/脚本回归夹具，不是编辑器工程格式 |
 | `EngineFunctionTestProject/` | 历史全量功能演示（`.csproj`，GameDemo 12+ 场景）；用于演示/回归，不是编辑器工程格式 |
 
