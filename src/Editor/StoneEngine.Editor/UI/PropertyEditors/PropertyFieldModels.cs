@@ -207,6 +207,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         public double? VectorStepOverride { get; init; }
         public string? VectorFormatOverride { get; init; }
 
+        /// <summary>HalfRowPairs 时按可用宽度均分两列（Script Vector2 旧样式）；false 时用固定 70f。</summary>
+        public bool HalfRowFillWidth { get; init; }
+
         /// <summary>分量索引 → 锁定显示值（0=X, 1=Y, 2=Z, 3=W）；用于 Transform 的 2D Z 锁。</summary>
         public IReadOnlyDictionary<int, float>? LockedVectorComponents { get; init; }
 

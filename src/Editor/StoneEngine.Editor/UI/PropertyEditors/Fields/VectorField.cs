@@ -127,6 +127,10 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 // 逐分量：Inspector 旧 FieldLabel（标签左置 + 控件占满余宽）、EngineSettings 无标签整宽、半宽两列。
                 float floatStep = (float)(options.VectorStepOverride ?? 0.01);
                 string floatFormat = options.VectorFormatOverride ?? "%.2f";
+                float halfWidth = options.HalfRowFillWidth
+                    ? MathF.Max(60f, (ImGuiNET.ImGui.GetContentRegionAvail().X
+                                       - ImGuiNET.ImGui.GetStyle().ItemSpacing.X) / 2f)
+                    : 70f;
                 for (int i = 0; i < count; i++)
                 {
                     float lockedDisplay = 0f;
@@ -139,9 +143,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                             ImGuiNET.ImGui.SetNextItemWidth(-1f);
                             break;
                         case VectorRowLayout.HalfRowPairs:
-                            // 旧 EditValueInPlace 向量样式：两分量一行，每格 70f。
+                            // 旧 EditValueInPlace 向量样式：两分量一行；Script 旧样式按可用宽度均分。
                             if ((i & 1) == 1) ImGuiNET.ImGui.SameLine();
-                            ImGuiNET.ImGui.SetNextItemWidth(70f);
+                            ImGuiNET.ImGui.SetNextItemWidth(halfWidth);
                             break;
                         case VectorRowLayout.StackedComponents:
                         default:

@@ -553,57 +553,15 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TextDisabled("脚本字段");
             foreach (var field in fields)
             {
-                object? current = _app.GetScriptFieldValue(node.Guid, scriptName, field.Name);
-                var label = $"##{node.Guid:N}{comp.Type}sf{field.Name}";
-                Type ft = Nullable.GetUnderlyingType(field.FieldType) ?? field.FieldType;
-
-                RowLabel(field.Name);
-
-                if (ft == typeof(float))
+                // 首期只切旧分支已支持的 6 类；Color/Vector3/Quaternion/Size 等保持原「暂不支持」提示。
+                if (!ScriptFieldBinding.IsSupported(field))
                 {
-                    float v = current is float f ? f : 0f;
-                    if (ImGuiNET.ImGui.DragFloat(label, ref v, 0.05f))
-                        _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, v);
-                }
-                else if (ft == typeof(int))
-                {
-                    int v = current is int i ? i : 0;
-                    if (ImGuiNET.ImGui.DragInt(label, ref v, 1f))
-                        _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, v);
-                }
-                else if (ft == typeof(bool))
-                {
-                    bool v = current is bool b && b;
-                    if (ImGuiNET.ImGui.Checkbox(label, ref v))
-                        _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, v);
-                }
-                else if (ft == typeof(string))
-                {
-                    string v = current as string ?? string.Empty;
-                    if (ImGuiNET.ImGui.InputText(label, ref v, 512))
-                        _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, v);
-                }
-                else if (ft.IsEnum)
-                {
-                    // 与场景属性同一套：普通枚举单选、[Flags] 枚举多选
-                    if (DrawEnumEditor(label, ft, current, out object? newEnum))
-                        _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, newEnum);
-                }
-                else if (ft == typeof(XnaVector2))
-                {
-                    var v = current is XnaVector2 vx ? vx : XnaVector2.Zero;
-                    float x = v.X, y = v.Y;
-                    float compW = (GetAvailWidth() - ImGuiNET.ImGui.GetStyle().ItemSpacing.X) / 2f;
-                    ImGuiNET.ImGui.SetNextItemWidth(compW);
-                    if (ImGuiNET.ImGui.DragFloat(label + "x", ref x, 0.01f, 0f, 0f, "%.2f")) { v.X = x; _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, v); }
-                    ImGuiNET.ImGui.SameLine();
-                    ImGuiNET.ImGui.SetNextItemWidth(compW);
-                    if (ImGuiNET.ImGui.DragFloat(label + "y", ref y, 0.01f, 0f, 0f, "%.2f")) { v.Y = y; _app.SetScriptFieldValue(node.Guid, scriptName, field.Name, v); }
-                }
-                else
-                {
+                    RowLabel(field.Name);
                     ImGuiNET.ImGui.TextDisabled($"（暂不支持的字段类型：{field.FieldType.Name}）");
+                    continue;
                 }
+                var binding = new ScriptFieldBinding(_app, node, scriptName, field);
+                _propertyFields.Draw(binding, ScriptFieldBinding.BuildOptions(field));
             }
         }
 

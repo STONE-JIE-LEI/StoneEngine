@@ -1,6 +1,7 @@
 using System.Globalization;
 using StoneEngine.Core;
 using StoneEngine.Editor.UI.PropertyEditors;
+using StoneEngine.Script;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaRectangle = Microsoft.Xna.Framework.Rectangle;
 using XnaVector2 = Microsoft.Xna.Framework.Vector2;
@@ -35,6 +36,7 @@ namespace StoneEngine.ConsoleVerify
             RunCoordinator(C);
             RunRegistryAndState(C);
             RunBindingContracts(C);
+            RunScriptBinding(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -592,6 +594,50 @@ namespace StoneEngine.ConsoleVerify
               && Math.Abs((enginePos.VectorStepOverride ?? 0) - 0.1) < 1e-9
               && engineRect.VectorLayout == VectorRowLayout.BareStackedComponents,
                 "PF-BIND-11 EngineSettings keeps row style, NativeDragN vectors (0.1), InputDouble and bare rectangle rows");
+        }
+
+        private sealed class SampleScriptFields
+        {
+            [ScriptField] public float Speed;
+            [ScriptField] public int Count;
+            [ScriptField] public bool Enabled;
+            [ScriptField] public string Name = string.Empty;
+            [ScriptField] public SampleEnum Mode;
+            [ScriptField] public SampleFlags Flags;
+            [ScriptField] public XnaVector2 Offset;
+            [ScriptField] public XnaColor Tint;
+            [ScriptField] public XnaVector3 Position;
+        }
+
+        private static void RunScriptBinding(CheckFn c)
+        {
+            var fields = typeof(SampleScriptFields).GetFields()
+                .Where(f => f.GetCustomAttributes(typeof(ScriptFieldAttribute), false).Length > 0)
+                .ToDictionary(f => f.Name, StringComparer.Ordinal);
+            c(ScriptFieldBinding.IsSupported(fields["Speed"])
+              && ScriptFieldBinding.IsSupported(fields["Count"])
+              && ScriptFieldBinding.IsSupported(fields["Enabled"])
+              && ScriptFieldBinding.IsSupported(fields["Name"])
+              && ScriptFieldBinding.IsSupported(fields["Mode"])
+              && ScriptFieldBinding.IsSupported(fields["Flags"])
+              && ScriptFieldBinding.IsSupported(fields["Offset"]),
+                "PF-SCRIPT-01 script field binding supports exactly the six legacy editable categories");
+            c(!ScriptFieldBinding.IsSupported(fields["Tint"])
+              && !ScriptFieldBinding.IsSupported(fields["Position"]),
+                "PF-SCRIPT-02 Color/Vector3 script fields stay on the legacy unsupported message");
+
+            PropertyFieldOptions floatOpts = ScriptFieldBinding.BuildOptions(fields["Speed"]);
+            PropertyFieldOptions vectorOpts = ScriptFieldBinding.BuildOptions(fields["Offset"]);
+            c(floatOpts.RowStyle == FieldRowStyle.InspectorStacked
+              && !floatOpts.ShowClearButton
+              && floatOpts.NumericStepOverride == 0.05
+              && floatOpts.FormatOverride == "%.3f",
+                "PF-SCRIPT-03 float keeps DragFloat step 0.05 and %.3f with no chrome clear button");
+            c(vectorOpts.VectorLayout == VectorRowLayout.HalfRowPairs
+              && vectorOpts.HalfRowFillWidth
+              && vectorOpts.VectorStepOverride == 0.01
+              && vectorOpts.VectorFormatOverride == "%.2f",
+                "PF-SCRIPT-04 Vector2 keeps half-width pair layout and %.2f format");
         }
     }
 }
