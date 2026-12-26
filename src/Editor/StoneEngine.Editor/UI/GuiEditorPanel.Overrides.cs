@@ -514,28 +514,33 @@ namespace StoneEngine.Editor.UI
                 GuiAnchors.TryParse(draft.Anchor, out StoneEngine.GUI.AnchorStyles parsed)
                     ? parsed
                     : StoneEngine.GUI.AnchorStyles.TopLeft;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.BeginCombo("##ov_anchor_value", GuiAnchors.Label(GuiAnchors.Format(flags))))
+            var descriptor = new PropertyFieldDescriptor
             {
-                StoneEngine.GUI.AnchorStyles edited = flags;
-                bool toggled = false;
-                toggled |= AnchorFlagRow("左 Left", StoneEngine.GUI.AnchorStyles.Left, ref edited);
-                toggled |= AnchorFlagRow("上 Top", StoneEngine.GUI.AnchorStyles.Top, ref edited);
-                toggled |= AnchorFlagRow("右 Right", StoneEngine.GUI.AnchorStyles.Right, ref edited);
-                toggled |= AnchorFlagRow("下 Bottom", StoneEngine.GUI.AnchorStyles.Bottom, ref edited);
-                ImGuiNET.ImGui.Separator();
-                toggled |= AnchorFlagRow("居中 Center", StoneEngine.GUI.AnchorStyles.Center, ref edited);
-                toggled |= AnchorFlagRow("水平居中",
-                    StoneEngine.GUI.AnchorStyles.CenterHorizontal, ref edited);
-                toggled |= AnchorFlagRow("垂直居中",
-                    StoneEngine.GUI.AnchorStyles.CenterVertical, ref edited);
-                if (toggled)
+                Key = "override.anchor",
+                Label = "锚定",
+                ValueType = typeof(StoneEngine.GUI.AnchorStyles),
+                Kind = PropertyFieldKind.Flags,
+                EnumType = typeof(StoneEngine.GUI.AnchorStyles),
+            };
+            var binding = new GuiOverrideCommitBinding<object>(
+                descriptor,
+                OverrideFieldTarget(node, draft, "anchor"),
+                () => (object)flags,
+                v =>
                 {
+                    var edited = v is StoneEngine.GUI.AnchorStyles anchor
+                        ? anchor
+                        : StoneEngine.GUI.AnchorStyles.TopLeft;
                     draft.Anchor = GuiAnchors.Format(edited);
                     PushDraft(node, draft, "覆盖 锚定");
-                }
-                ImGuiNET.ImGui.EndCombo();
-            }
+                });
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
@@ -563,25 +568,33 @@ namespace StoneEngine.Editor.UI
                 return;
             }
             IReadOnlyList<string> fonts = ListFontAssets();
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.BeginCombo("##ov_font_value",
-                    string.IsNullOrEmpty(draft.Font) ? "（继承资产）" : draft.Font))
+            var choices = new List<PropertyChoice> { new(string.Empty, "（继承资产）") };
+            foreach (string name in fonts) choices.Add(new PropertyChoice(name, name));
+            var descriptor = new PropertyFieldDescriptor
             {
-                if (ImGuiNET.ImGui.Selectable("（继承资产）###ovf_inherit", string.IsNullOrEmpty(draft.Font)))
+                Key = "override.font",
+                Label = "控件字体",
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice,
+                Choices = choices,
+            };
+            var binding = new GuiOverrideCommitBinding<string>(
+                descriptor,
+                OverrideFieldTarget(node, draft, "font"),
+                () => draft.Font ?? string.Empty,
+                v =>
                 {
-                    draft.Font = string.Empty;
+                    draft.Font = v ?? string.Empty;
                     PushDraft(node, draft, "覆盖 控件字体");
-                }
-                foreach (string name in fonts)
-                {
-                    bool selected = string.Equals(draft.Font, name, StringComparison.OrdinalIgnoreCase);
-                    if (!ImGuiNET.ImGui.Selectable(name + "###ovf_" + name, selected)) continue;
-                    draft.Font = name;
-                    PushDraft(node, draft, "覆盖 控件字体");
-                }
-                if (fonts.Count == 0) ImGuiNET.ImGui.TextDisabled("Content 里没有 .ttf/.otf 字体资产");
-                ImGuiNET.ImGui.EndCombo();
-            }
+                });
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (fonts.Count == 0) ImGuiNET.ImGui.TextDisabled("Content 里没有 .ttf/.otf 字体资产");
             ImGuiNET.ImGui.Spacing();
         }
 
@@ -799,49 +812,68 @@ namespace StoneEngine.Editor.UI
         private void DrawOverrideEventRow(GuiNodeData node, GuiNodeOverride draft, string key, string label,
             GuiNodeData templateNode)
         {
+            const string followValue = "__follow__";
+            const string unbindValue = "__unbind__";
             string templateMethod = templateNode.Events != null
                                     && templateNode.Events.TryGetValue(key, out string? tm) ? tm : string.Empty;
             string? patched = null;
             bool hasPatch = draft.Events != null && draft.Events.TryGetValue(key, out patched);
             bool unbound = hasPatch && string.IsNullOrEmpty(patched);
-            string display = !hasPatch
-                ? "跟随模板：" + (templateMethod.Length == 0 ? "（无）" : templateMethod)
-                : unbound ? "（解绑）" : patched!;
 
-            ImGuiNET.ImGui.PushID("ovev_" + key);
-            ImGuiNET.ImGui.TextDisabled(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.BeginCombo("##v", display))
+            var choices = new List<PropertyChoice>
             {
-                if (ImGuiNET.ImGui.Selectable("跟随模板###follow", !hasPatch))
-                {
-                    EditEvent(draft, key, null);
-                    PushDraft(node, draft, "覆盖事件 " + label);
-                }
-                if (templateMethod.Length > 0 && ImGuiNET.ImGui.Selectable("（解绑）###unbind", unbound))
-                {
-                    EditEvent(draft, key, string.Empty);
-                    PushDraft(node, draft, "解绑事件 " + label);
-                }
-                IReadOnlyList<StoneEngine.SceneAssets.EventMethodOption> options =
-                    InspectorPanel.EventCallbackOptions(() => Array.Empty<Type>());
-                foreach (StoneEngine.SceneAssets.EventMethodOption option in options)
-                {
-                    string item = option.DisplayName
-                                  + (string.IsNullOrEmpty(option.SourceType) ? string.Empty
-                                      : "  · " + option.SourceType);
-                    bool selected = hasPatch && !unbound
-                                    && string.Equals(option.Name, patched, StringComparison.Ordinal);
-                    if (!ImGuiNET.ImGui.Selectable(item + "###evopt_" + option.Name + "_" + option.Kind, selected))
-                        continue;
-                    EditEvent(draft, key, option.Name);
-                    PushDraft(node, draft, "覆盖事件 " + label);
-                }
-                if (options.Count == 0)
-                    ImGuiNET.ImGui.TextDisabled("没有可用的 [EventCallback] 方法");
-                ImGuiNET.ImGui.EndCombo();
+                new(followValue, "跟随模板：" + (templateMethod.Length == 0 ? "（无）" : templateMethod)),
+            };
+            if (templateMethod.Length > 0 || unbound)
+                choices.Add(new PropertyChoice(unbindValue, "（解绑）"));
+            IReadOnlyList<StoneEngine.SceneAssets.EventMethodOption> options =
+                InspectorPanel.EventCallbackOptions(() => Array.Empty<Type>());
+            foreach (StoneEngine.SceneAssets.EventMethodOption option in options)
+            {
+                string item = option.DisplayName
+                              + (string.IsNullOrEmpty(option.SourceType) ? string.Empty
+                                  : "  · " + option.SourceType);
+                choices.Add(new PropertyChoice(option.Name, item));
             }
-            ImGuiNET.ImGui.PopID();
+            string current = !hasPatch ? followValue : unbound ? unbindValue : patched!;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "override.event." + key,
+                Label = label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice,
+                Choices = choices,
+            };
+            var binding = new GuiOverrideCommitBinding<string>(
+                descriptor,
+                OverrideFieldTarget(node, draft, "ev_" + key),
+                () => current,
+                v =>
+                {
+                    if (string.Equals(v, followValue, StringComparison.Ordinal))
+                    {
+                        EditEvent(draft, key, null);
+                        PushDraft(node, draft, "覆盖事件 " + label);
+                    }
+                    else if (string.Equals(v, unbindValue, StringComparison.Ordinal))
+                    {
+                        EditEvent(draft, key, string.Empty);
+                        PushDraft(node, draft, "解绑事件 " + label);
+                    }
+                    else
+                    {
+                        EditEvent(draft, key, v);
+                        PushDraft(node, draft, "覆盖事件 " + label);
+                    }
+                });
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ExplicitControlWidth = -1f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (options.Count == 0) ImGuiNET.ImGui.TextDisabled("没有可用的 [EventCallback] 方法");
             ImGuiNET.ImGui.Spacing();
         }
 
