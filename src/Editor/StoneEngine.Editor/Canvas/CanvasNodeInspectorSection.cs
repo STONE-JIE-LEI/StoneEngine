@@ -48,10 +48,16 @@ namespace StoneEngine.Editor.CanvasEdit
             if (node is not CanvasNode canvas) return;
 
             var session = app.GetOrCreateCanvasSession(canvas.Guid);
-            _propertyFields ??= new PropertyFieldHost(
-                "CanvasInspector",
-                PropertyDrawerRegistry.CreateDefault(),
-                new EditorPropertyEditorServices(app));
+            if (_propertyFields == null)
+            {
+                PropertyDrawerRegistry registry = PropertyDrawerRegistry.CreateDefault();
+                registry.Register(new NineSliceCutField());
+                registry.Register(new NineSliceCenterField());
+                _propertyFields = new PropertyFieldHost(
+                    "CanvasInspector",
+                    registry,
+                    new EditorPropertyEditorServices(app));
+            }
             var asset = session.Asset;
 
             if (asset == null)
@@ -265,15 +271,28 @@ namespace StoneEngine.Editor.CanvasEdit
         }
 
         /// <summary>锚点种类开关（写 <see cref="CanvasEdit.CanvasSnapEngine.ActiveAnchors"/>）。</summary>
-        private static void AnchorToggle(string label, CanvasEdit.CanvasSnapEngine.SnapAnchor kind)
+        private void AnchorToggle(string label, CanvasEdit.CanvasSnapEngine.SnapAnchor kind)
         {
-            bool on = (CanvasEdit.CanvasSnapEngine.ActiveAnchors & kind) != 0;
-            if (ImGuiNET.ImGui.Checkbox($"{label}##anchor_{kind}", ref on))
+            var descriptor = new PropertyFieldDescriptor
             {
-                CanvasEdit.CanvasSnapEngine.ActiveAnchors = on
+                Key = "canvas.snap.anchor." + kind, Label = label, ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var binding = new DelegatePropertyBinding<bool>(
+                descriptor,
+                () => (CanvasEdit.CanvasSnapEngine.ActiveAnchors & kind) != 0,
+                on => CanvasEdit.CanvasSnapEngine.ActiveAnchors = on
                     ? CanvasEdit.CanvasSnapEngine.ActiveAnchors | kind
-                    : CanvasEdit.CanvasSnapEngine.ActiveAnchors & ~kind;
-            }
+                    : CanvasEdit.CanvasSnapEngine.ActiveAnchors & ~kind,
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Canvas/Snap/anchor/" + kind);
+            _propertyFields!.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                InlineCheckboxLabel = label,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         private void DrawSnapSettings(EditorApp app)
@@ -1142,21 +1161,41 @@ namespace StoneEngine.Editor.CanvasEdit
             ImGuiNET.ImGui.TextDisabled("拖动橙色分割线，或在下面直接输像素");
             int curL = image.NineSlice.Left, curT = image.NineSlice.Top;
             int curR = image.NineSlice.Right, curB = image.NineSlice.Bottom;
-            bool changed = false;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("左##nine_l2", ref curL, 0.5f, 0, texW - curR - 1)) changed = true;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("上##nine_t2", ref curT, 0.5f, 0, texH - curB - 1)) changed = true;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("右##nine_r2", ref curR, 0.5f, 0, texW - curL - 1)) changed = true;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("下##nine_b2", ref curB, 0.5f, 0, texH - curT - 1)) changed = true;
-            if (changed)
+
+            void DrawCut(string key, string label, int max, Func<int> get)
             {
-                image.NineSlice = new StoneEngine.Rendering.NineSliceBorder(curL, curT, curR, curB);
-                session.MarkDirty();
-                TrackGesture(session);
+                var descriptor = new PropertyFieldDescriptor
+                {
+                    Key = "canvas.nineSlice.cut." + key, Label = label, ValueType = typeof(int),
+                    Kind = PropertyFieldKind.Int, Min = 0, Max = max, Step = 0.5,
+                    CustomDrawerKey = NineSliceCutField.DrawerKey,
+                };
+                var binding = new CanvasPropertyBinding<int>(
+                    session, descriptor, get,
+                    v =>
+                    {
+                        StoneEngine.Rendering.NineSliceBorder b = image.NineSlice;
+                        image.NineSlice = key switch
+                        {
+                            "left" => new StoneEngine.Rendering.NineSliceBorder(v, b.Top, b.Right, b.Bottom),
+                            "top" => new StoneEngine.Rendering.NineSliceBorder(b.Left, v, b.Right, b.Bottom),
+                            "right" => new StoneEngine.Rendering.NineSliceBorder(b.Left, b.Top, v, b.Bottom),
+                            _ => new StoneEngine.Rendering.NineSliceBorder(b.Left, b.Top, b.Right, v),
+                        };
+                    });
+                _propertyFields!.DrawValueOnly(binding, new PropertyFieldOptions
+                {
+                    RowStyle = FieldRowStyle.TableRowValueOnly,
+                    ShowClearButton = false,
+                    ShowRevertOverrideButton = false,
+                });
             }
+            // 四边输入保留旧 DragInt 的「控件 + 右侧标签」外观（NineSliceCutField），
+            // 范围仍按对边动态约束；CanvasPropertyBinding 在激活/失焦时各推一条「拖拽图元」快照。
+            DrawCut("left", "左", texW - curR - 1, () => image.NineSlice.Left);
+            DrawCut("top", "上", texH - curB - 1, () => image.NineSlice.Top);
+            DrawCut("right", "右", texW - curL - 1, () => image.NineSlice.Right);
+            DrawCut("bottom", "下", texH - curT - 1, () => image.NineSlice.Bottom);
 
             float resetWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
             if (ImGuiNET.ImGui.Button("重置为默认 1/3", new System.Numerics.Vector2(resetWidth, 0f)))
@@ -1215,14 +1254,25 @@ namespace StoneEngine.Editor.CanvasEdit
             DrawEdge("right");
             DrawEdge("bottom");
 
-            // 中央填充：三个模式做成一行按钮（走统一流式布局）
-            int mode = (int)image.NineSliceCenter;
-            int clicked = EditorUiKit.ButtonGroup(new[] { "中央拉伸", "中央平铺", "中空" }, 3, mode);
-            if (clicked >= 0 && clicked != mode)
+            // 中央填充：三个模式做成一行按钮（自定义 Drawer 保留 ButtonGroup 外观；
+            // CanvasCommitBinding.ExecuteImmediate → CommitProperty 保留单条「切换中央填充」快照）。
+            var centerDesc = new PropertyFieldDescriptor
             {
-                var next = (StoneEngine.Rendering.NineSliceCenterMode)clicked;
-                session.CommitProperty("切换中央填充", s => ((CanvasImageCommand)s).NineSliceCenter = next);
-            }
+                Key = "canvas.nineSlice.center", Label = "中央填充", ValueType = typeof(int),
+                Kind = PropertyFieldKind.Int, Min = 0, Max = 2, Step = 1,
+                CustomDrawerKey = NineSliceCenterField.DrawerKey,
+            };
+            var centerBinding = new CanvasCommitBinding<int>(
+                session, centerDesc,
+                () => (int)image.NineSliceCenter,
+                v => image.NineSliceCenter = (StoneEngine.Rendering.NineSliceCenterMode)v,
+                "切换中央填充");
+            _propertyFields!.DrawValueOnly(centerBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             var b = image.NineSlice;
             ImGuiNET.ImGui.TextDisabled($"水平 {b.Horizontal}px · 垂直 {b.Vertical}px（目标 {image.Destination.Width:0}×{image.Destination.Height:0}）");
