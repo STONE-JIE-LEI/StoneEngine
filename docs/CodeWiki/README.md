@@ -75,7 +75,7 @@ CodeWiki 从**原理、使用与验证**角度记录 StoneEngine 各子系统：
 
 | 编号 | 方案 |
 |---|---|
-| 38 | [Editor ImGui 通用属性编辑组件化交接方案（Inspector/EngineSettings/PPEF/Canvas 属性与 bool/纹理/Particle（含曲线/渐变）/Theme/GUI 基础行、schema 全部类型与 Overrides 值行已实施，手势合并 opt-in 已落地；其它面板待续）](38-editor-property-editors-handoff.md) |
+| 38 | [Editor ImGui 通用属性编辑组件化交接方案（Inspector/EngineSettings/PPEF/Canvas 属性与 bool/纹理/吸附/九宫格边宽/Particle（含曲线/渐变）/Theme/GUI 基础行、schema 全部类型与 Overrides 值行/Anchor/Font/事件/Track/Anim 通用行/Graph 参数行已实施，手势合并 opt-in 已落地；专用画布等仍待续）](38-editor-property-editors-handoff.md) |
 
 ## 推荐阅读路径
 
