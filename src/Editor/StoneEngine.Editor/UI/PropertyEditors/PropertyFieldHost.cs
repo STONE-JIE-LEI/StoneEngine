@@ -124,6 +124,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 Options = opts,
                 Services = _services,
                 State = state,
+                Binding = binding,
+                Host = this,
             };
 
             ImGuiNET.ImGui.PushID(sessionKey);

@@ -8320,6 +8320,9 @@ public sealed partial class EditorApp : EngineGame
 			object? autoClip = addedTrack ? GetProperty(probeDoc.Guid, trackType, "ClipName") : null;
 			Console.WriteLine($"[SelfCheck] 剪辑自动检测：ClipName={autoClip as string ?? "（空）"}");
 
+			// 属性字段容器/嵌套回归 + 给自检截图补 Text/RigidBody2D 探针组件（仅 SelfCheck 编译）。
+			SelfCheckPropertyFields(probeDoc);
+
 			// 给实况 Sprite 一个 1×1 白纹理：预览相机/批次绘制走真实纹理路径
 			Node? liveProbe = Scene.EnumerateAllNodesRecursive(EditScene)
 				.FirstOrDefault(n => n.Guid == probeDoc.Guid);

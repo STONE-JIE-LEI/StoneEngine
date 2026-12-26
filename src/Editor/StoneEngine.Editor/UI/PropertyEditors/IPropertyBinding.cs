@@ -71,6 +71,30 @@ namespace StoneEngine.Editor.UI.PropertyEditors
     }
 
     /// <summary>
+    /// 序列容器的结构化绑定：Drawer 只负责渲染行/增删按钮；元素子 Binding 与整属性提交由适配层生成。
+    /// <see cref="Depth"/> 为容器在递归树中的深度（顶层 0），用于执行 MaxContainerDepth 上限。
+    /// </summary>
+    public interface ISequencePropertyBinding : IPropertyBinding
+    {
+        int Depth { get; }
+        int Count { get; }
+        IReadOnlyList<IPropertyBinding> GetElementBindings();
+        bool AddElement();
+        bool RemoveElement(int index);
+        string? GetElementActionLabel(int index);
+        void RunElementAction(int index);
+    }
+
+    /// <summary>嵌套对象的成员列表绑定；null 时可创建实例；成员仍由 Host 递归绘制。</summary>
+    public interface INestedPropertyBinding : IPropertyBinding
+    {
+        int Depth { get; }
+        bool IsNull { get; }
+        bool CreateInstance();
+        IReadOnlyList<IPropertyBinding> GetMemberBindings();
+    }
+
+    /// <summary>
     /// 默认快照/比较：可变对象用 SceneAssetSerializer JSON 往返隔离引用；不可变标量直接返回。
     /// 场景属性 Binding 应覆盖 SnapshotValue 使用声明的属性类型往返，避免运行时类型丢失。
     /// </summary>

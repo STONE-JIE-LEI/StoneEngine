@@ -64,6 +64,12 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         public PropertyFieldOptions Options { get; init; }
         public IPropertyEditorServices Services { get; init; }
         public IFieldTransientState State { get; init; }
+
+        /// <summary>当前字段的 Binding；容器/复合 Drawer 可用它读取 Depth 或结构化子绑定。</summary>
+        public IPropertyBinding? Binding { get; init; }
+
+        /// <summary>当前 Host；容器 Drawer 借此把子字段递归回统一的行外壳/协调器，而不是另写一套控件。</summary>
+        public PropertyFieldHost? Host { get; init; }
     }
 
     /// <summary>纯控件抽屉：只画控件、算值与聚合手势，不写模型、不压撤销栈。</summary>

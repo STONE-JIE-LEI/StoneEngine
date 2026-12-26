@@ -162,6 +162,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         public string? CallbackCandidateKind { get; init; }
         public string? HostComponentTypeKey { get; init; }
 
+        /// <summary>解析后的宿主 CLR 类型（组件或节点类型）；RenderLayer 过滤与嵌套子字段复用。</summary>
+        public Type? HostComponentType { get; init; }
+
         public IReadOnlyList<PropertyChoice>? Choices { get; init; }
         public Type? EnumType { get; init; }
         public string? CustomDrawerKey { get; init; }
@@ -230,5 +233,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>DialogInline 的固定标签列宽（0 = 仅 SameLine，由控件用 ExplicitControlWidth）。</summary>
         public float LabelWidth { get; init; }
+
+        /// <summary>自检/取证用：强制展开容器折叠头（产品默认 false，保持旧“默认收起”行为）。</summary>
+        public bool ForceOpen { get; init; }
     }
 }

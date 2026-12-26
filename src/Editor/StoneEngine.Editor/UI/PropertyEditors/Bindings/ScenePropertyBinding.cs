@@ -19,7 +19,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
     /// ApplyPropertySilent，绝不直接写文档 JSON 或 PropertyInfo.SetValue，确保模板覆盖、
     /// live Setter、SyncProperties、播放态保护与实况同步全部保留。
     /// </summary>
-    public sealed class ScenePropertyBinding : PropertyBindingBase, ITemplateRevertibleBinding
+    public sealed class ScenePropertyBinding : PropertyBindingBase, ITemplateRevertibleBinding,
+        ISequencePropertyBinding, INestedPropertyBinding
     {
         private readonly EditorApp _app;
         private readonly SceneNodeData _node;
@@ -27,6 +28,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         private readonly ScenePropertyInfo _info;
         private readonly bool _locked;
         private readonly PropertyFieldDescriptor _descriptor;
+        private readonly Type? _hostComponentType;
 
         public ScenePropertyBinding(
             EditorApp app,
@@ -42,12 +44,14 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             _info = info ?? throw new ArgumentNullException(nameof(info));
             _locked = locked;
             CommitPolicy = commitPolicy;
+            _hostComponentType = app.ResolvePropertyHostType(node.Guid, comp.Type);
             _descriptor = BuildDescriptor(app, node, comp, info, locked);
         }
 
         public override PropertyFieldDescriptor Descriptor => _descriptor;
         public override FieldCommitPolicy CommitPolicy { get; set; }
         public override string StateTargetKey => $"{_node.Guid:N}/{_comp.Type}";
+        internal Type? HostComponentType => _hostComponentType;
 
         public bool IsOverridden => _app.IsTemplateOverride(_node, _comp.Type, _info.Name);
         public string? OverrideTooltip => "把该属性还原为模板里的值（会移除这条覆盖，可撤销）";
@@ -55,20 +59,12 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         public void RevertOverride() => _app.RevertTemplateOverride(_node, _comp.Type, _info.Name);
 
         /// <summary>
-        /// 直通范围：标量/枚举/Flags/颜色/向量/尺寸/矩形与资产引用，以及任意只读属性。
-        /// RenderLayer、容器/嵌套、Quaternion 仍由 Inspector 旧分支接管，避免在本阶段改变其交互。
+        /// 全部受 [SceneProperty] 支持的场景值均可直通共享字段；不支持的类型由 ReadOnlyFallbackDrawer
+        /// 给原提示。保留此方法供面板/测试判断是否需要旧分支（现在恒为 true）。
         /// </summary>
         public static bool CanBind(ScenePropertyInfo info, bool locked)
         {
-            Type t = Nullable.GetUnderlyingType(info.PropertyType) ?? info.PropertyType;
-            if (!info.CanWriteEffective || locked) return true;
-            if (t == typeof(bool) || t == typeof(int) || t == typeof(long) || t == typeof(float)
-                || t == typeof(double)) return true;
-            if (t == typeof(string)) return true;
-            if (t.IsEnum) return true;
-            if (t == typeof(XnaColor) || t == typeof(XnaVector2) || t == typeof(XnaVector3)
-                || t == typeof(Size2) || t == typeof(Size2F) || t == typeof(XnaRectangle)) return true;
-            return false;
+            return info != null;
         }
 
         /// <summary>Inspector 行的视觉参数（逐项保持旧 DrawProperty 的 flags/格式/步进/宽度）。</summary>
@@ -128,7 +124,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 ResolveNumericRange(app, node.Guid, info, out min, out max);
 
             bool readOnly = !info.CanWriteEffective || locked;
-            (PropertyFieldKind kind, string? customKey) = ClassifyType(t, info);
+            (PropertyFieldKind kind, string? customKey) = ClassifyType(t, info.AssetType);
             bool isNullable = nullable != null;
             bool isEnabled = EvaluateEnabledWhen(app, node, comp, info.EnabledWhen);
 
@@ -159,13 +155,14 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                     ? info.AssetType.ToString()
                     : null,
                 HostComponentTypeKey = comp.Type,
+                HostComponentType = app.ResolvePropertyHostType(node.Guid, comp.Type),
                 Choices = null,
                 EnumType = t.IsEnum ? t : null,
                 CustomDrawerKey = customKey,
             };
         }
 
-        private static (PropertyFieldKind Kind, string? CustomKey) ClassifyType(Type t, ScenePropertyInfo info)
+        internal static (PropertyFieldKind Kind, string? CustomKey) ClassifyType(Type t, ScenePropertyAssetType assetType)
         {
             if (t == typeof(bool)) return (PropertyFieldKind.Bool, null);
             if (t == typeof(int)) return (PropertyFieldKind.Int, null);
@@ -173,7 +170,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             if (t == typeof(float)) return (PropertyFieldKind.Float, null);
             if (t == typeof(double)) return (PropertyFieldKind.Double, null);
             if (t == typeof(string))
-                return info.AssetType == ScenePropertyAssetType.None
+                return assetType == ScenePropertyAssetType.None
                     ? (PropertyFieldKind.String, null)
                     : (PropertyFieldKind.Asset, null);
             if (t.IsEnum)
@@ -189,6 +186,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             if (t == typeof(XnaRectangle)) return (PropertyFieldKind.Rectangle, null);
             if (t.FullName == "StoneEngine.Rendering.RenderLayer")
                 return (PropertyFieldKind.Custom, "custom.renderlayer");
+            if (t == typeof(Quaternion))
+                return (PropertyFieldKind.Custom, "custom.quaternion");
 
             if (ScenePropertyReflection.ClassifyPropertyType(t, out Type? elementType, out _))
             {
@@ -244,6 +243,58 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         }
 
         public override void NotifyDirty() { }
+
+        // ==================== 容器/嵌套：根 Binding 实现同一组递归 API ====================
+
+        public int Depth => 0;
+        public bool IsNull => ReadRootValue() == null;
+        public int Count => SceneCompositeOps.Count(this, Array.Empty<ScenePathPart>());
+
+        public IReadOnlyList<IPropertyBinding> GetElementBindings()
+            => SceneCompositeOps.BuildElements(this, Array.Empty<ScenePathPart>(), _info.PropertyType, 0,
+                _descriptor.Key, _descriptor.Label);
+
+        public bool AddElement()
+            => SceneCompositeOps.AddElement(this, Array.Empty<ScenePathPart>(), _info.PropertyType);
+
+        public bool RemoveElement(int index)
+            => SceneCompositeOps.RemoveElement(this, Array.Empty<ScenePathPart>(), _info.PropertyType, index);
+
+        public string? GetElementActionLabel(int index)
+            => SceneCompositeOps.ElementActionLabel(this, Array.Empty<ScenePathPart>(), _info.PropertyType);
+
+        public void RunElementAction(int index)
+        {
+            if (GetElementActionLabel(index) != null)
+                _app.RequestParticleEditor(_node.Guid, index);
+        }
+
+        public bool CreateInstance()
+            => SceneCompositeOps.CreateInstance(this, Array.Empty<ScenePathPart>(), _info.PropertyType);
+
+        public IReadOnlyList<IPropertyBinding> GetMemberBindings()
+            => SceneCompositeOps.BuildMembers(this, Array.Empty<ScenePathPart>(), _info.PropertyType, 0,
+                _descriptor.Key, _descriptor.Label);
+
+        internal object? ReadRootValue() => _app.GetProperty(_node.Guid, _comp.Type, _info.Name);
+
+        internal object? SnapshotRootValue(object? value)
+        {
+            if (value == null) return null;
+            try
+            {
+                System.Text.Json.JsonElement? json = SceneAssetSerializer.ValueToJson(value, _info.PropertyType);
+                if (json.HasValue) return SceneAssetSerializer.ValueToClr(json, _info.PropertyType);
+            }
+            catch { /* 回退基类 */ }
+            return base.SnapshotValue(value);
+        }
+
+        internal void WriteRootValue(object? value, bool silent)
+        {
+            if (silent) _app.ApplyPropertySilent(_node.Guid, _comp.Type, _info.Name, value);
+            else _app.SetProperty(_node.Guid, _comp.Type, _info.Name, value);
+        }
 
         /// <summary>与 InspectorPanel.EvaluateEnabledWhen 原实现逐行等价，供 Binding/旧分支共用。</summary>
         public static bool EvaluateEnabledWhen(EditorApp app, SceneNodeData node, SceneComponentData comp, string? expr)

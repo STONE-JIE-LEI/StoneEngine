@@ -1,6 +1,7 @@
 using System.Globalization;
 using StoneEngine.Core;
 using StoneEngine.Editor.UI.PropertyEditors;
+using StoneEngine.Rendering;
 using StoneEngine.Script;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaRectangle = Microsoft.Xna.Framework.Rectangle;
@@ -373,7 +374,11 @@ namespace StoneEngine.ConsoleVerify
               && registry.ResolveKey(Desc(PropertyFieldKind.Bool)) == "builtin.bool"
               && registry.ResolveKey(Desc(PropertyFieldKind.Asset, typeof(string))) == "builtin.asset"
               && registry.ResolveKey(Desc(PropertyFieldKind.Color, typeof(Microsoft.Xna.Framework.Color))) == "builtin.color"
-              && registry.ResolveKey(Desc(PropertyFieldKind.Vector2, typeof(Microsoft.Xna.Framework.Vector2))) == "builtin.vector2",
+              && registry.ResolveKey(Desc(PropertyFieldKind.Vector2, typeof(Microsoft.Xna.Framework.Vector2))) == "builtin.vector2"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Sequence, typeof(List<XnaVector2>))) == "builtin.sequence"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Nested, typeof(SampleNested))) == "builtin.nested"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(RenderLayer), customKey: "custom.renderlayer")) == "custom.renderlayer"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(Microsoft.Xna.Framework.Quaternion), customKey: "custom.quaternion")) == "custom.quaternion",
                 "PF-REG-01 built-ins resolve by Kind");
 
             c(registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(DummyValue))) == "builtin.fallback",
@@ -495,6 +500,9 @@ namespace StoneEngine.ConsoleVerify
 
             [SceneProperty(Label = "Rotation")]
             public Microsoft.Xna.Framework.Quaternion Rotation { get; set; }
+
+            [SceneProperty(Label = "Layer")]
+            public RenderLayer Layer { get; set; } = RenderLayer.Default;
         }
 
         private sealed class ListHolderBinding : PropertyBindingBase
@@ -542,10 +550,11 @@ namespace StoneEngine.ConsoleVerify
                 "PF-BIND-03 CanBind accepts scalar/enum/flags/color/vector/size/rectangle");
             c(ScenePropertyBinding.CanBind(props["Texture"], false)
               && ScenePropertyBinding.CanBind(props["TileMap"], false)
-              && !ScenePropertyBinding.CanBind(props["Offsets"], false)
-              && !ScenePropertyBinding.CanBind(props["Nested"], false)
-              && !ScenePropertyBinding.CanBind(props["Rotation"], false),
-                "PF-BIND-04 assets are routed to AssetReferenceField while sequence/nested/Quaternion stay legacy");
+              && ScenePropertyBinding.CanBind(props["Offsets"], false)
+              && ScenePropertyBinding.CanBind(props["Nested"], false)
+              && ScenePropertyBinding.CanBind(props["Rotation"], false)
+              && ScenePropertyBinding.CanBind(props["Layer"], false),
+                "PF-BIND-04 assets, sequences, nested objects, Quaternion and RenderLayer all bind through the shared host");
             c(ScenePropertyBinding.CanBind(props["Texture"], true)
               && ScenePropertyBinding.CanBind(props["Offsets"], true)
               && ScenePropertyBinding.CanBind(props["Nested"], true),

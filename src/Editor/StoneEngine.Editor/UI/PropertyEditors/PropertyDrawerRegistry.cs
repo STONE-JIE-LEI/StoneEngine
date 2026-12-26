@@ -51,6 +51,10 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             Register(new VectorField("builtin.size2f"));
             Register(new VectorField("builtin.rectangle"));
             Register(new ColorField());
+            Register(new SequenceField());
+            Register(new NestedObjectField());
+            Register(new RenderLayerField());
+            Register(new QuaternionField());
         }
 
         public void Register(IPropertyFieldDrawer drawer)

@@ -43,6 +43,7 @@
     <Compile Remove="EditorApp.SceneStampSelfCheck.cs" />
     <Compile Remove="EditorApp.TabsSelfCheck.cs" />
     <Compile Remove="EditorApp.TemplatesSelfCheck.cs" />
+    <Compile Remove="EditorApp.PropertyFieldsSelfCheck.cs" />
   </ItemGroup>
 
   <ItemGroup>

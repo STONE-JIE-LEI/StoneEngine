@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Xna.Framework;
+using StoneEngine.Core;
+using StoneEngine.Editor.UI.PropertyEditors;
+using StoneEngine.Physics;
+using StoneEngine.Rendering.Text;
+using StoneEngine.SceneAssets;
+
+namespace StoneEngine.Editor
+{
+    public partial class EditorApp
+    {
+        /// <summary>
+        /// 真实 EditorApp 上的容器/嵌套绑定回归：在 TrackEditor 探针节点上追加 Text 与 RigidBody2D，
+        /// 用真实 ScenePropertyBinding + 子 Binding 改值、增删元素、Undo/Redo；同时给自检截图提供
+        /// 可渲染的嵌套对象（Text.Effects）与序列（RigidBody2D.PolygonVertices）字段。
+        /// 只在独立 SelfCheck 工程编译（产品 csproj 已 Compile Remove）。
+        /// </summary>
+        private void SelfCheckPropertyFields(SceneNodeData probe)
+        {
+            string textKey = SceneComponentRegistry.DefaultKey(typeof(StoneEngine.Rendering.Text.Text));
+            string rbKey = SceneComponentRegistry.DefaultKey(typeof(RigidBody2D));
+            if (!AddComponent(probe.Guid, textKey)) throw new Exception("[SelfCheck] 属性字段探针：无法添加 Text");
+            if (!AddComponent(probe.Guid, rbKey)) throw new Exception("[SelfCheck] 属性字段探针：无法添加 RigidBody2D");
+
+            SetProperty(probe.Guid, textKey, "Value", "属性字段容器探针");
+            // 保持所有特效开关默认关闭：这里只为验证嵌套字段读写，不引入描边/阴影的渲染路径。
+            var effectsInit = new TextEffects { OutlineThickness = 2f };
+            SetProperty(probe.Guid, textKey, "Effects", effectsInit);
+            SetProperty(probe.Guid, rbKey, "PolygonVertices", new List<Vector2>
+            {
+                new(0, 0), new(32, 0), new(32, 32),
+            });
+
+            SceneComponentData textComp = probe.Components.First(c => c.Type == textKey);
+            ScenePropertyInfo effectsInfo = ScenePropertyReflection.GetProperties(typeof(StoneEngine.Rendering.Text.Text))
+                .First(p => p.Name == "Effects");
+            var nested = new ScenePropertyBinding(this, probe, textComp, effectsInfo);
+            if (nested.IsNull) throw new Exception("[SelfCheck] 属性字段探针：Text.Effects 不应为 null");
+            IReadOnlyList<IPropertyBinding> members = nested.GetMemberBindings();
+            IPropertyBinding thicknessMember = members.FirstOrDefault(m => m.Descriptor.Key.EndsWith(".OutlineThickness", StringComparison.Ordinal))
+                ?? throw new Exception("[SelfCheck] 属性字段探针：缺少 Effects.OutlineThickness 成员 Binding");
+            object? beforeThickness = thicknessMember.GetValue();
+            if (beforeThickness is not float startThickness || Math.Abs(startThickness - 2f) > 1e-4f)
+                throw new Exception($"[SelfCheck] 属性字段探针：Effects 初值异常 {beforeThickness}");
+
+            int undoBeforeNested = Commands.UndoLabels.Count;
+            thicknessMember.ExecuteCommitted(beforeThickness, 3.5f, "test");
+            if (Commands.UndoLabels.Count != undoBeforeNested + 1)
+                throw new Exception("[SelfCheck] 属性字段探针：嵌套成员写入未生成恰好 1 条撤销");
+            object? afterEffects = GetProperty(probe.Guid, textKey, "Effects");
+            ScenePropertyInfo outlineInfo = ScenePropertyReflection.GetProperties(typeof(TextEffects))
+                .First(p => p.Name == "OutlineThickness");
+            float afterThickness = Convert.ToSingle(ScenePropertyReflection.GetValue(afterEffects!, outlineInfo));
+            if (Math.Abs(afterThickness - 3.5f) > 1e-4f)
+                throw new Exception($"[SelfCheck] 属性字段探针：嵌套成员未落盘（{afterThickness}）");
+            Commands.Undo();
+            object? undoneEffects = GetProperty(probe.Guid, textKey, "Effects");
+            float undoneThickness = Convert.ToSingle(ScenePropertyReflection.GetValue(undoneEffects!, outlineInfo));
+            if (Math.Abs(undoneThickness - 2f) > 1e-4f)
+                throw new Exception($"[SelfCheck] 属性字段探针：嵌套成员 Undo 未回退（{undoneThickness}）");
+            Commands.Redo();
+            object? redoneEffects = GetProperty(probe.Guid, textKey, "Effects");
+            float redoneThickness = Convert.ToSingle(ScenePropertyReflection.GetValue(redoneEffects!, outlineInfo));
+            if (Math.Abs(redoneThickness - 3.5f) > 1e-4f)
+                throw new Exception($"[SelfCheck] 属性字段探针：嵌套成员 Redo 未恢复（{redoneThickness}）");
+            Console.WriteLine($"[SelfCheck] 属性字段嵌套绑定 PASS：Effects.OutlineThickness {startThickness:0.##}→{afterThickness:0.##}，一次 Undo 回退 / Redo 恢复（成员 {members.Count} 个）");
+
+            // 值类型嵌套（Text.RenderConfiguration 是 struct）：修改内层 Sampler 后必须写回外层 Text。
+            ScenePropertyInfo renderConfigInfo = ScenePropertyReflection.GetProperties(typeof(StoneEngine.Rendering.Text.Text))
+                .First(p => p.Name == "RenderConfiguration");
+            var renderConfigBinding = new ScenePropertyBinding(this, probe, textComp, renderConfigInfo);
+            IPropertyBinding samplerMember = renderConfigBinding.GetMemberBindings()
+                .FirstOrDefault(m => m.Descriptor.Key.EndsWith(".Sampler", StringComparison.Ordinal))
+                ?? throw new Exception("[SelfCheck] 属性字段探针：缺少 RenderConfiguration.Sampler 成员 Binding");
+            object? beforeSampler = samplerMember.GetValue();
+            object newSampler = beforeSampler is TextRenderConfiguration.SamplerPreset.PointClamp
+                ? TextRenderConfiguration.SamplerPreset.LinearWrap
+                : TextRenderConfiguration.SamplerPreset.PointClamp;
+            samplerMember.ExecuteCommitted(beforeSampler, newSampler, "test");
+            object? afterConfig = GetProperty(probe.Guid, textKey, "RenderConfiguration");
+            if (afterConfig is not TextRenderConfiguration configAfter)
+                throw new Exception("[SelfCheck] 属性字段探针：RenderConfiguration 读回类型异常");
+            if (!Equals(configAfter.Sampler, newSampler))
+                throw new Exception($"[SelfCheck] 属性字段探针：嵌套 struct 成员未写回外层（Sampler={configAfter.Sampler}）");
+            Commands.Undo();
+            object? undoneConfig = GetProperty(probe.Guid, textKey, "RenderConfiguration");
+            if (undoneConfig is not TextRenderConfiguration configUndo)
+                throw new Exception("[SelfCheck] 属性字段探针：Undo 后 RenderConfiguration 类型异常");
+            if (!Equals(configUndo.Sampler, beforeSampler))
+                throw new Exception($"[SelfCheck] 属性字段探针：嵌套 struct 成员 Undo 未回退（Sampler={configUndo.Sampler}）");
+            Commands.Redo();
+            object? redoneConfig = GetProperty(probe.Guid, textKey, "RenderConfiguration");
+            if (redoneConfig is not TextRenderConfiguration configRedo || !Equals(configRedo.Sampler, newSampler))
+                throw new Exception("[SelfCheck] 属性字段探针：嵌套 struct 成员 Redo 未恢复");
+            Console.WriteLine($"[SelfCheck] 属性字段嵌套结构体 PASS：Text.RenderConfiguration.Sampler {beforeSampler}→{newSampler} 写回外层并支持 Undo/Redo");
+
+            // 该探针节点随后还要进入 TrackEditor 冒烟的真实渲染；Text 在 TrackEditor 预览组合下会触发
+            // RenderManager 既有的 Camera 断言（与本组件无关），绑定断言完成后移除，保留 RigidBody2D
+            // 作为真实渲染帧里的序列容器探针。
+            RemoveComponent(probe.Guid, textKey);
+
+            SceneComponentData rbComp = probe.Components.First(c => c.Type == rbKey);
+            ScenePropertyInfo verticesInfo = ScenePropertyReflection.GetProperties(typeof(RigidBody2D))
+                .First(p => p.Name == "PolygonVertices");
+            var sequence = new ScenePropertyBinding(this, probe, rbComp, verticesInfo);
+            if (sequence.Count != 3) throw new Exception($"[SelfCheck] 属性字段探针：PolygonVertices 初值数 {sequence.Count} != 3");
+            IReadOnlyList<IPropertyBinding> elements = sequence.GetElementBindings();
+            if (elements.Count != 3) throw new Exception("[SelfCheck] 属性字段探针：元素子 Binding 数量 != 3");
+            object? beforeVector = elements[0].GetValue();
+            int undoBeforeVector = Commands.UndoLabels.Count;
+            elements[0].ExecuteCommitted(beforeVector, new Vector2(10f, 11f), "test");
+            if (Commands.UndoLabels.Count != undoBeforeVector + 1)
+                throw new Exception("[SelfCheck] 属性字段探针：序列元素写入未生成恰好 1 条撤销");
+            var vectors = GetProperty(probe.Guid, rbKey, "PolygonVertices") as List<Vector2>;
+            if (vectors == null || vectors.Count != 3 || vectors[0] != new Vector2(10f, 11f))
+                throw new Exception("[SelfCheck] 属性字段探针：序列元素未落盘");
+            Commands.Undo();
+            vectors = GetProperty(probe.Guid, rbKey, "PolygonVertices") as List<Vector2>;
+            if (vectors == null || vectors[0] != new Vector2(0f, 0f))
+                throw new Exception("[SelfCheck] 属性字段探针：序列元素 Undo 未回退");
+            Commands.Redo();
+            Console.WriteLine("[SelfCheck] 属性字段序列元素 PASS：PolygonVertices[0] 修改落盘 + 单条 Undo/Redo，根列表类型仍为 List<Vector2>");
+
+            // AddElement / RemoveElement 各自一条顶层撤销命令。
+            int undoBeforeAdd = Commands.UndoLabels.Count;
+            if (!sequence.AddElement() || sequence.Count != 4 || Commands.UndoLabels.Count != undoBeforeAdd + 1)
+                throw new Exception($"[SelfCheck] 属性字段探针：序列 AddElement 异常（count={sequence.Count}）");
+            Commands.Undo();
+            if (sequence.Count != 3) throw new Exception($"[SelfCheck] 属性字段探针：AddElement Undo 后数量 != 3");
+            int undoBeforeRemove = Commands.UndoLabels.Count;
+            if (!sequence.RemoveElement(1) || sequence.Count != 2 || Commands.UndoLabels.Count != undoBeforeRemove + 1)
+                throw new Exception($"[SelfCheck] 属性字段探针：序列 RemoveElement 异常（count={sequence.Count}）");
+            Commands.Undo();
+            if (sequence.Count != 3) throw new Exception("[SelfCheck] 属性字段探针：RemoveElement Undo 后数量 != 3");
+            Commands.Redo();
+            if (sequence.Count != 2) throw new Exception("[SelfCheck] 属性字段探针：RemoveElement Redo 后数量 != 2");
+            Console.WriteLine("[SelfCheck] 属性字段序列增删 PASS：Add/Remove 各 1 条顶层撤销，Undo/Redo 后类型/数量一致");
+        }
+    }
+}
