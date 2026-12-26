@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -1721,6 +1721,62 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Spacing();
         }
 
+        private void DrawSchemaAsset(GuiNodeData node, GuiPropertyDef def)
+        {
+            var choices = new List<PropertyChoice> { new(string.Empty, "（无）") };
+            bool withDimensions = string.Equals(def.Key, "image", StringComparison.Ordinal);
+            foreach (string texture in ListTextureAssets())
+            {
+                string label = texture;
+                if (withDimensions)
+                {
+                    Microsoft.Xna.Framework.Graphics.Texture2D? picked = _app.ResolveGuiTexture(texture);
+                    if (picked != null) label += $"  ({picked.Width}×{picked.Height})";
+                }
+                choices.Add(new PropertyChoice(texture, label));
+            }
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice,
+                Choices = choices,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.GetValue(node, def, LiveGuiControl(node)),
+                v => GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node),
+                    _app.ResolveGuiTexture),
+                "修改 " + def.Label, commitPolicy: FieldCommitPolicy.ExecuteImmediate,
+                commitStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ExplicitControlWidth = -1f,
+                EmptyChoiceLabel = "（无）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            // 图片类资产：下拉下方给缩略图（等比缩到 max 120×90），悬停显示真实尺寸。
+            string current = GuiPropertySchema.GetValue(node, def, LiveGuiControl(node));
+            if (IsImageAssetKey(def.Key) && !string.IsNullOrEmpty(current))
+            {
+                Microsoft.Xna.Framework.Graphics.Texture2D? preview = _app.ResolveGuiTexture(current);
+                nint handle = _app.GetTextureHandle(current);
+                if (preview != null && handle != 0)
+                {
+                    float scale = MathF.Min(1f, MathF.Min(120f / Math.Max(1, preview.Width),
+                        90f / Math.Max(1, preview.Height)));
+                    ImGuiNET.ImGui.Image(handle, new System.Numerics.Vector2(
+                        Math.Max(1f, preview.Width * scale), Math.Max(1f, preview.Height * scale)));
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip($"{current}   {preview.Width}×{preview.Height}");
+                }
+            }
+            ImGuiNET.ImGui.Spacing();
+        }
+
         private void DrawSchemaTemplate(GuiNodeData node, GuiPropertyDef def)
         {
             var choices = new List<PropertyChoice> { new(string.Empty, "（无）") };
@@ -1857,63 +1913,7 @@ namespace StoneEngine.Editor.UI
                 }
                 case GuiPropertyKind.Asset:
                 {
-                    FieldLabel(def.Label);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    List<string> textures = ListTextureAssets().ToList();
-                    string display = string.IsNullOrEmpty(current) ? "（无）" : current;
-                    // 图片类资产顺带显示像素尺寸（选图时判断是否够用，省去打开图片查看器）。
-                    if (string.Equals(def.Key, "image", StringComparison.Ordinal)
-                        && !string.IsNullOrEmpty(current))
-                    {
-                        Microsoft.Xna.Framework.Graphics.Texture2D? picked = _app.ResolveGuiTexture(current);
-                        if (picked != null) display += $"  ({picked.Width}×{picked.Height})";
-                    }
-                    if (ImGuiNET.ImGui.BeginCombo("##" + key, display))
-                    {
-                        void Choose(string? value)
-                        {
-                            string after = value ?? string.Empty;
-                            if (string.Equals(after, current, StringComparison.Ordinal)) return;
-                            // ★ 必须走 SetValueAndApply：SetValue 只删/写资产键，
-                            //   「（无）」= 空值会把键删掉 ⇒ ApplyAll 只遍历存在的键 ⇒ 活控件**保留旧纹理**
-                            //   （用户报障：背景图片切 None 不刷新）。SetValueAndApply 对空值走 def.Reset
-                            //   / Asset 的显式 apply，能把控件上的旧值真正清掉。
-                            GuiPropertySchema.SetValueAndApply(node, def, after, LiveGuiControl(node),
-                                _app.ResolveGuiTexture);
-                            _session.Commands.Push(new GuiValueCommand<string>("修改 " + def.Label, current, after,
-                                v => GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node),
-                                    _app.ResolveGuiTexture)));
-                            _session.NotifyProperties($"修改 {def.Label}");
-                        }
-
-                        if (ImGuiNET.ImGui.Selectable("（无）###asset_none", string.IsNullOrEmpty(current)))
-                            Choose(string.Empty);
-                        foreach (string texture in textures)
-                        {
-                            bool selected = string.Equals(texture, current, StringComparison.Ordinal);
-                            if (ImGuiNET.ImGui.Selectable(texture + "###asset_" + texture, selected))
-                                Choose(texture);
-                        }
-                        if (textures.Count == 0)
-                            ImGuiNET.ImGui.TextDisabled("Content 里没有可用纹理");
-                        ImGuiNET.ImGui.EndCombo();
-                    }
-                    // 图片类资产：下拉下方给缩略图（等比缩到 max 120×90），悬停显示真实尺寸。
-                    if (IsImageAssetKey(def.Key) && !string.IsNullOrEmpty(current))
-                    {
-                        Microsoft.Xna.Framework.Graphics.Texture2D? preview = _app.ResolveGuiTexture(current);
-                        nint handle = _app.GetTextureHandle(current);
-                        if (preview != null && handle != 0)
-                        {
-                            float scale = MathF.Min(1f, MathF.Min(120f / Math.Max(1, preview.Width),
-                                90f / Math.Max(1, preview.Height)));
-                            ImGuiNET.ImGui.Image(handle, new System.Numerics.Vector2(
-                                Math.Max(1f, preview.Width * scale), Math.Max(1f, preview.Height * scale)));
-                            if (ImGuiNET.ImGui.IsItemHovered())
-                                ImGuiNET.ImGui.SetTooltip($"{current}   {preview.Width}×{preview.Height}");
-                        }
-                    }
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaAsset(node, def);
                     break;
                 }
                 case GuiPropertyKind.Template:
