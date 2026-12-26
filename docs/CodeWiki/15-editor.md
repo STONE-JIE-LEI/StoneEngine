@@ -25,6 +25,25 @@ src/Editor/StoneEngine.Editor/
 组件属性可编辑性由引擎侧 `[SceneProperty]` 标注驱动（Inspector 与 SceneAssets 共用
 `ScenePropertyReflection`）。首波标注：`Transform`（Position/Scale）、`Sprite`、`Text`、`Camera2D`。
 
+### 通用属性字段组件（`UI/PropertyEditors/`，2026-12-26 起）
+
+Inspector 与引擎设置面板的通用属性行已从各自的面板大文件中抽出，按三层组织（完整方案与边界见
+[38-editor-property-editors-handoff.md](38-editor-property-editors-handoff.md)）：
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 面板编排 | `InspectorPanel` / `EngineSettingsPanel` | 选字段、排序、组件/分类外壳；只调用 `PropertyFieldHost`，不再为已迁移类型手写裸 ImGui 控件 |
+| 协调层 | `PropertyFieldHost` / `PropertyRowChrome` / `PropertyEditCoordinator` / `PropertyDrawerRegistry` / `FieldStateStore` | 行标签、`(?)`、EnabledWhen 禁用、模板 `[覆盖]/还原`、Nullable 清除、只读文本、PushID、逐字段异常隔离、三种提交策略与瞬态草稿分桶 |
+| 纯控件与适配 | `Fields/*`、`Bindings/*`、`EditorPropertyEditorServices` | Drawer 只画 ImGui 并返回 `PropertyFieldResult(Value, ValueChanged, Phase, GestureEnded)`；Binding 把读写/快照/撤销接回 `EditorApp.GetProperty/SetProperty/ApplyPropertySilent` 或 `EngineSettingsApplier` |
+
+落地状态（2026-12-26，分支 `feat/editor-property-fields`）：
+
+- **已迁移**：Inspector 与 EngineSettings 的 `float`/`double`/`int`/`long`/`bool`/`string`、普通枚举与 `[Flags]`、`Color`、`Vector2/3`、`Size2/Size2F`、`Rectangle`、只读文本、Nullable 清除、`EnabledWhen`、模板覆盖 `[覆盖]/还原`；Inspector 资产引用（纹理/音频/视频/TileMap/Json/Font/Script/回调等）走 `AssetReferenceField`。
+- **仍走旧分支**：RenderLayer、容器/嵌套、`Quaternion` 目前仍由 `InspectorPanel.DrawPropertyLegacy` 绘制（集合与嵌套仍可用）；GUI schema/Overrides、粒子曲线/渐变、PPEF、Canvas、Graph/Theme/Track/Anim 面板尚未迁移。
+- **共同约束**：纯控件不得引用 `EditorApp`/`Commands`/`SceneNodeData`；场景写入一律经 Binding；`BeginDisabled`/`BeginCombo`/`BeginChild` 等全部 `try/finally` 配对；撤销快照必须深拷贝；字段草稿按 `scope + 稳定目标 + 字段` 分桶。
+- **扩展方式**：新值类型实现 `IPropertyFieldDrawer` 并注册进 `PropertyDrawerRegistry`（或按 `ValueType` / `Descriptor.CustomDrawerKey`）；新存储实现 `IPropertyBinding`（可继承 `PropertyBindingBase` 或使用 `DelegatePropertyBinding<T>`）。面板差异放 `PropertyFieldOptions`，不要写进控件。
+- **已知行为差异**：缺失资产引用现在显示为 `原值 [!] 未找到` 的只读占位（不再伪装成「（无）」）；`EnabledWhen` 禁用态下模板「还原」按钮保持可点，且 `BeginDisabled` 一定配对；`long` 输入用跨帧文本草稿，允许输入中间态；`ToIntBound` 修复了 `double.MaxValue` 转 `int` 溢出。其余视觉/提交时机由截图与自检对照。
+
 ## 组件接入的完整链路（★ 改这里之前先读）
 
 「一个组件在编辑器里能用」需要同时穿过五层，**断一层用户就看不到它，而且往往没有任何提示**：
@@ -35,7 +54,7 @@ src/Editor/StoneEngine.Editor/
 | ② 注册表扫描 | `EditorApp.OnInitialize` 的 `Registry.ScanAssembly(...)` | **当前覆盖 10 个程序集**；漏扫一个，该模块的组件在「添加组件」里整块消失 |
 | ③ 可实例化 | `SceneComponentRegistry.Register` | 要求 **public 无参构造 + 非抽象**（引擎约定：组件应有无参构造以适配 `AddComponent<T>`） |
 | ④ 属性可读 | `[SceneProperty]` 标注 | **未标注的属性完全不进检查器** |
-| ⑤ 值可编辑 | `InspectorPanel.DrawProperty` | 支持标量/enum/Vector2,3/Color/Rectangle/Quaternion/RenderLayer/string；暂不支持集合与嵌套 |
+| ⑤ 值可编辑 | `UI/PropertyEditors` + Inspector 旧专用分支 | 标量/enum/Flags/Vector2,3/Color/Size/Rectangle/string/资产引用已走共享字段；RenderLayer、Quaternion 与容器/嵌套（P2b 递归）暂由旧分支处理 |
 
 ③ 的失败方式是**静默跳过**，所以 `ScanAssembly(assembly, out List<Type> skipped)` 会把这类类型收集出来，
 编辑器启动时逐个记 `DebugLog.Warn`。自检里有一条断言专门盯这个（见下）。
@@ -161,8 +180,9 @@ src/Editor/StoneEngine.Editor/
 
 ## 属性值编辑控件（含 `[Flags]` 枚举多选）
 
-检查器三类入口 —— 组件属性、脚本字段、容器元素/嵌套成员 —— 共用同一个值编辑器
-`InspectorPanel.DrawEnumEditor`，按类型分派：
+检查器三类入口 —— 组件属性、脚本字段、容器元素/嵌套成员 —— 目前仍共用旧分支的
+`InspectorPanel.DrawEnumEditor` 做枚举分派；组件属性中已迁移的标量、枚举/Flags、向量、颜色、尺寸、矩形与资产引用
+则走上一节所述的 `PropertyFieldHost` / `DrawerRegistry`。下表描述整体支持矩阵（新旧路径覆盖的类型相同）：
 
 | 属性类型 | 控件 |
 |---|---|
@@ -170,8 +190,8 @@ src/Editor/StoneEngine.Editor/
 | `string` + `AssetType != None` | 工程资产下拉（纹理/音频/setmx/Json/Font/Script） |
 | 普通枚举 | 单选 Combo |
 | **`[Flags]` 枚举** | **弹出多选位列表（逐位 Checkbox）+ 全选/清空** |
-| `Vector2/3`·`Color`·`Rectangle`·`Quaternion`·`Size2(F)` | 分量控件 |
-| 容器 / 嵌套 | 递归展开（P2b） |
+| `Vector2/3`·`Color`·`Rectangle`·`Quaternion`·`Size2(F)` | 分量控件（`Quaternion` 仍是 Inspector 专用角度编辑） |
+| 容器 / 嵌套 | 递归展开（P2b，旧分支；共享 Drawer 迁移待续） |
 
 ### 为什么 `[Flags]` 必须单独一套控件
 

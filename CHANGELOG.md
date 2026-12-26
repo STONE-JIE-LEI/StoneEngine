@@ -57,6 +57,7 @@
 
 ### 变更
 
+- **编辑器通用属性编辑组件化（第一阶段）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用与引擎设置的通用属性行改走共享组件。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent` 或 `EngineSettingsApplier`。RenderLayer、容器/嵌套、Quaternion 及 GUI/粒子/PPEF/Canvas/Graph/Theme/Track/Anim 面板暂保留旧分支。
 - 脚本采用 C# 可见性与真实引擎类型直连通路；旧 `SE` 包装门面与 `ScriptBehaviour.StateMachine` 属性移除，状态机通过 `Get<AnimationStateMachineComponent>()` 访问。
 - `VideoPlayer` 改为抽象基类且不再注册为可添加组件；场景统一使用 `[UniqueComponent]` 的 `MediaPlayer`。
 - `build-info.json` 记录 `enabledModules`、`excludedModules`、`moduleCatalogVersion`；模块清单版本升到 `4`，构建缓存签名随之更新。
@@ -67,6 +68,7 @@
 ### 修复
 
 - **编辑器与渲染**
+  - 属性行外壳用 `try/finally` 配对 `BeginDisabled`：`EnabledWhen` 禁用态点模板「还原」不再残留禁用状态；资产引用缺失时显示 `原值 [!] 未找到` 占位且不自动改写存储值；共享 `ToIntBound` 修复 `double.MaxValue` 转 `int` 溢出。
   - 修复仅选中相机节点时重复绘制相机视锥框；保留 `CameraGizmo` 单一取景框。
   - 修复高分辨率几何节点放大锯齿、8× 拾取/选中框偏移，以及 Sprite 选中范围未按逻辑绘制尺寸计算的问题。
   - 修复灯光节点禁用后仍被强制启用、全灯禁用时图层消失/未透传上游纹理的问题；组件初始化不再覆盖显式 `Enabled=false`。

@@ -75,7 +75,7 @@ CodeWiki 从**原理、使用与验证**角度记录 StoneEngine 各子系统：
 
 | 编号 | 方案 |
 |---|---|
-| 38 | [Editor ImGui 通用属性编辑组件化交接方案（待实施）](38-editor-property-editors-handoff.md) |
+| 38 | [Editor ImGui 通用属性编辑组件化交接方案（第一阶段已实施，面板批次待续）](38-editor-property-editors-handoff.md) |
 
 ## 推荐阅读路径
 
