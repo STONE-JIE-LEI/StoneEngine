@@ -1,4 +1,4 @@
-﻿using ImGuiNET;
+using ImGuiNET;
 using Microsoft.Xna.Framework;
 using StoneEngine.Editor.UI;
 using StoneEngine.Editor.UI.PropertyEditors;
@@ -278,15 +278,42 @@ namespace StoneEngine.Editor.CanvasEdit
 
         private void DrawSnapSettings(EditorApp app)
         {
-            bool snap = app.Flags.CanvasSnapEnabled;
-            if (ImGuiNET.ImGui.Checkbox("启用吸附", ref snap)) app.Flags.CanvasSnapEnabled = snap;
+            var snapDesc = new PropertyFieldDescriptor
+            {
+                Key = "canvas.snap.enabled", Label = "启用吸附", ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var snapBinding = new DelegatePropertyBinding<bool>(
+                snapDesc, () => app.Flags.CanvasSnapEnabled,
+                v => app.Flags.CanvasSnapEnabled = v,
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Canvas/Snap/enabled");
+            _propertyFields!.Draw(snapBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                InlineCheckboxLabel = "启用吸附",
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
 
             DrawFloatRaw("网格步长（0 = 关闭）", () => app.Flags.CanvasGridStep, v => app.Flags.CanvasGridStep = v, 1f, 0f, 256f);
             DrawFloatRaw("吸附阈值（屏幕像素）", () => app.Flags.CanvasSnapThresholdPx, v => app.Flags.CanvasSnapThresholdPx = v, 0.5f, 1f, 64f);
 
-            bool showAnchors = app.Flags.ShowCanvasSnapAnchors;
-            if (ImGuiNET.ImGui.Checkbox("拖动时显示吸附锚点", ref showAnchors))
-                app.Flags.ShowCanvasSnapAnchors = showAnchors;
+            var anchorDesc = new PropertyFieldDescriptor
+            {
+                Key = "canvas.snap.anchors", Label = "拖动时显示吸附锚点", ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var anchorBinding = new DelegatePropertyBinding<bool>(
+                anchorDesc, () => app.Flags.ShowCanvasSnapAnchors,
+                v => app.Flags.ShowCanvasSnapAnchors = v,
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Canvas/Snap/anchors");
+            _propertyFields!.Draw(anchorBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                InlineCheckboxLabel = "拖动时显示吸附锚点",
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
 
             // 锚点种类收进一个弹窗：6 个复选框平铺会把面板占满，且它们是"一组状态"而非 6 个独立设置
             float anchorWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
@@ -931,14 +958,25 @@ namespace StoneEngine.Editor.CanvasEdit
         }
 
         /// <summary>无会话的简单数值控件（吸附参数用）。</summary>
-        private static void DrawFloatRaw(string label, Func<float> get, Action<float> set,
+        private void DrawFloatRaw(string label, Func<float> get, Action<float> set,
             float step, float min, float max)
         {
-            ImGuiNET.ImGui.TextDisabled(label);
-            float value = get();
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##raw_" + label, ref value, step, min, max))
-                set(value);
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "canvas.snap." + label, Label = label, ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float, Min = min, Max = max, Step = step,
+            };
+            var binding = new DelegatePropertyBinding<float>(
+                descriptor, get, set, commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Canvas/Snap/" + label);
+            _propertyFields!.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ExplicitControlWidth = -1f,
+                NumericStepOverride = step,
+                FormatOverride = "%.3f",
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
         }
 
         private void DrawVector(CanvasEditSession session, string label,
@@ -1135,24 +1173,47 @@ namespace StoneEngine.Editor.CanvasEdit
             ImGuiNET.ImGui.SeparatorText("九宫格");
             ImGuiNET.ImGui.TextDisabled("四边宽度（源纹理像素，0 = 该边不保留）");
 
-            int left = image.NineSlice.Left, top = image.NineSlice.Top, right = image.NineSlice.Right, bottom = image.NineSlice.Bottom;
-            bool changed = false;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("##nine_l", ref left, 0.5f, 0, 512)) changed = true;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("##nine_t", ref top, 0.5f, 0, 512)) changed = true;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("##nine_r", ref right, 0.5f, 0, 512)) changed = true;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("##nine_b", ref bottom, 0.5f, 0, 512)) changed = true;
-            if (changed)
+            void DrawEdge(string key)
             {
-                var border = new StoneEngine.Rendering.NineSliceBorder(left, top, right, bottom);
-                image.NineSlice = border;      // 即时预览
-                RememberNineSliceRule(session, image);
-                session.MarkDirty();
+                var descriptor = new PropertyFieldDescriptor
+                {
+                    Key = "canvas.nineSlice." + key, Label = string.Empty, ValueType = typeof(int),
+                    Kind = PropertyFieldKind.Int, Min = 0, Max = 512, Step = 0.5,
+                };
+                var binding = new CanvasPropertyBinding<int>(
+                    session, descriptor,
+                    () => key switch
+                    {
+                        "left" => image.NineSlice.Left,
+                        "top" => image.NineSlice.Top,
+                        "right" => image.NineSlice.Right,
+                        _ => image.NineSlice.Bottom,
+                    },
+                    v =>
+                    {
+                        StoneEngine.Rendering.NineSliceBorder b = image.NineSlice;
+                        image.NineSlice = key switch
+                        {
+                            "left" => new StoneEngine.Rendering.NineSliceBorder(v, b.Top, b.Right, b.Bottom),
+                            "top" => new StoneEngine.Rendering.NineSliceBorder(b.Left, v, b.Right, b.Bottom),
+                            "right" => new StoneEngine.Rendering.NineSliceBorder(b.Left, b.Top, v, b.Bottom),
+                            _ => new StoneEngine.Rendering.NineSliceBorder(b.Left, b.Top, b.Right, v),
+                        };
+                        RememberNineSliceRule(session, image);
+                    });
+                _propertyFields!.DrawValueOnly(binding, new PropertyFieldOptions
+                {
+                    RowStyle = FieldRowStyle.TableRowValueOnly,
+                    ExplicitControlWidth = -1f,
+                    NumericStepOverride = 0.5f,
+                    ShowClearButton = false, ShowRevertOverrideButton = false,
+                });
             }
-            TrackGesture(session);
+            // 四边沿用旧的满宽无标签 DragInt（0.5 步进、0..512）；各自手势只生成一条「拖拽图元」快照。
+            DrawEdge("left");
+            DrawEdge("top");
+            DrawEdge("right");
+            DrawEdge("bottom");
 
             // 中央填充：三个模式做成一行按钮（走统一流式布局）
             int mode = (int)image.NineSliceCenter;
