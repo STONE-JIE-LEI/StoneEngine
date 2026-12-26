@@ -34,9 +34,76 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             // 只读由 Host/RowChrome 用 FormatReadOnly 呈现；直接调用本 Drawer 时防御性返回，不改只读值。
             if (descriptor.IsReadOnly) return PropertyFieldResult.Unchanged;
 
-            return options.ColorLayout == ColorRowLayout.SwatchPopupRow
-                ? DrawSwatchPopup(in context, options, state)
-                : DrawDirectColorEdit(in context, options, state);
+            if (options.ColorLayout == ColorRowLayout.SwatchPopupRow)
+                return DrawSwatchPopup(in context, options, state);
+            if (options.ColorLayout == ColorRowLayout.SchemaDefaultFallback)
+                return DrawSchemaDefaultFallback(in context, options);
+            return DrawDirectColorEdit(in context, options, state);
+        }
+
+        /// <summary>
+        /// GUI schema 旧样式：空串 = 跟随默认；勾选「使用默认」写空串，取消后写当前生效色。
+        /// 覆盖态 ColorEdit4 连续预览 + 释放收手势，透明预设立即提交；与旧 Checkbox+TrackEdit 语义一致。
+        /// </summary>
+        private static PropertyFieldResult DrawSchemaDefaultFallback(
+            in PropertyFieldContext context, PropertyFieldOptions options)
+        {
+            PropertyFieldDescriptor descriptor = context.Descriptor;
+            string id = context.Id ?? string.Empty;
+            string current = context.Value as string ?? string.Empty;
+            bool useDefault = string.IsNullOrWhiteSpace(current);
+            XnaColor effective = useDefault
+                ? ToXnaColor(options.ResetValue, options)
+                : ToXnaColor(current, options);
+            Func<XnaColor, string> format = options.HexFormatter
+                ?? (c => PropertyValueConverter.ColorToHexRgba(c));
+
+            bool toggled = ImGuiNET.ImGui.Checkbox("使用默认##" + id, ref useDefault);
+            PropertyFieldResult result = toggled
+                ? PropertyFieldResult.Commit(useDefault ? string.Empty : format(effective))
+                : PropertyFieldResult.Unchanged;
+
+            if (useDefault)
+            {
+                NVector4 rgba = new(effective.R / 255f, effective.G / 255f, effective.B / 255f,
+                    effective.A / 255f);
+                ImGuiNET.ImGui.ColorButton("##" + id + "_default", rgba,
+                    ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf |
+                    ImGuiColorEditFlags.NoTooltip,
+                    new System.Numerics.Vector2(Math.Max(80f, ImGuiNET.ImGui.GetContentRegionAvail().X),
+                        ImGuiNET.ImGui.GetFrameHeight()));
+                if (ImGuiNET.ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGuiNET.ImGui.SetTooltip("跟随主题：" + format(effective));
+                return result;
+            }
+
+            NVector4 v4 = new(effective.R / 255f, effective.G / 255f, effective.B / 255f,
+                effective.A / 255f);
+            ImGuiNET.ImGui.SetNextItemWidth(-(20f + ImGuiNET.ImGui.GetStyle().ItemSpacing.X + 4f));
+            bool changed = ImGuiNET.ImGui.ColorEdit4("##" + id, ref v4,
+                ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf |
+                ImGuiColorEditFlags.NoInputs);
+            bool gestureEnded = ImGuiNET.ImGui.IsItemDeactivatedAfterEdit();
+            ImGuiNET.ImGui.SameLine();
+            if (EditorUiKit.TransparentSwatch(id, 20f))
+            {
+                var cleared = new XnaColor(
+                    (byte)Math.Clamp(v4.X * 255f, 0f, 255f),
+                    (byte)Math.Clamp(v4.Y * 255f, 0f, 255f),
+                    (byte)Math.Clamp(v4.Z * 255f, 0f, 255f), (byte)0);
+                return PropertyFieldResult.Commit(format(cleared));
+            }
+            if (changed)
+            {
+                var edited = new XnaColor(
+                    (byte)Math.Clamp(v4.X * 255f, 0f, 255f),
+                    (byte)Math.Clamp(v4.Y * 255f, 0f, 255f),
+                    (byte)Math.Clamp(v4.Z * 255f, 0f, 255f),
+                    (byte)Math.Clamp(v4.W * 255f, 0f, 255f));
+                return new PropertyFieldResult(format(edited), true, FieldEditPhase.Preview, gestureEnded);
+            }
+            if (gestureEnded) return PropertyFieldResult.EndGesture();
+            return result;
         }
 
         /// <summary>Inspector / EngineSettings 旧样式：单个 ColorEdit4，flags 原样透传；返回 RGBA 0..1。</summary>

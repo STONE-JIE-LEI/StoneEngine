@@ -87,6 +87,12 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>色块弹窗 + 透明预设 + Hex + 复位（GUI / Overrides / Theme）。</summary>
         SwatchPopupRow,
+
+        /// <summary>
+        /// GUI schema Color 旧样式：使用默认 Checkbox + 默认态只读色块 / 覆盖态 ColorEdit4 + 透明预设。
+        /// 值类型 String（空=默认，#RRGGBB/#RRGGBBAA）；ResetValue=生效的默认色，HexFormatter=存入格式。
+        /// </summary>
+        SchemaDefaultFallback,
     }
 
     /// <summary>行外观档；只吸收各面板既有视觉差异，不改变字段语义。</summary>

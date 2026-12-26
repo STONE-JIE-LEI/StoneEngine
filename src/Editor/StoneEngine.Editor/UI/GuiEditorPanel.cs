@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -1824,6 +1824,60 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Spacing();
         }
 
+        private void DrawSchemaColor(GuiNodeData node, GuiPropertyDef def)
+        {
+            string current = GuiPropertySchema.GetValue(node, def, LiveGuiControl(node));
+            Microsoft.Xna.Framework.Color effective =
+                EffectiveColor(LiveGuiControl(node), current, def.ReadColor);
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Color,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.GetValue(node, def, LiveGuiControl(node)),
+                v => GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node)),
+                "修改 " + def.Label, previewStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ColorLayout = ColorRowLayout.SchemaDefaultFallback,
+                ResetValue = effective,
+                HexFormatter = c => GuiColors.Format(c),
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
+        private void DrawSchemaText(GuiNodeData node, GuiPropertyDef def)
+        {
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.String,
+                MaxLength = 256,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.GetValue(node, def, LiveGuiControl(node)),
+                v => GuiPropertySchema.SetValue(node, def, v),
+                "修改 " + def.Label, previewStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                MaxLengthOverride = 256,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
         private void DrawSchemaProperty(GuiNodeData node, GuiPropertyDef def)
         {
             // ★ 传活控件：缺键时显示控件当前真实值（不是表里手写的默认值，避免「显示 Left 实际 Center」）。
@@ -1867,73 +1921,18 @@ namespace StoneEngine.Editor.UI
                 }
                 case GuiPropertyKind.Color:
                 {
-                    string beforeWidget = current;
-                    StoneEngine.GUI.Control? live = LiveGuiControl(node);
-                    Microsoft.Xna.Framework.Color effective = EffectiveColor(live, current, def.ReadColor);
-                    bool useDefaultColor = string.IsNullOrWhiteSpace(current);
-                    FieldLabel(def.Label);
-                    if (ImGuiNET.ImGui.Checkbox("使用默认##" + key, ref useDefaultColor))
-                    {
-                        string next = useDefaultColor ? string.Empty : GuiColors.Format(effective);
-                        // ★ 勾「使用默认」= 清空 → 走 Reset 才能真正回到主题色（只删键不够）。
-                        GuiPropertySchema.SetValueAndApply(node, def, next, live);
-                        _session.Commands.Push(new GuiValueCommand<string>("修改 " + def.Label, beforeWidget,
-                            GuiPropertySchema.GetValue(node, def),
-                            v => GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node))));
-                        _session.NotifyProperties($"修改 {def.Label}");
-                    }
-                    System.Numerics.Vector4 rgba = ColorToVector(effective);
-                    if (useDefaultColor)
-                    {
-                        ImGuiNET.ImGui.ColorButton("##" + key + "_default", rgba,
-                            ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf |
-                            ImGuiColorEditFlags.NoTooltip,
-                            new System.Numerics.Vector2(Math.Max(80f, ImGuiNET.ImGui.GetContentRegionAvail().X),
-                                ImGuiNET.ImGui.GetFrameHeight()));
-                        if (ImGuiNET.ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                            ImGuiNET.ImGui.SetTooltip("跟随主题：" + GuiColors.Format(effective));
-                    }
-                    else
-                    {
-                        ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                        if (ImGuiNET.ImGui.ColorEdit4("##" + key, ref rgba, ImGuiColorEditFlags.AlphaBar |
-                                ImGuiColorEditFlags.AlphaPreviewHalf | ImGuiColorEditFlags.NoInputs))
-                        {
-                            GuiPropertySchema.SetValueAndApply(node, def,
-                                GuiColors.Format(new Microsoft.Xna.Framework.Color(rgba.X, rgba.Y, rgba.Z, rgba.W)),
-                                live);
-                            _session.NotifyProperties($"修改 {def.Label}");
-                        }
-                        TrackEdit(key, beforeWidget, GuiPropertySchema.GetValue(node, def),
-                            v => GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node)),
-                            "修改 " + def.Label);
-                    }
-                    ImGuiNET.ImGui.Spacing();
-                    break;
-                }
-                case GuiPropertyKind.Asset:
-                {
-                    DrawSchemaAsset(node, def);
-                    break;
-                }
-                case GuiPropertyKind.Template:
-                {
-                    DrawSchemaTemplate(node, def);
+                    DrawSchemaColor(node, def);
                     break;
                 }
                 default:
                 {
-                    string beforeWidget = current;
-                    string buffer = current;
-                    FieldLabel(def.Label);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.InputText("##" + key, ref buffer, 256))
+                    if (def.Kind == GuiPropertyKind.Text)
                     {
-                        GuiPropertySchema.SetValue(node, def, buffer);
-                        _session.NotifyProperties($"修改 {def.Label}");
+                        DrawSchemaText(node, def);
+                        break;
                     }
-                    TrackEdit(key, beforeWidget, GuiPropertySchema.GetValue(node, def),
-                        v => GuiPropertySchema.SetValue(node, def, v), "修改 " + def.Label);
+                    FieldLabel(def.Label);
+                    ImGuiNET.ImGui.TextDisabled("该属性类型暂不支持编辑");
                     ImGuiNET.ImGui.Spacing();
                     break;
                 }
