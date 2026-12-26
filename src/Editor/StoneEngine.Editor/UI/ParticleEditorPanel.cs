@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -1628,12 +1628,42 @@ namespace StoneEngine.Editor.UI
         private bool FloatPairRow(string label, string id,
             ref float a, ref float b, float min, float max, float step)
         {
-            ImGuiNET.ImGui.TextUnformatted(label);
-            ImGuiNET.ImGui.SetNextItemWidth(ImGuiNET.ImGui.GetContentRegionAvail().X * 0.5f - 8f);
-            bool changed = ImGuiNET.ImGui.DragFloat(id + "a", ref a, step, min, max, "%.3f");
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            changed |= ImGuiNET.ImGui.DragFloat(id + "b", ref b, step, min, max, "%.3f");
+            XnaVector2 current = new(a, b);
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = ParticleKey(id),
+                Label = label,
+                ValueType = typeof(XnaVector2),
+                Kind = PropertyFieldKind.Vector2,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+            var binding = new DelegatePropertyBinding<XnaVector2>(
+                descriptor, () => current, v => { current = v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: ParticleFieldTarget());
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                VectorLayout = VectorRowLayout.HalfRowPairs,
+                HalfRowFillWidth = true,
+                VectorStepOverride = step,
+                VectorFormatOverride = "%.3f",
+                ComponentRanges = new Dictionary<int, (double Min, double Max)>
+                {
+                    [0] = (min, max),
+                    [1] = (min, max),
+                },
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (changed)
+            {
+                a = current.X;
+                b = current.Y;
+            }
             return changed;
         }
 
