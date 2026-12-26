@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using StoneEngine.Editor.Commands;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Core;
 
 namespace StoneEngine.Editor.UI.Graph
@@ -16,6 +17,7 @@ namespace StoneEngine.Editor.UI.Graph
     public sealed class GraphEditorPanel
     {
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
         private readonly IGraphHost _host;
         private readonly GraphDocument _document;
         private readonly string _assetUri;
@@ -99,6 +101,10 @@ namespace StoneEngine.Editor.UI.Graph
             string? titleOverride = null)
         {
             _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "GraphEditor",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
             _host = host;
             _document = document;
             _assetUri = assetUri ?? string.Empty;
@@ -1925,10 +1931,9 @@ namespace StoneEngine.Editor.UI.Graph
                 if (def == null || string.IsNullOrEmpty(def.Name)) continue;
                 string label = def.Display;
                 string before = node.Payload;
+                string target = "Graph/node/" + node.Id + "/" + def.Name + "/" + def.Kind;
 
-                // ★ 标签**独占一行**：ImGui 的 Drag/Input/Combo 会把标签画在控件右侧，
-                //   而控件宽度用 -1（占满面板）⇒ 标签被挤出面板边界（曾报"控件超出面板"）。
-                //   Bool 的 Checkbox 标签在控件右侧但很短，保持同行即可。
+                // 旧布局：非 Bool 的标签单独一行；Bool 的标签在 Checkbox 右侧（行内）。
                 if (def.Kind != GraphParamKind.Bool)
                     ImGuiNET.ImGui.TextDisabled(label);
 
@@ -1936,36 +1941,74 @@ namespace StoneEngine.Editor.UI.Graph
                 {
                     case GraphParamKind.Bool:
                     {
-                        bool v = GraphParamStore.GetBool(node.Payload, def.Name, def.Default == "true");
-                        if (ImGuiNET.ImGui.Checkbox($"{label}##{def.Name}", ref v))
-                            node.Payload = GraphParamStore.SetBool(node.Payload, def.Name, v);
-                        CommitPayload(node, before);
+                        var descriptor = new PropertyFieldDescriptor
+                        {
+                            Key = "graph.param." + def.Name, Label = label,
+                            ValueType = typeof(bool), Kind = PropertyFieldKind.Bool,
+                        };
+                        var binding = new GraphPayloadBinding<bool>(
+                            _app, node, descriptor, target,
+                            () => GraphParamStore.GetBool(node.Payload, def.Name, def.Default == "true"),
+                            v => node.Payload = GraphParamStore.SetBool(node.Payload, def.Name, v),
+                            () => _dirty = true, MarkDirty, continuous: false);
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.TableRowValueOnly,
+                            InlineCheckboxLabel = label,
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                         break;
                     }
                     case GraphParamKind.Int:
                     {
-                        int v = GraphParamStore.GetInt(node.Payload, def.Name,
-                            int.TryParse(def.Default, out int d) ? d : 0);
-                        ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                        if (ImGuiNET.ImGui.DragInt($"##{def.Name}", ref v))
+                        var descriptor = new PropertyFieldDescriptor
                         {
-                            node.Payload = GraphParamStore.SetNumber(node.Payload, def.Name, v);
-                            _dirty = true;
-                        }
-                        TrackEdit($"node:{def.Name}", node, before);
+                            Key = "graph.param." + def.Name, Label = label,
+                            ValueType = typeof(int), Kind = PropertyFieldKind.Int,
+                            Min = int.MinValue, Max = int.MaxValue, Step = 1,
+                        };
+                        var binding = new GraphPayloadBinding<int>(
+                            _app, node, descriptor, target,
+                            () => GraphParamStore.GetInt(node.Payload, def.Name,
+                                int.TryParse(def.Default, out int d) ? d : 0),
+                            v => node.Payload = GraphParamStore.SetNumber(node.Payload, def.Name, v),
+                            () => _dirty = true, MarkDirty, continuous: true);
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.MutedStacked,
+                            ExplicitControlWidth = -1f,
+                            NumericMode = NumericFieldMode.Drag,
+                            NumericStepOverride = 1,
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                         break;
                     }
                     case GraphParamKind.Float:
                     {
-                        float v = GraphParamStore.GetFloat(node.Payload, def.Name,
-                            float.TryParse(def.Default, out float d) ? d : 0f);
-                        ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                        if (ImGuiNET.ImGui.DragFloat($"##{def.Name}", ref v, 0.01f))
+                        var descriptor = new PropertyFieldDescriptor
                         {
-                            node.Payload = GraphParamStore.SetNumber(node.Payload, def.Name, v);
-                            _dirty = true;
-                        }
-                        TrackEdit($"node:{def.Name}", node, before);
+                            Key = "graph.param." + def.Name, Label = label,
+                            ValueType = typeof(float), Kind = PropertyFieldKind.Float,
+                            Min = float.MinValue, Max = float.MaxValue, Step = 0.01,
+                        };
+                        var binding = new GraphPayloadBinding<float>(
+                            _app, node, descriptor, target,
+                            () => GraphParamStore.GetFloat(node.Payload, def.Name,
+                                float.TryParse(def.Default, out float d) ? d : 0f),
+                            v => node.Payload = GraphParamStore.SetNumber(node.Payload, def.Name, v),
+                            () => _dirty = true, MarkDirty, continuous: true);
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.MutedStacked,
+                            ExplicitControlWidth = -1f,
+                            NumericMode = NumericFieldMode.Drag,
+                            NumericStepOverride = 0.01,
+                            FormatOverride = "%.3f",
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                         break;
                     }
                     case GraphParamKind.Asset:
@@ -2033,32 +2076,49 @@ namespace StoneEngine.Editor.UI.Graph
                     {
                         var options = def.EnumOptions;
                         if (options == null || options.Count == 0) break;
-                        var labels = new string[options.Count];
-                        int sel = 0;
-                        string cur = GraphParamStore.Get(node.Payload, def.Name, def.Default);
-                        for (int i = 0; i < options.Count; i++)
+                        var choices = new List<PropertyChoice>(options.Count);
+                        foreach (var option in options)
+                            choices.Add(new PropertyChoice(option.Value, option.Display));
+                        var descriptor = new PropertyFieldDescriptor
                         {
-                            labels[i] = options[i].Display;
-                            if (stringsEqual(options[i].Value, cur)) sel = i;
-                        }
-                        ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                        if (ImGuiNET.ImGui.Combo($"##{def.Name}", ref sel, labels, labels.Length))
+                            Key = "graph.param." + def.Name, Label = label,
+                            ValueType = typeof(string), Kind = PropertyFieldKind.Choice,
+                            Choices = choices,
+                        };
+                        var binding = new GraphPayloadBinding<string>(
+                            _app, node, descriptor, target,
+                            () => GraphParamStore.Get(node.Payload, def.Name, def.Default),
+                            v => node.Payload = GraphParamStore.Set(node.Payload, def.Name, v),
+                            () => _dirty = true, MarkDirty, continuous: false);
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
                         {
-                            node.Payload = GraphParamStore.Set(node.Payload, def.Name, options[sel].Value);
-                            CommitPayload(node, before);
-                        }
+                            RowStyle = FieldRowStyle.MutedStacked,
+                            ExplicitControlWidth = -1f,
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                         break;
                     }
                     default:
                     {
-                        string v = GraphParamStore.Get(node.Payload, def.Name, def.Default);
-                        ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                        if (ImGuiNET.ImGui.InputText($"##{def.Name}", ref v, 256))
+                        var descriptor = new PropertyFieldDescriptor
                         {
-                            node.Payload = GraphParamStore.Set(node.Payload, def.Name, v);
-                            _dirty = true;
-                        }
-                        TrackEdit($"node:{def.Name}", node, before);
+                            Key = "graph.param." + def.Name, Label = label,
+                            ValueType = typeof(string), Kind = PropertyFieldKind.String, MaxLength = 256,
+                        };
+                        var binding = new GraphPayloadBinding<string>(
+                            _app, node, descriptor, target,
+                            () => GraphParamStore.Get(node.Payload, def.Name, def.Default),
+                            v => node.Payload = GraphParamStore.Set(node.Payload, def.Name, v),
+                            () => _dirty = true, MarkDirty, continuous: true);
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.MutedStacked,
+                            ExplicitControlWidth = -1f,
+                            MaxLengthOverride = 256,
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                         break;
                     }
                 }
