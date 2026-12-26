@@ -1,6 +1,6 @@
 # 38. Editor ImGui 通用属性编辑组件化：交接方案与实施计划
 
-> **状态**：第一阶段已实施（2026-12-26，分支 `feat/editor-property-fields`）；原计划的面板批次 5–7 与场景手势合并尚未实施。实施提交、偏差与后续步骤见文末「14. 实施记录」，未完成部分仍按本文计划执行。
+> **状态**：前两阶段已实施（2026-12-26，分支 `feat/editor-property-fields`）——Inspector 的全部 `[SceneProperty]` 行（含 RenderLayer、Quaternion、容器/嵌套、资产引用、ScriptField）已统一到共享字段；原计划的面板批次 5–7 与场景手势合并尚未实施。实施提交、偏差与后续步骤见文末「14. 实施记录」，未完成部分仍按本文计划执行。
 > **日期**：2026-12-26
 > **代码基线**：分支 `main`，提交 `f3f49a2`（`chore: remove unused template projects`），交接时工作区干净。本次实施起点为 `018cbdb`（计划文档提交）；实际提交见第 14 节。
 > **适用读者**：接手实施本重构的工程师或 Agent。本文自包含，不需要当前对话上下文。
@@ -784,33 +784,42 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 | `7512077` `refactor(editor): route inspector and engine settings through property fields` | 提交 3 | `ScenePropertyBinding` / `EngineSettingsBinding` / `EditorPropertyEditorServices`；Inspector 标量、bool、文本、枚举/Flags、颜色、向量、尺寸、矩形、只读/Nullable/EnabledWhen/模板覆盖行切流；EngineSettings 全部通用行切流；删除 EngineSettings 旧 `DrawProperty` |
 | `10b1ba4` `refactor(editor): migrate asset reference rows to shared asset drawer` | 提交 4（仅资产部分） | `AssetReferenceField`；Inspector 资产/回调/脚本下拉改走服务与共享 Drawer；删除旧 `DrawAssetCombo` 与旧资产分支；PF-BIND-01..11 |
 | `bc7d6ba` `refactor(editor): migrate Inspector script fields to shared property binding` | 提交 4（脚本字段部分） | `ScriptFieldBinding`；`DrawScriptFields` 的 float/int/bool/string/enum+Flags/Vector2 改走 Host/Binding；其余脚本字段类型保留旧「暂不支持」提示；PF-SCRIPT-01..04 |
+| `4b8083b` `refactor(editor): migrate layer, quaternion and container properties to shared fields` | 提交 4（剩余部分，第二阶段） | `RenderLayerField` / `QuaternionField`；`SequenceField` / `NestedObjectField` + `SceneChildBinding` + `SceneCompositeOps`；删除全部 `DrawPropertyLegacy`/`DrawContainerProperty`/`EditValueInPlace` 等旧 Inspector 属性分支；新增独立自检 `EditorApp.PropertyFieldsSelfCheck.cs` |
 | 文档提交（本提交） | 提交 9（部分） | 本记录、`15-editor.md`、`README.md`、`CHANGELOG.md` |
 
 ### 14.2 已落地
 
 - **通用框架完整可用**：字段模型、值转换、Binding 策略、协调器、注册表、行外壳、瞬态状态、异常隔离；后续面板迁移可以直接复用。
-- **Inspector 已迁移**：`float`/`double`/`int`/`long`/`bool`/`string`、普通枚举、`[Flags]`、`Color`、`Vector2/3`、`Size2/Size2F`、`Rectangle`、只读文本、Nullable 清除、`EnabledWhen`、模板 `[覆盖]`/「还原」，以及全部 `AssetType` 资产引用（纹理/音频/视频/TileMap/Json/Font/Script/事件回调/计时器回调等）。
+- **Inspector 已迁移（全部 `[SceneProperty]` 行）**：`float`/`double`/`int`/`long`/`bool`/`string`、普通枚举、`[Flags]`、`Color`、`Vector2/3`、`Size2/Size2F`、`Rectangle`、只读文本、Nullable 清除、`EnabledWhen`、模板 `[覆盖]`/「还原」、全部 `AssetType` 资产引用（纹理/音频/视频/TileMap/Json/Font/Script/事件回调/计时器回调等）、`RenderLayer`、`Quaternion`、容器（`List<T>`/`T[]` 增删与元素递归）和嵌套对象（成员递归、null 创建实例、深度上限）。
+  - `RenderLayerField` 复刻图层过滤 + 当前层保底 + 橙色错配警告 + 一键「修复」（宿主类型由 `ScenePropertyBinding` 解析后放 `Descriptor.HostComponentType`）；`QuaternionField` 复刻 2D 绕 Z 角度编辑。
+  - 容器/嵌套：`SequenceField`/`NestedObjectField` 只画外壳与增删按钮；`SceneChildBinding` + `SceneCompositeOps` 以路径读取、克隆根值、写回父级后一次提交顶层属性。`AddElement`/`RemoveElement`/子元素改值/嵌套成员改值各生成一条顶层 `SetProperty` 撤销；嵌套 struct（如 `Text.RenderConfiguration`）写回值类型祖先；深度受 `ScenePropertyReflection.MaxContainerDepth` 限制；`ParticleEmitterData` 顶层序列的「编辑」仍可打开粒子编辑器。
   - 脚本字段 `[ScriptField]` 的旧 6 类（float/int/bool/string/enum 含 Flags/Vector2）已改走 `ScriptFieldBinding`；Color/Vector3/Quaternion/Size 等旧面板本来就不支持的类型继续显示原「暂不支持」提示。
   - 动态数值范围仍走 `IScenePropertyRangeProvider`；double 仍为 InputDouble；Transform 的 Position.Z=0 / Scale.Z=1 仍以禁用分量呈现；组件标题、分类顺序、节点头部和专用材质/轨道/补间区块未改。
   - 提交时机仍为 `ExecuteImmediate`（每次变化一条 `SetProperty` 撤销），写入仍完整经过 `EditorApp.SetProperty` / `ApplyPropertySilent`。
+- **已删除** `InspectorPanel.DrawPropertyLegacy`、`DrawContainerProperty`、`DrawInlineElement`、`EditValueInPlace`、`DrawEnumEditor`、`DrawFlagsEnumEditor`、`DrawAssetCombo` 及旧范围/格式 helper；`InspectorPanel.cs` 从约 2879 行降到约 1820 行。`DrawProperty` 现在是无条件转发 `PropertyFieldHost` 的薄门面；旧 `InlineEditable`/Tween 专用区块仍由既有专用 UI 负责。
 - **EngineSettings 已迁移**：全部原 `DrawProperty` 分支（bool/int/float/double/string/enum/Vector2/3/Color/Rectangle 及未知类型回退）改走 `EngineSettingsBinding` + `PropertyFieldHost`。
   - 实际源码是「编辑即写 `project.EngineSettings` 草稿；仅 `IsPlaying` 时 `ApplyEngineSettingLive`」，并非旧文档所说的“点应用才改草稿”；因此使用 `DraftOnly`，不产生撤销。`应用工程保存值`/`恢复引擎默认`/`刷新` 行为和分组外壳保持。
   - 修复 `(int)info.Max` 溢出：int 控件统一经 `PropertyValueConverter.ToIntBound`，用 `double.MaxValue`/`MinValue` 的上下界断言钉住。
 - **资产引用**：显示 `DisplayName`、存储 `AssetEntry.Name`；TileMap 无「（无）」；缺失值只显示占位、不自动改写；右侧「编辑/预览」按钮继续通过 `AssetEditorRegistry` 判定；回调缺失保留旧红字文案（Event：`未找到`，Timer：`未找到匹配方法`）。
-- **测试**：`EditorPropertyFieldTests` 共 62 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11、脚本字段 4），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`。
+- **测试**：`EditorPropertyFieldTests` 共 62 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11、脚本字段 4），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`；新增 `EditorApp.PropertyFieldsSelfCheck.cs`（仅独立 SelfCheck 编译、产品 csproj 已 Compile Remove）在真实 `EditorApp` 上验证嵌套类 `Text.Effects`、嵌套 struct `Text.RenderConfiguration`、序列 `RigidBody2D.PolygonVertices` 的改值/增删/Undo/Redo，并打印 4 条 `[SelfCheck] 属性字段… PASS`。
 - **异常安全**：行外壳 `BeginDisabled` 全部 `try/finally`；Drawer 的 `BeginCombo`/`BeginDisabled`/`BeginPopup` 与 `PushStyleColor` 均配对；`Fields/` 中 `EditorApp|Commands|SetProperty|CommandStack|SceneNodeData` 命中数为 **0**。
 
 ### 14.3 与原计划的偏差 / 未完成项
 
-**接受范围的调整**：本次把提交 1–3 以及提交 4 的资产引用与脚本字段部分做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
+**接受范围的调整**：本次把提交 1–3 以及提交 4 的全部内容（资产引用、脚本字段、RenderLayer、Quaternion、容器/嵌套）做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
 
 - **未迁移（仍走旧实现，功能不回归）**：
-  - Inspector：`RenderLayer`、容器/嵌套（`Sequence`/`Nested`/`InlineEditable`）、`Quaternion`。因此 `InspectorPanel.DrawPropertyLegacy`、`DrawContainerProperty`、`EditValueInPlace`、`DrawEnumEditor` 等仍然保留；旧 `DrawProperty` 的 RenderLayer/Quaternion/容器分支仍生效（`DrawEnumEditor` 仍被容器元素/嵌套成员使用）。
+  - Inspector 已无 `DrawPropertyLegacy`/`DrawContainerProperty`/`EditValueInPlace` 旧属性分支。保留的旧专用 UI 仅限：节点头部、材质/轨道/补间专用区块、`InlineEditable` Tween 表单（不进通用容器）；`ScriptField` 未支持的 Color/Vector3/Quaternion/Size 等仍显示原「暂不支持」文案。
   - 提交 5：GUI schema/Overrides 未改。
   - 提交 6：`CurveEditorField`/`GradientEditorField`/`NineSliceField`、Particle/PPEF/Canvas 未改。
   - 提交 7：Graph/Theme/Track/Anim/AI/TileMap 掩码/AI 工作台未改。
   - 提交 8：场景连续手势合并（`PreviewThenPush` + `PushAppliedCommit`）**未启用**；代码路径已通过协调器/委托测试，默认仍是 `ExecuteImmediate`。这是有意的 opt-in 行为变更，后续单独立项并测性能。
-- **接口增量**（不影响原契约语义）：`IPropertyBinding` 新增 `CommitPolicy`、`StateTargetKey`、`GetRevision`；`PropertyFieldOptions` 增加 `FallbackStep`/`NumericStepOverride`/`VectorStepOverride`/`VectorFormatOverride`/`LockedVectorComponents`/`MultilineHeight`/`MaxLengthOverride`/`ReadOnlyFormatter`/`ResetValue`/`LabelWidth` 等保真参数；`IPropertyEditorServices` 增加带描述符的 `OpenOrPreviewAsset` 与 `GetAssetActionLabel`；`VectorRowLayout` 增加 `BareStackedComponents`（EngineSettings Rectangle 旧样式）。
+- **容器/嵌套的边界**（实现取舍）：
+  - 子字段（元素/嵌套成员）统一使用 `ExecuteImmediate`：每改一次值/增删一次各生成一条顶层 `SetProperty` 撤销；**未支持** `PreviewThenPush` 的整手势合并（父级 Binding 单独切策略时，容器子字段仍是逐次撤销）。
+  - 嵌套成员继承 `ScenePropertyInfo` 的 `Min/Max/Step/AssetType/EnumType` 与 `RowLabel`/`(?)`；但**未**在嵌套对象内部求值 `EnabledWhen`，也**未**给嵌套成员加 Nullable 清除按钮（旧容器也没有）。嵌套 float 的步进会随元数据（默认 1.0）而不是旧 `EditValueInPlace` 的 0.05；序列元素为保旧观感仍用 0.05。
+  - 容器元素无 `[SceneProperty]` 元数据：字符串上限 256、无范围、Vector2 半宽 70、新增类型（Vector3/Size/Rectangle/资产等）走通用默认；数组与 `List<T>` 增删后按声明类型重建，嵌套 struct 递归写回值类型祖先。
+  - `ForceOpen` 仅在 `_app.IsSelfCheck` 时传给容器；产品模式仍默认收起折叠头，保持旧行为。`ForceOpen` 也会让自检模式展开组件头，便于覆盖绘制路径。
+- **接口增量**（不影响原契约语义）：`IPropertyBinding` 新增 `CommitPolicy`、`StateTargetKey`、`GetRevision`；新增复合能力接口 `ISequencePropertyBinding`/`INestedPropertyBinding`；`PropertyFieldContext` 增加 `Binding`/`Host` 供容器递归；`PropertyFieldDescriptor` 增加 `HostComponentType`；`PropertyFieldOptions` 增加 `FallbackStep`/`NumericStepOverride`/`VectorStepOverride`/`VectorFormatOverride`/`LockedVectorComponents`/`HalfRowFillWidth`/`MultilineHeight`/`MaxLengthOverride`/`ReadOnlyFormatter`/`ResetValue`/`LabelWidth`/`ForceOpen` 等保真参数；`IPropertyEditorServices` 增加带描述符的 `OpenOrPreviewAsset` 与 `GetAssetActionLabel`；`VectorRowLayout` 增加 `BareStackedComponents`（EngineSettings Rectangle 旧样式）。
 - **优先保证视觉一致的选择**：
   - Inspector 普通标量行**不**强制 `SetNextItemWidth(-1)`，沿用旧 ImGui 默认宽度；EngineSettings 仍 `-1`；向量分量仍由 `FieldLabel` 样式的 `-1` 满宽。
   - 矩形标签沿用旧源码 `X/Y/W/H`（不是 handoff 草稿写的 Width/Height）；EngineSettings 的 Rectangle 用无标签逐行样式。
@@ -822,11 +831,11 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
   - `long` 使用跨帧草稿，允许输入 `-`、多位数中间态；只在解析成功时提交，失焦无效则回模型值。撤销仍是每次合法变化一条（未改提交粒度）。
 - **文档纠正**：
   - `EngineSettingsPanel` 没有独立 `_draft` + 延迟 Apply；真实状态见 14.2。基线不存在 `ResolveValue` 之外的第二份数据源。
-  - `ScenePropertyReflection` 实际不支持 `long`/`Vector4`（`long` 分支为历史遗留；`Vector4` 不在检查器主链路）；`Quaternion` 是真实存在但本次未迁移的专用类型。
+  - `ScenePropertyReflection` 实际不支持 `long`/`Vector4`（`long` 分支为历史遗留；`Vector4` 不在检查器主链路）；`Quaternion` 是真实存在的受支持类型，现由 `QuaternionField` 接管。
   - 基线 `verify-scene-property-kinds` 已失败 3 项（探针属性数 9≠8、Order 标签“启用描边”≠“描边·启用”、Text.Effects 非末位）；不是本次改动引入，本次未修复也不掩盖。
 - **验证局限**：
-  - 没有新增 `EditorApp.PropertyFieldsSelfCheck.cs` 的真实 ImGui 帧手势自检；本次用 58 条纯逻辑断言 + 全量 Editor SelfCheck（含既有 UI 冒烟）+ 同参数截图对比取证。`IGestureBracketBinding` 只由 FakeBinding 覆盖，尚无真实 Canvas 调用方。
-  - 资源下拉/脚本回调/Flags 弹窗的**交互点击**未做人机自动化（CUA 对本应用访问超时）；完成了编译、代码走查、候选服务单测所覆盖的纯逻辑，以及 EngineSettings/Inspector 默认宽度截图。后续批次应补真实帧/点击自检。
+  - 自检新增了真实 `EditorApp` 上的 Binding/Undo/Redo 断言和真实帧绘制（`--selfcheck --shot` 可见 RigidBody2D 序列容器元素行），但没有用真实鼠标执行拖拽/点击手势；`IGestureBracketBinding` 仍只由 FakeBinding 覆盖，尚无真实 Canvas 调用方。
+  - 资源下拉/脚本回调/Flags 弹窗/嵌套成员的**交互点击**未做人机自动化（CUA 对本应用访问超时）；嵌套对象只在无 UI 帧的绑定自检里改值（Text 在 TrackEditor 预览组合下触发既有 RenderManager Camera 断言，故在截图前移除；未强行修复该无关问题）。
   - 自检运行环境与基线一致：`--selfcheck --smoke=90` 退出 0、无 FAIL，但框架不打印全局汇总且后续 R2 阶段未在本机 90 帧内跑完；不能把它宣称为“全套自检完成”。
 
 ### 14.4 验收证据（最终工作树，临时日志均在 `.temp/property-fields/`，不入库）
@@ -836,18 +845,19 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
   - `src/Editor/StoneEngine.Editor.sln`：exit 0，0 errors（含产品 Editor 与独立 SelfCheck）。
   - `tools/StoneEngine.ConsoleVerify`：exit 0，0 errors。
   - `tools/StoneEngine.Scaffold`：exit 0，0 errors。
-- **ConsoleVerify**（脚本字段提交后的最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2525（基线 2463 + 新增 62），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。
+- **ConsoleVerify**（第二阶段最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2525（基线 2463 + 新增 62），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。新增的容器/嵌套正确性主要由 SelfCheck 的真实 `EditorApp` 断言覆盖而非纯逻辑 ConsoleVerify。
 - **保护栏有效性**：临时删除 `ToIntBound` 的上下界钳制并重建 ConsoleVerify，出现 `FAIL PF-CONV-01` 与 `FAIL PF-CONV-03`、`EDITOR_PROPERTY_FIELDS_FAILED=2`；恢复后重建并复跑（脚本字段提交前为 58 PASS / 0 FAIL，最终为 62 PASS / 0 FAIL）。破坏版本未提交。
 - **Scaffold**：`verify-save` exit 0 / PASS；`verify-sceneassets` exit 0 / PASS；`verify-scene-property-flags` exit 0 / PASS；`verify-scene-property-kinds` exit 1，3 条 `[FAIL]` 与基线逐条一致（见 14.3）。
-- **Editor SelfCheck**：`StoneEngine.Editor.SelfCheck/.../StoneEngine.Editor.exe --selfcheck --smoke=90`：exit 0，79 行，58 条含 PASS 行，0 FAIL / 0 Unhandled exception，与基线末尾阶段一致（差异仅为帧耗时、临时 GUID 等）。
+- **Editor SelfCheck**：`StoneEngine.Editor.SelfCheck/.../StoneEngine.Editor.exe --selfcheck --smoke=90`：exit 0，83 行，62 条含 PASS 行（+4 条属性字段断言），0 FAIL / 0 Unhandled exception；末尾仍走到 TrackEditor 预览，与基线阶段一致。新增断言：`属性字段嵌套绑定 PASS`（Text.Effects.OutlineThickness 2→3.5，1 次 Undo/Redo）、`属性字段嵌套结构体 PASS`（Text.RenderConfiguration.Sampler LinearClamp→PointClamp 写回外层，Undo/Redo）、`属性字段序列元素 PASS`（PolygonVertices[0] 改值落盘，根仍为 List<Vector2>，1 次 Undo/Redo）、`属性字段序列增删 PASS`（Add/Remove 各 1 条顶层撤销）。
 - **截图对比**（1439×818，`--ui-text-ss=1`，同一 `.smgproj` 副本）：
-  - EngineSettings：`--panel=engine --smoke=150` 后与基线逐像素比较，**除控制台时间戳区域（y≥590）外差异像素 = 0**；面板区域完全一致。截图与日志在 `.temp/property-fields/shots-after/engine-settings.png`（基线在同目录 `baseline/shots/`）。
-  - Inspector：`--selfcheck --smoke=150 --shot=...` 保留展开的 Transform 行；目视对照标签色、位置/旋转/缩放分量、Z 锁定、行距与基线旧实现一致，无崩溃。普通模式 `--select=ball` 下组件默认折叠，未做展开区的交互截屏；资产下拉展开未截图。
-- **机械审计**：`Fields/` 对 `EditorApp|Commands|SetProperty|CommandStack|SceneNodeData` 为 0 命中；`UI/PropertyEditors/` 无跨面板可变静态草稿缓存（仅只读样式/单例/纯静态函数）；`EngineSettingsPanel` 通用属性分支裸 `DragFloat/DragInt/InputText/Checkbox` 命中为 0（剩余为手写渲染设置页等专用外壳）；`InspectorPanel` 的剩余裸调用均在节点头部、脚本字段、容器/嵌套、材质/轨道/补间等未迁移专用壳中。
+  - EngineSettings：`--panel=engine --smoke=150` 后与基线逐像素比较，**除控制台时间戳区域（y≥590）外差异像素 = 0**；第二阶段重新取证仍为 0（`shots-after/engine-settings-stage2.png`；基线在同目录 `baseline/shots/`）。
+  - Inspector：`--selfcheck --smoke=150 --shot=...` 保留展开的 Transform 行；对照标签色、位置/旋转/缩放分量、Z 锁定、行距与基线旧实现一致，无崩溃。第二阶段自检强制展开组件后，把 Inspector 临时滚到底部取到 `shots-after/stage2-selfcheck-bottom.png`：可见「闭环链顶点（0）」空序列（含「+ 添加」）与「多边形碰撞体顶点（2）」展开的 `10.00 11.00 / 32.00 32.00` 两行 Vector2 元素及各自「移除」按钮，与绑定测试后的真实文档一致；滚动取景 hook 已在取证后移除，未入库。
+  - 嵌套对象 UI（Text.Effects/RenderConfiguration）未做整窗截屏：Text 加入 TrackEditor 探针后在既有渲染管线触发 `TextRenderer ... Camera` 断言，故绑定断言后即移除；该既有问题未在本次修改。
+- **机械审计**：`Fields/` 对 `EditorApp|Commands|SetProperty|CommandStack|SceneNodeData` 为 0 命中；`UI/PropertyEditors/` 无跨面板可变静态草稿缓存（仅只读样式/单例/纯静态函数）；`EngineSettingsPanel` 通用属性分支裸 `DragFloat/DragInt/InputText/Checkbox` 命中为 0（剩余为手写渲染设置页等专用外壳）；`InspectorPanel` 剩余裸调用仅在节点头部、材质/轨道/补间等专用 UI；旧属性分支（`DrawPropertyLegacy` 等）Grep 为 0。
 
 ### 14.5 后续接手顺序（建议）
 
-1. 先做 `RenderLayerField`（补齐 Inspector 旧分支中剩余的小项）；`ScriptFieldBinding` 已完成，仅需补真实脚本节点的交互回归。
-2. 再设计 `ISequencePropertyBinding`/`INestedPropertyBinding`（或等价的宿主回调）把容器/嵌套、`ParticleEmitterData`「编辑」动作接进纯 Drawer；删除 `DrawPropertyLegacy`。
-3. 再做 GUI schema/Overrides、PPEF、Particle/Curve、Canvas；最后 Graph/Theme/Track/Anim。
+1. Inspector 已全部切到共享字段；后续只需补真实脚本节点的交互回归和嵌套对象的无崩溃 UI 截图（Text 组合的既有渲染断言可单独拆 `fix`）。
+2. 下一批面板：先做 GUI schema/Overrides 和 PPEF（`DraftOnly`/`PreviewThenPush` 已有协调器），再做 Particle/Curve、Canvas；最后 Graph/Theme/Track/Anim。
+3. 若后续要把容器也接入 `PreviewThenPush`，需让 `SceneChildBinding` 维护整棵父级基准并补 `PushAppliedCommit`；当前明确只支持 `ExecuteImmediate`。
 4. 最后单独提交 opt-in 的 `PreviewThenPush` 场景手势合并，并实测复杂场景 `ApplyPropertySilent` 的每帧开销。
