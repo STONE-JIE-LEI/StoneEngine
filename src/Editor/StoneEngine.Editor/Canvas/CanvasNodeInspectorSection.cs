@@ -599,27 +599,38 @@ namespace StoneEngine.Editor.CanvasEdit
             if (CanvasVertexEdit.Supports(shape))
                 ImGuiNET.ImGui.TextDisabled("顶点：双击边=插入，Alt+点顶点=删除，拖顶点=移动");
 
-            string name = shape.Name ?? string.Empty;
-            ImGuiNET.ImGui.TextDisabled("名称");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.InputText("##imp_name", ref name, 64))
+            var nameDesc = new PropertyFieldDescriptor
             {
-                shape.Name = name;
-                session.MarkDirty();
-            }
-            TrackGesture(session);
+                Key = "canvas.name", Label = "名称", ValueType = typeof(string),
+                Kind = PropertyFieldKind.String, MaxLength = 64,
+            };
+            var nameBinding = new CanvasPropertyBinding<string>(
+                session, nameDesc, () => shape.Name ?? string.Empty, v => shape.Name = v);
+            _propertyFields!.Draw(nameBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                MaxLengthOverride = 64,
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
 
             bool visible = shape.Visible;
             if (ImGuiNET.ImGui.Checkbox("可见", ref visible))
                 session.CommitProperty("切换可见", s => s.Visible = visible);
 
-            var color = shape.Color;
-            if (EditorUiKit.ColorRow("imp_shape_color", "颜色", ref color, Microsoft.Xna.Framework.Color.White))
+            var colorDesc = new PropertyFieldDescriptor
             {
-                shape.Color = color;
-                session.MarkDirty();
-            }
-            TrackGesture(session);
+                Key = "canvas.color", Label = "颜色",
+                ValueType = typeof(Microsoft.Xna.Framework.Color), Kind = PropertyFieldKind.Color,
+            };
+            var colorBinding = new CanvasPropertyBinding<Microsoft.Xna.Framework.Color>(
+                session, colorDesc, () => shape.Color, v => shape.Color = v);
+            _propertyFields!.Draw(colorBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ColorLayout = ColorRowLayout.SwatchPopupRow,
+                ResetValue = Microsoft.Xna.Framework.Color.White,
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
 
             DrawGeometry(app, session, shape);
             DrawStyle(session, shape);
@@ -628,15 +639,19 @@ namespace StoneEngine.Editor.CanvasEdit
             if (shape is CanvasTextCommand text)
             {
                 ImGuiNET.ImGui.SeparatorText("文本");
-                string content = text.Text ?? string.Empty;
-                ImGuiNET.ImGui.TextDisabled("内容");
-                ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                if (ImGuiNET.ImGui.InputText("##imp_text", ref content, 256))
+                var contentDesc = new PropertyFieldDescriptor
                 {
-                    text.Text = content;
-                    session.MarkDirty();
-                }
-                TrackGesture(session);
+                    Key = "canvas.text", Label = "内容", ValueType = typeof(string),
+                    Kind = PropertyFieldKind.String, MaxLength = 256,
+                };
+                var contentBinding = new CanvasPropertyBinding<string>(
+                    session, contentDesc, () => text.Text ?? string.Empty, v => text.Text = v);
+                _propertyFields!.Draw(contentBinding, new PropertyFieldOptions
+                {
+                    RowStyle = FieldRowStyle.MutedStacked,
+                    MaxLengthOverride = 256,
+                    ShowClearButton = false, ShowRevertOverrideButton = false,
+                });
                 DrawFloat(session, "字号", () => text.FontSize, v => text.FontSize = v, 0.5f, 512f);
             }
 
@@ -733,21 +748,28 @@ namespace StoneEngine.Editor.CanvasEdit
         /// 图元旋转（绕<b>自身包围盒中心</b>）：滑杆 + 数值，-180..180 度。
         /// 归一化到 (-180,180] 避免"361 度"这种等价但难看的值。
         /// </summary>
-        private static void DrawRotation(CanvasEditSession session, CanvasShape shape)
+        private void DrawRotation(CanvasEditSession session, CanvasShape shape)
         {
             ImGuiNET.ImGui.SeparatorText("旋转");
 
             // 旋转属性控件（滑杆）+ 关联功能按钮「归零」：按钮按规则贴右侧、占整行 25%
             float rowWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
             float sliderWidth = MathF.Max(80f, rowWidth * 0.72f);
-            float angle = shape.Rotation;
-            ImGuiNET.ImGui.SetNextItemWidth(sliderWidth);
-            if (ImGuiNET.ImGui.SliderFloat("##imp_rot", ref angle, -180f, 180f, "%.1f°"))
+            var rotationDesc = new PropertyFieldDescriptor
             {
-                shape.Rotation = NormalizeAngle(angle);
-                session.MarkDirty();
-            }
-            TrackGesture(session);
+                Key = "canvas.rotation", Label = "旋转", ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float, Min = -180, Max = 180, Step = 1,
+            };
+            var rotationBinding = new CanvasPropertyBinding<float>(
+                session, rotationDesc, () => shape.Rotation, v => shape.Rotation = NormalizeAngle(v));
+            _propertyFields!.DrawValueOnly(rotationBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = sliderWidth,
+                NumericMode = NumericFieldMode.Slider,
+                FormatOverride = "%.1f°",
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
 
             if (EditorUiKit.PropertyAction("归零", rowWidth))
                 session.CommitProperty("旋转归零", s => s.Rotation = 0f);
