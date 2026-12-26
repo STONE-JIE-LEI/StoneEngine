@@ -56,6 +56,8 @@ void Check(bool cond, string label, string detail = "")
     if (!cond) fail++;
 }
 
+StoneEngine.ConsoleVerify.EditorPropertyFieldTests.Run(Check);
+
 // ★ 模块级场景序列化转换器必须在任何 SceneAssetSerializer 使用之前注册（与编辑器/Player/Scaffold 同一约定）。
 //   漏掉的话粒子渐变/曲线会被静默序列化成空对象 —— M3 的往返测试会直接暴露。
 ParticlesSceneSerialization.RegisterSceneConverters();

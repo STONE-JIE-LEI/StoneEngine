@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using ImGuiNET;
+using StoneEngine.Core;
+
+namespace StoneEngine.Editor.UI.PropertyEditors
+{
+    /// <summary>通用属性字段的语义种类；具体控件由 <see cref="PropertyDrawerRegistry"/> 按此分发。</summary>
+    public enum PropertyFieldKind
+    {
+        Bool,
+        Int,
+        Long,
+        Float,
+        Double,
+        String,
+        MultilineText,
+        Enum,
+        Flags,
+        Choice,
+        Asset,
+        Color,
+        Vector2,
+        Vector3,
+        Vector4,
+        Size2,
+        Size2F,
+        Rectangle,
+        Sequence,
+        Nested,
+        ReadOnlyText,
+        Custom,
+    }
+
+    /// <summary>一帧内字段交互的阶段；连续型控件松手帧通常为 <see cref="None"/> + GestureEnded。</summary>
+    public enum FieldEditPhase
+    {
+        None,
+        Preview,
+        Commit,
+        Cancel,
+    }
+
+    /// <summary>值何时进入目标模型与撤销栈。绑定决定策略，Host/Coordinator 只按策略执行。</summary>
+    public enum FieldCommitPolicy
+    {
+        /// <summary>每次值变化立即提交（场景 SetProperty 现状）。</summary>
+        ExecuteImmediate,
+
+        /// <summary>连续编辑只预览，手势结束补一条撤销（GUI TrackEdit / Canvas 手势）。</summary>
+        PreviewThenPush,
+
+        /// <summary>只预览/写草稿并通知刷新，不产生撤销（EngineSettings / Theme / Anim）。</summary>
+        DraftOnly,
+    }
+
+    public enum NumericFieldMode
+    {
+        Drag,
+        Input,
+        Slider,
+    }
+
+    public enum VectorRowLayout
+    {
+        /// <summary>Inspector 现状：X/Y/... 标签在左、控件占满余下行宽。</summary>
+        StackedComponents,
+
+        /// <summary>半宽两列成对排布。</summary>
+        HalfRowPairs,
+
+        /// <summary>单个 DragFloat2/3/4 控件（材质参数、引擎设置等）。</summary>
+        NativeDragN,
+
+        /// <summary>EngineSettings 的 Rectangle 旧样式：无可见分量标签、逐行整宽。</summary>
+        BareStackedComponents,
+    }
+
+    public enum ColorRowLayout
+    {
+        /// <summary>直接 ColorEdit4（Inspector / EngineSettings）。</summary>
+        DirectColorEdit,
+
+        /// <summary>色块弹窗 + 透明预设 + Hex + 复位（GUI / Overrides / Theme）。</summary>
+        SwatchPopupRow,
+    }
+
+    /// <summary>行外观档；只吸收各面板既有视觉差异，不改变字段语义。</summary>
+    public enum FieldRowStyle
+    {
+        /// <summary>Inspector：近白标签在上、可选 (?) 提示、控件用 ImGui 当前宽度。</summary>
+        InspectorStacked,
+
+        /// <summary>EngineSettings：普通标签在上、全宽控件（SetNextItemWidth(-1)）。</summary>
+        EngineSettingsRow,
+
+        /// <summary>GUI/Overrides/Particle/Canvas：灰标签在上、全宽控件、可选「是/否」后缀。</summary>
+        MutedStacked,
+
+        /// <summary>只画值单元格；外层表格推进行/列。</summary>
+        TableRowValueOnly,
+
+        /// <summary>对话框内的固定标签列（由调用方/外层设置列宽）。</summary>
+        DialogInline,
+
+        /// <summary>DialogInline 的旧名；与 DialogInline 等价。</summary>
+        InlineFixedLabel,
+    }
+
+    /// <summary>字符串候选（Choice）。写回的是 <see cref="Value"/>，显示的是 <see cref="Label"/>。</summary>
+    public sealed record PropertyChoice(
+        string Value,
+        string Label,
+        string? Group = null,
+        string? Tooltip = null);
+
+    /// <summary>资产/脚本方法下拉候选；<see cref="StoredValue"/> 是写回属性的持久化键。</summary>
+    public sealed record AssetCandidateItem(
+        string StoredValue,
+        string DisplayLabel,
+        string? Tooltip = null,
+        bool IsCurrentMissing = false,
+        nint ThumbnailHandle = 0);
+
+    /// <summary>Flags 的自定义命名预设（来自工程的自定义枚举）。</summary>
+    public sealed record FlagPresetItem(
+        string Name,
+        object? Value,
+        string? Tooltip = null);
+
+    /// <summary>
+    /// 字段语义元数据（与控件长什么样无关）。由 Binding 根据模型元数据构造。
+    /// <see cref="ValueType"/> 是交给 Drawer 的值类型；Color 可统一用 Vector4 由 Binding 转换。
+    /// </summary>
+    public sealed record PropertyFieldDescriptor
+    {
+        public required string Key { get; init; }
+        public required string Label { get; init; }
+        public required Type ValueType { get; init; }
+        public required PropertyFieldKind Kind { get; init; }
+
+        /// <summary>原类型为 Nullable&lt;T&gt; 时为 T；否则 null。</summary>
+        public Type? NullableUnderlyingType { get; init; }
+
+        public double Min { get; init; } = double.MinValue;
+        public double Max { get; init; } = double.MaxValue;
+        public double Step { get; init; }
+        public string? Format { get; init; }
+        public int MaxLength { get; init; } = 512;
+        public string? Hint { get; init; }
+        public string? HoverTip { get; init; }
+        public string? Category { get; init; }
+        public int Order { get; init; }
+
+        public bool IsReadOnly { get; init; }
+        public bool IsEnabled { get; init; } = true;
+        public bool IsNullable { get; init; }
+
+        public ScenePropertyAssetType AssetType { get; init; } = ScenePropertyAssetType.None;
+        public string? AssetKindFilter { get; init; }
+        public string? CallbackCandidateKind { get; init; }
+        public string? HostComponentTypeKey { get; init; }
+
+        public IReadOnlyList<PropertyChoice>? Choices { get; init; }
+        public Type? EnumType { get; init; }
+        public string? CustomDrawerKey { get; init; }
+    }
+
+    /// <summary>
+    /// 视觉与交互排布选项。默认值服务于 InspectorStacked；其它面板只需覆盖有差异的项。
+    /// 这里出现的 ImGui flags/宽度/格式都对应某个旧面板的真实调用，迁移时逐项传入。
+    /// </summary>
+    public sealed record PropertyFieldOptions
+    {
+        public FieldRowStyle RowStyle { get; init; } = FieldRowStyle.InspectorStacked;
+        public VectorRowLayout VectorLayout { get; init; } = VectorRowLayout.StackedComponents;
+        public NumericFieldMode NumericMode { get; init; } = NumericFieldMode.Drag;
+        public ColorRowLayout ColorLayout { get; init; } = ColorRowLayout.DirectColorEdit;
+
+        public bool ShowBoolYesNoSuffix { get; init; }
+        public bool ShowClearButton { get; init; } = true;
+        public bool ShowRevertOverrideButton { get; init; } = true;
+
+        public ImGuiColorEditFlags ColorFlags { get; init; }
+        public ImGuiInputTextFlags InputTextFlags { get; init; }
+
+        /// <summary>非 null 时对主控件调用 SetNextItemWidth；null 时由 RowStyle 决定。</summary>
+        public float? ExplicitControlWidth { get; init; }
+
+        /// <summary>资产下拉是否带「（无）」。默认 true；TileMap 等必选资源由调用方设 false。</summary>
+        public bool AllowEmptyAsset { get; init; } = true;
+
+        public string? FormatOverride { get; init; }
+        public bool SuppressRowSpacing { get; init; }
+
+        /// <summary>Hex 显示口径：默认/“RGBA” = #RRGGBBAA；“ARGB” = 旧 EditorUiKit 口径 #AARRGGBB。</summary>
+        public string? HexFormatHint { get; init; }
+
+        /// <summary>描述符 Step &lt;= 0 时的后退步进（各面板旧默认值不同）。</summary>
+        public double? FallbackStep { get; init; }
+
+        /// <summary>直接覆盖非零 Step（个别旧面板忽略元数据 Step 的场合）。</summary>
+        public double? NumericStepOverride { get; init; }
+
+        /// <summary>向量分量的拖拽步进（Inspector 0.01、EngineSettings 0.1 等）。</summary>
+        public double? VectorStepOverride { get; init; }
+        public string? VectorFormatOverride { get; init; }
+
+        /// <summary>分量索引 → 锁定显示值（0=X, 1=Y, 2=Z, 3=W）；用于 Transform 的 2D Z 锁。</summary>
+        public IReadOnlyDictionary<int, float>? LockedVectorComponents { get; init; }
+
+        /// <summary>多行输入框高度；默认 96f（GUI 旧值）。</summary>
+        public float MultilineHeight { get; init; } = 96f;
+
+        /// <summary>覆盖文本缓冲区长度；0 = 用 Descriptor.MaxLength。</summary>
+        public int MaxLengthOverride { get; init; }
+
+        /// <summary>只读文本格式化器；null 时用 IPropertyEditorServices.FormatReadOnly。</summary>
+        public Func<object?, Type, string>? ReadOnlyFormatter { get; init; }
+
+        /// <summary>给 Vector 的隐式满宽（Inspector Old FieldLabel 使用 -1f；Stacked 普通字段不设宽度）。</summary>
+        public bool FullWidthVectorComponents { get; init; } = true;
+    }
+}
