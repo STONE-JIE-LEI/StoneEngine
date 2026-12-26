@@ -172,6 +172,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                         try
                         {
                             drawn = drawer.Draw(in context);
+                            if (!string.IsNullOrEmpty(opts.ControlTooltip)
+                                && ImGuiNET.ImGui.IsItemHovered())
+                                ImGuiNET.ImGui.SetTooltip(opts.ControlTooltip!);
                         }
                         catch (Exception ex)
                         {

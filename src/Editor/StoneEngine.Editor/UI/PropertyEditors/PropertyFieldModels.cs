@@ -269,5 +269,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>ColorField SwatchPopupRow 色块的悬停提示（空=「点击取色」；Theme 追加 field.Affects）。</summary>
         public string? SwatchTooltip { get; init; }
+
+        /// <summary>Drawer 结束后对最后一个控件（如 Slider）挂的悬停提示（空=不挂）。</summary>
+        public string? ControlTooltip { get; init; }
     }
 }

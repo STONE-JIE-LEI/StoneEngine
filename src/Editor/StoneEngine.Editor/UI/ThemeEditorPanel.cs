@@ -456,16 +456,32 @@ namespace StoneEngine.Editor.UI
         private void DrawLayoutRow()
         {
             float labelWidth = LabelColumnWidth();
-            ImGuiNET.ImGui.TextUnformatted("边框粗细");
-            ImGuiNET.ImGui.SameLine(labelWidth);
-            ImGuiNET.ImGui.SetNextItemWidth(MathF.Max(80f, ImGuiNET.ImGui.GetContentRegionAvail().X - 4f));
-            int thickness = Math.Clamp(_working.BorderThickness, 0, 8);
-            if (ImGuiNET.ImGui.SliderInt("##theme_border", ref thickness, 0, 8))
+            float controlWidth = MathF.Max(80f, ImGuiNET.ImGui.GetContentRegionAvail().X - labelWidth - 4f);
+            var descriptor = new PropertyFieldDescriptor
             {
-                _working.BorderThickness = thickness;
-                _pendingApply = true;
-            }
-            if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip("影响所有绘制边框的控件（0 = 不画边框）");
+                Key = "theme.borderThickness", Label = "边框粗细", ValueType = typeof(int),
+                Kind = PropertyFieldKind.Int, Min = 0, Max = 8, Step = 1,
+            };
+            var binding = new DelegatePropertyBinding<int>(
+                descriptor,
+                () => _working.BorderThickness,
+                v =>
+                {
+                    _working.BorderThickness = Math.Clamp(v, 0, 8);
+                    _pendingApply = true;
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Theme/borderThickness");
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InlineFixedLabel,
+                LabelWidth = labelWidth,
+                ExplicitControlWidth = controlWidth,
+                NumericMode = NumericFieldMode.Slider,
+                ControlTooltip = "影响所有绘制边框的控件（0 = 不画边框）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
