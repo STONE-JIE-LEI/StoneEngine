@@ -50,10 +50,6 @@ namespace StoneEngine.Editor.UI
         private int _presetIndex;
 
         // 曲线拖拽状态（-1 = 未拖拽；曲线编号 0=尺寸 1=速度 2=旋转）
-        private int _dragCurve = -1;
-        private int _dragKey = -1;
-        private int _dragGradientKey = -1;
-
         private string? _status;
         private bool _statusOk = true;
         private double _statusUntil;
@@ -76,9 +72,12 @@ namespace StoneEngine.Editor.UI
         public ParticleEditorPanel(EditorApp app)
         {
             _app = app;
+            var registry = PropertyDrawerRegistry.CreateDefault();
+            registry.Register(new ParticleCurveField());
+            registry.Register(new ParticleGradientField());
             _propertyFields = new PropertyFieldHost(
                 "ParticleEditor",
-                PropertyDrawerRegistry.CreateDefault(),
+                registry,
                 new EditorPropertyEditorServices(app));
         }
 
@@ -894,20 +893,34 @@ namespace StoneEngine.Editor.UI
         {
             var textures = _app.Catalog.Textures;
             var known = textures.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
-            var labels = new List<string> { "（默认软圆）" };
-            labels.AddRange(textures.Select(t => t.DisplayName));
-            var values = new List<string?> { null };
-            values.AddRange(textures.Select(t => (string?)t.Name));
+            var choices = new List<PropertyChoice> { new(string.Empty, "（默认软圆）") };
+            foreach (var entry in textures)
+                choices.Add(new PropertyChoice(entry.Name, entry.DisplayName));
 
-            int sel = values.IndexOf(textureUri);
-            if (sel < 0) sel = 0;
-
-            ImGuiNET.ImGui.TextUnformatted("粒子纹理");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.Combo("##particle_texture", ref sel, labels.ToArray(), labels.Count))
+            string? value = textureUri;
+            string? currentTexture = textureUri;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
             {
-                textureUri = values[sel];
-            }
+                Key = "particle.texture", Label = "粒子纹理", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = choices,
+            };
+            var binding = new DelegatePropertyBinding<string>(
+                descriptor,
+                // 缺失纹理旧实现会回落到第 0 项「默认软圆」显示，但保留警告与底层值直至用户改选。
+                () => IsTextureMissing(currentTexture, known) ? string.Empty : currentTexture ?? string.Empty,
+                v => { value = string.IsNullOrEmpty(v) ? null : v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: ParticleFieldTarget() + "/texture");
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                EmptyChoiceLabel = "（默认软圆）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (changed) textureUri = value;
 
             if (IsTextureMissing(textureUri, known))
             {
@@ -949,29 +962,44 @@ namespace StoneEngine.Editor.UI
         {
             bool changed = false;
             var sepas = _app.Catalog.Sepas;
-            var labels = new List<string> { "（无）" };
-            labels.AddRange(sepas.Select(s => s.DisplayName));
-            var values = new List<string?> { null };
-            values.AddRange(sepas.Select(s => (string?)s.Name));
-            int sel = values.IndexOf(d.AtlasAsset);
-            if (sel < 0) sel = 0;
-
-            ImGuiNET.ImGui.TextUnformatted("粒子图集（.sepa，随机帧）");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.Combo("##particle_atlas", ref sel, labels.ToArray(), labels.Count))
+            var choices = new List<PropertyChoice> { new(string.Empty, "（无）") };
+            foreach (var sepa in sepas)
+                choices.Add(new PropertyChoice(sepa.Name, sepa.DisplayName));
+            bool knownAtlas = !string.IsNullOrEmpty(d.AtlasAsset)
+                              && sepas.Any(s => string.Equals(s.Name, d.AtlasAsset, StringComparison.Ordinal));
+            var descriptor = new PropertyFieldDescriptor
             {
-                string? picked = values[sel];
-                if (picked == null)
+                Key = "particle.atlas", Label = "粒子图集（.sepa，随机帧）",
+                ValueType = typeof(string), Kind = PropertyFieldKind.Choice, Choices = choices,
+            };
+            var binding = new DelegatePropertyBinding<string>(
+                descriptor,
+                // 旧 Combo 在缺失图集时 sel 回落 0，显示「（无）」但保留缺失警告；这里维持该显示。
+                () => knownAtlas ? d.AtlasAsset ?? string.Empty : string.Empty,
+                v =>
                 {
-                    d.AtlasAsset = null;
-                    d.SourceRects.Clear();
-                }
-                else
-                {
-                    ImportAtlas(d, picked);
-                }
-                changed = true;
-            }
+                    string? picked = string.IsNullOrEmpty(v) ? null : v;
+                    if (picked == null)
+                    {
+                        d.AtlasAsset = null;
+                        d.SourceRects.Clear();
+                    }
+                    else
+                    {
+                        ImportAtlas(d, picked);
+                    }
+                    changed = true;
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: ParticleFieldTarget() + "/atlas");
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                EmptyChoiceLabel = "（无）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             if (string.IsNullOrEmpty(d.AtlasAsset))
                 return changed;
@@ -1097,7 +1125,7 @@ namespace StoneEngine.Editor.UI
             }
         }
 
-        private static bool DrawSourceRectRow(ParticleEmitterData d)
+        private bool DrawSourceRectRow(ParticleEmitterData d)
         {
             if (d.SourceRects is { Count: > 0 })
             {
@@ -1106,396 +1134,126 @@ namespace StoneEngine.Editor.UI
                 return false;
             }
 
-            bool has = d.SourceRect.HasValue;
             bool changed = false;
-            if (ImGuiNET.ImGui.Checkbox("启用源区域（图集帧）##src_rect", ref has))
+            var enableDesc = new PropertyFieldDescriptor
             {
-                d.SourceRect = has ? new XnaRectangle(0, 0, 32, 32) : null;
-                changed = true;
-            }
+                Key = "particle.sourceRect.enabled", Label = "启用源区域（图集帧）",
+                ValueType = typeof(bool), Kind = PropertyFieldKind.Bool,
+            };
+            var enableBinding = new DelegatePropertyBinding<bool>(
+                enableDesc,
+                () => d.SourceRect.HasValue,
+                v =>
+                {
+                    d.SourceRect = v ? new XnaRectangle(0, 0, 32, 32) : null;
+                    changed = true;
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: ParticleFieldTarget() + "/src_rect");
+            _propertyFields.Draw(enableBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                InlineCheckboxLabel = "启用源区域（图集帧）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             if (d.SourceRect is XnaRectangle r)
             {
                 ImGuiNET.ImGui.Indent(12f);
                 int x = r.X, y = r.Y, w = r.Width, h = r.Height;
-                ImGuiNET.ImGui.SetNextItemWidth(70f);
-                if (ImGuiNET.ImGui.DragInt("X##srcx", ref x, 1f, 0, 8192)) { r.X = x; changed = true; }
+                x = DrawSourceRectInt("x", "X", x, 0);
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.SetNextItemWidth(70f);
-                if (ImGuiNET.ImGui.DragInt("Y##srcy", ref y, 1f, 0, 8192)) { r.Y = y; changed = true; }
+                y = DrawSourceRectInt("y", "Y", y, 0);
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.SetNextItemWidth(70f);
-                if (ImGuiNET.ImGui.DragInt("W##srcw", ref w, 1f, 1, 8192)) { r.Width = w; changed = true; }
+                w = DrawSourceRectInt("w", "W", w, 1);
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.SetNextItemWidth(70f);
-                if (ImGuiNET.ImGui.DragInt("H##srch", ref h, 1f, 1, 8192)) { r.Height = h; changed = true; }
+                h = DrawSourceRectInt("h", "H", h, 1);
+                r.X = x; r.Y = y; r.Width = w; r.Height = h;
                 d.SourceRect = r;
                 ImGuiNET.ImGui.Unindent(12f);
             }
             return changed;
         }
 
-        // ==================== 曲线编辑器 ====================
+        /// <summary>源区域单个整数字段：保留旧的 70px DragInt + 控件后标签「X/Y/W/H」排布。</summary>
+        private int DrawSourceRectInt(string suffix, string label, int value, int min)
+        {
+            int current = value;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "particle.sourceRect." + suffix, Label = label,
+                ValueType = typeof(int), Kind = PropertyFieldKind.Int,
+                Min = min, Max = 8192, Step = 1,
+            };
+            var binding = new DelegatePropertyBinding<int>(
+                descriptor, () => current, v => { current = v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: ParticleFieldTarget() + "/src_" + suffix);
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 70f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 1,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.TextUnformatted(label);
+            return changed ? current : value;
+        }
+
+        // ==================== 曲线 / 渐变（共享自定义 Drawer） ====================
 
         private bool CurveEditor(string label, string id, int curveId, ParticleCurve curve, XnaColor color)
         {
             bool changed = false;
-            ImGuiNET.ImGui.PushID(id);
-            try
+            var descriptor = new PropertyFieldDescriptor
             {
-                ImGuiNET.ImGui.TextUnformatted(label);
-                ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled(curve.IsEmpty
-                    ? "（空 = 不调制，倍率恒 1）"
-                    : $"（{curve.Count} 帧，{curve.Interpolation}）");
-                ImGuiNET.ImGui.SameLine();
-                if (ImGuiNET.ImGui.SmallButton("+ 关键帧"))
-                {
-                    curve.AddKey(0.5f, curve.Evaluate(0.5f));
-                    changed = true;
-                }
-                if (!curve.IsEmpty)
-                {
-                    ImGuiNET.ImGui.SameLine();
-                    if (ImGuiNET.ImGui.SmallButton("清空"))
-                    {
-                        curve.Clear();
-                        changed = true;
-                    }
-                }
-                ImGuiNET.ImGui.SameLine();
-                int interp = (int)curve.Interpolation;
-                ImGuiNET.ImGui.SetNextItemWidth(96f);
-                ImGuiNET.ImGui.Combo("##interp", ref interp,
-                    new[] { "线性", "平滑" }, 2);
-                if (interp != (int)curve.Interpolation)
-                {
-                    curve.Interpolation = (ParticleCurveInterpolation)interp;
-                    changed = true;
-                }
-
-                changed |= DrawCurveCanvas(curveId, curve, color);
-                changed |= CurveKeyRows(curveId, curve);
-            }
-            finally
+                Key = "particle.curve." + curveId,
+                Label = label,
+                ValueType = typeof(ParticleCurve),
+                Kind = PropertyFieldKind.Custom,
+                CustomDrawerKey = ParticleCurveField.DrawerKey,
+            };
+            var binding = new DelegatePropertyBinding<ParticleCurve>(
+                descriptor, () => curve, _ => changed = true,
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: ParticleFieldTarget() + "/curve/" + curveId);
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
             {
-                ImGuiNET.ImGui.PopID();
-            }
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            _ = id;
+            _ = color;
             return changed;
         }
-
-        private bool DrawCurveCanvas(int curveId, ParticleCurve curve, XnaColor color)
-        {
-            bool changed = false;
-            float height = 112f;
-            NumVec2 size = new(ImGuiNET.ImGui.GetContentRegionAvail().X, height);
-            NumVec2 origin = ImGuiNET.ImGui.GetCursorScreenPos();
-            ImGuiNET.ImGui.InvisibleButton($"##curve_canvas_{curveId}", size);
-            bool hovered = ImGuiNET.ImGui.IsItemHovered();
-            bool active = ImGuiNET.ImGui.IsItemActive();
-            var dl = ImGuiNET.ImGui.GetWindowDrawList();
-
-            // 值域（含 0/1 基线，按关键帧扩展并留 12% 余量）
-            float minV = 0f, maxV = 1f;
-            foreach (ParticleCurveKey k in curve.RawKeys)
-            {
-                if (k.Value < minV) minV = k.Value;
-                if (k.Value > maxV) maxV = k.Value;
-            }
-            if (maxV - minV < 1e-4f) { minV -= 0.5f; maxV += 0.5f; }
-            float pad = (maxV - minV) * 0.12f;
-            minV -= pad; maxV += pad;
-            float span = maxV - minV;
-
-            const uint bg = 0xFF1B1B1B;
-            const uint grid = 0xFF3A3A3A;
-            const uint axis = 0xFF5A5A5A;
-            dl.AddRectFilled(origin, origin + size, bg);
-            for (int i = 0; i <= 4; i++)
-            {
-                float x = origin.X + size.X * i / 4f;
-                dl.AddLine(new NumVec2(x, origin.Y), new NumVec2(x, origin.Y + size.Y), grid);
-            }
-            // 倍率 1 基线
-            if (minV <= 1f && maxV >= 1f)
-            {
-                float y1 = origin.Y + size.Y - (1f - minV) / span * size.Y;
-                dl.AddLine(new NumVec2(origin.X, y1), new NumVec2(origin.X + size.X, y1), axis, 1f);
-            }
-
-            uint lineColor = ImGuiNET.ImGui.ColorConvertFloat4ToU32(
-                new NumVec4(color.R / 255f, color.G / 255f, color.B / 255f, 1f));
-            uint keyColor = ImGuiNET.ImGui.ColorConvertFloat4ToU32(
-                new NumVec4(1f, 0.86f, 0.35f, 1f));
-
-            // 曲线折线
-            int samples = 72;
-            NumVec2 prev = default;
-            for (int i = 0; i <= samples; i++)
-            {
-                float t = i / (float)samples;
-                float v = curve.IsEmpty ? 1f : curve.Evaluate(t);
-                NumVec2 p = new(origin.X + t * size.X,
-                    origin.Y + size.Y - Math.Clamp((v - minV) / span, 0f, 1f) * size.Y);
-                if (i > 0) dl.AddLine(prev, p, lineColor, 1.6f);
-                prev = p;
-            }
-
-            // 关键帧圆点 + 拖拽
-            int hoverKey = -1;
-            NumVec2 mouse = ImGuiNET.ImGui.GetIO().MousePos;
-            for (int i = 0; i < curve.RawKeys.Count; i++)
-            {
-                ParticleCurveKey k = curve.RawKeys[i];
-                NumVec2 p = new(origin.X + k.Time * size.X,
-                    origin.Y + size.Y - Math.Clamp((k.Value - minV) / span, 0f, 1f) * size.Y);
-                float dist = NumVec2.Distance(mouse, p);
-                dl.AddCircleFilled(p, _dragCurve == curveId && _dragKey == i ? 6f : 4.5f, keyColor);
-                if (hovered && dist <= 9f) hoverKey = i;
-            }
-
-            if (hovered && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            {
-                if (hoverKey >= 0)
-                {
-                    _dragCurve = curveId;
-                    _dragKey = hoverKey;
-                }
-                else
-                {
-                    // 空白双击 = 在此处加关键帧（单击只清选中，避免误加）
-                    if (ImGuiNET.ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
-                    {
-                        float t = Math.Clamp((mouse.X - origin.X) / MathF.Max(1f, size.X), 0f, 1f);
-                        float v = minV + (1f - (mouse.Y - origin.Y) / MathF.Max(1f, size.Y)) * span;
-                        curve.AddKey(t, v);
-                        changed = true;
-                        _dragCurve = curveId;
-                        _dragKey = curve.RawKeys.FindIndex(k =>
-                            MathF.Abs(k.Time - t) < 1e-4f && MathF.Abs(k.Value - v) < 1e-4f);
-                    }
-                }
-            }
-
-            if (active && _dragCurve == curveId && _dragKey >= 0 && _dragKey < curve.RawKeys.Count)
-            {
-                if (ImGuiNET.ImGui.IsMouseDragging(ImGuiMouseButton.Left, 0f))
-                {
-                    float t = Math.Clamp((mouse.X - origin.X) / MathF.Max(1f, size.X), 0f, 1f);
-                    float v = minV + (1f - (mouse.Y - origin.Y) / MathF.Max(1f, size.Y)) * span;
-                    ParticleCurveKey k = curve.RawKeys[_dragKey];
-                    k.Time = t;
-                    k.Value = v;
-                    curve.RawKeys[_dragKey] = k;
-                    curve.RawKeys.Sort((a, b) => a.Time.CompareTo(b.Time));
-                    _dragKey = curve.RawKeys.FindIndex(x =>
-                        MathF.Abs(x.Time - t) < 1e-5f && MathF.Abs(x.Value - v) < 1e-5f);
-                    changed = true;
-                }
-            }
-
-            if (ImGuiNET.ImGui.IsMouseReleased(ImGuiMouseButton.Left))
-            {
-                _dragCurve = -1;
-                _dragKey = -1;
-            }
-
-            return changed;
-        }
-
-        private bool CurveKeyRows(int curveId, ParticleCurve curve)
-        {
-            bool changed = false;
-            for (int i = 0; i < curve.RawKeys.Count; i++)
-            {
-                ImGuiNET.ImGui.PushID($"ck{curveId}_{i}");
-                ParticleCurveKey k = curve.RawKeys[i];
-                float t = k.Time, v = k.Value;
-                ImGuiNET.ImGui.SetNextItemWidth(72f);
-                if (ImGuiNET.ImGui.DragFloat("时间", ref t, 0.005f, 0f, 1f, "%.3f"))
-                {
-                    k.Time = Math.Clamp(t, 0f, 1f);
-                    curve.RawKeys[i] = k;
-                    curve.RawKeys.Sort((a, b) => a.Time.CompareTo(b.Time));
-                    changed = true;
-                }
-                ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.SetNextItemWidth(72f);
-                if (ImGuiNET.ImGui.DragFloat("数值", ref v, 0.01f, -1000f, 1000f, "%.3f"))
-                {
-                    k.Value = v;
-                    curve.RawKeys[i] = k;
-                    changed = true;
-                }
-                ImGuiNET.ImGui.SameLine();
-                if (ImGuiNET.ImGui.SmallButton("删除"))
-                {
-                    curve.RawKeys.RemoveAt(i);
-                    return true;
-                }
-                ImGuiNET.ImGui.PopID();
-                if (changed) return true;       // 本帧提交，排序后的索引下一帧再看
-            }
-            return changed;
-        }
-
-        // ==================== 渐变编辑器 ====================
 
         private bool GradientEditor(string label, string id, ParticleGradient gradient)
         {
             bool changed = false;
-            ImGuiNET.ImGui.PushID(id);
-            try
+            var descriptor = new PropertyFieldDescriptor
             {
-                ImGuiNET.ImGui.TextUnformatted(label);
-                ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled(gradient.Enabled
-                    ? $"（{gradient.Count} 帧，覆盖起止色）"
-                    : "（未启用：需 ≥2 帧）");
-                ImGuiNET.ImGui.SameLine();
-                if (ImGuiNET.ImGui.SmallButton("+ 关键帧"))
-                {
-                    float t = 0.5f;
-                    gradient.AddKey(t, gradient.IsEmpty ? XnaColor.White : gradient.Evaluate(t));
-                    changed = true;
-                }
-                if (!gradient.IsEmpty)
-                {
-                    ImGuiNET.ImGui.SameLine();
-                    if (ImGuiNET.ImGui.SmallButton("清空"))
-                    {
-                        gradient.Clear();
-                        changed = true;
-                    }
-                }
-
-                changed |= DrawGradientBar(gradient);
-                changed |= GradientKeyRows(gradient);
-            }
-            finally
+                Key = "particle.gradient",
+                Label = label,
+                ValueType = typeof(ParticleGradient),
+                Kind = PropertyFieldKind.Custom,
+                CustomDrawerKey = ParticleGradientField.DrawerKey,
+            };
+            var binding = new DelegatePropertyBinding<ParticleGradient>(
+                descriptor, () => gradient, _ => changed = true,
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: ParticleFieldTarget() + "/gradient");
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
             {
-                ImGuiNET.ImGui.PopID();
-            }
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            _ = id;
             return changed;
-        }
-
-        private bool DrawGradientBar(ParticleGradient gradient)
-        {
-            bool changed = false;
-            // ★ 色条 + 下方锚点必须都落在同一个 InvisibleButton 的命中区内：
-            //   旧实现把三角锚点画到 size.Y 之外，下一行的「时间/颜色/删除」控件会盖住它，
-            //   关键帧一多就点不到（用户报障）。这里把 item 高度加到 54，锚点画在 34..42。
-            const float barHeight = 34f;
-            const float markerTop = barHeight;
-            const float markerBottom = barHeight + 9f;
-            float height = 54f;
-            NumVec2 size = new(ImGuiNET.ImGui.GetContentRegionAvail().X, height);
-            NumVec2 origin = ImGuiNET.ImGui.GetCursorScreenPos();
-            ImGuiNET.ImGui.InvisibleButton("##gradient_bar", size);
-            bool hovered = ImGuiNET.ImGui.IsItemHovered();
-            bool active = ImGuiNET.ImGui.IsItemActive();
-            var dl = ImGuiNET.ImGui.GetWindowDrawList();
-            dl.AddRectFilled(origin, origin + size, 0xFF1B1B1B);
-
-            const int strips = 64;
-            for (int i = 0; i < strips; i++)
-            {
-                float t = (i + 0.5f) / strips;
-                XnaColor c = gradient.IsEmpty ? XnaColor.White : gradient.Evaluate(t);
-                uint col = ImGuiNET.ImGui.ColorConvertFloat4ToU32(
-                    new NumVec4(c.R / 255f, c.G / 255f, c.B / 255f, 1f));
-                float x0 = origin.X + size.X * i / strips;
-                float x1 = origin.X + size.X * (i + 1) / strips;
-                dl.AddRectFilled(new NumVec2(x0, origin.Y), new NumVec2(x1, origin.Y + barHeight), col);
-            }
-            // 锚点轨道分隔线（让用户看出三角是"色条下方"的可拖锚点，而不是表格的一部分）
-            dl.AddLine(new NumVec2(origin.X, origin.Y + markerTop),
-                new NumVec2(origin.X + size.X, origin.Y + markerTop), 0xFF444444);
-
-            NumVec2 mouse = ImGuiNET.ImGui.GetIO().MousePos;
-            const uint marker = 0xFFFFFFFF;
-            for (int i = 0; i < gradient.RawKeys.Count; i++)
-            {
-                float x = origin.X + gradient.RawKeys[i].Time * size.X;
-                dl.AddTriangleFilled(
-                    new NumVec2(x, origin.Y + markerTop),
-                    new NumVec2(x - 5f, origin.Y + markerBottom),
-                    new NumVec2(x + 5f, origin.Y + markerBottom),
-                    _dragGradientKey == i ? 0xFFFFD040u : marker);
-            }
-
-            if (hovered && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            {
-                float best = 10f;
-                int bestIndex = -1;
-                for (int i = 0; i < gradient.RawKeys.Count; i++)
-                {
-                    float x = origin.X + gradient.RawKeys[i].Time * size.X;
-                    float d = MathF.Abs(mouse.X - x);
-                    if (d < best) { best = d; bestIndex = i; }
-                }
-                _dragGradientKey = bestIndex;
-            }
-
-            if (active && _dragGradientKey >= 0 && _dragGradientKey < gradient.RawKeys.Count)
-            {
-                if (ImGuiNET.ImGui.IsMouseDragging(ImGuiMouseButton.Left, 0f))
-                {
-                    float t = Math.Clamp((mouse.X - origin.X) / MathF.Max(1f, size.X), 0f, 1f);
-                    ParticleGradientKey k = gradient.RawKeys[_dragGradientKey];
-                    k.Time = t;
-                    gradient.RawKeys[_dragGradientKey] = k;
-                    gradient.RawKeys.Sort((a, b) => a.Time.CompareTo(b.Time));
-                    _dragGradientKey = gradient.RawKeys.FindIndex(x => MathF.Abs(x.Time - t) < 1e-5f);
-                    changed = true;
-                }
-            }
-
-            if (ImGuiNET.ImGui.IsMouseReleased(ImGuiMouseButton.Left))
-                _dragGradientKey = -1;
-
-            return changed;
-        }
-
-        private bool GradientKeyRows(ParticleGradient gradient)
-        {
-            for (int i = 0; i < gradient.RawKeys.Count; i++)
-            {
-                ImGuiNET.ImGui.PushID($"gk{i}");
-                ParticleGradientKey k = gradient.RawKeys[i];
-                float t = k.Time;
-                ImGuiNET.ImGui.SetNextItemWidth(72f);
-                bool changed = ImGuiNET.ImGui.DragFloat("时间", ref t, 0.005f, 0f, 1f, "%.3f");
-                if (changed)
-                {
-                    k.Time = Math.Clamp(t, 0f, 1f);
-                    gradient.RawKeys[i] = k;
-                    gradient.RawKeys.Sort((a, b) => a.Time.CompareTo(b.Time));
-                }
-                ImGuiNET.ImGui.SameLine();
-                var c = k.Color;
-                NumVec4 v4 = new(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f);
-                if (ImGuiNET.ImGui.ColorEdit4("颜色", ref v4,
-                        ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf))
-                {
-                    k.Color = new XnaColor(
-                        (byte)Math.Clamp(v4.X * 255f, 0f, 255f),
-                        (byte)Math.Clamp(v4.Y * 255f, 0f, 255f),
-                        (byte)Math.Clamp(v4.Z * 255f, 0f, 255f),
-                        (byte)Math.Clamp(v4.W * 255f, 0f, 255f));
-                    gradient.RawKeys[i] = k;
-                    changed = true;
-                }
-                ImGuiNET.ImGui.SameLine();
-                if (ImGuiNET.ImGui.SmallButton("删除"))
-                {
-                    gradient.RawKeys.RemoveAt(i);
-                    ImGuiNET.ImGui.PopID();
-                    return true;
-                }
-                ImGuiNET.ImGui.PopID();
-                if (changed) return true;
-            }
-            return false;
         }
 
         // ==================== 基础控件 ====================
