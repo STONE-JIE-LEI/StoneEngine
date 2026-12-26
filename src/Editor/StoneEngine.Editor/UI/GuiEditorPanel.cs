@@ -1721,6 +1721,53 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Spacing();
         }
 
+        private void DrawSchemaTemplate(GuiNodeData node, GuiPropertyDef def)
+        {
+            var choices = new List<PropertyChoice> { new(string.Empty, "（无）") };
+            string? editingControl = CurrentCompositeControlName();
+            foreach (CompositeControlInfo control in _app.CompositeControls)
+            {
+                if (!string.IsNullOrEmpty(editingControl)
+                    && string.Equals(control.Name, editingControl, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                choices.Add(new PropertyChoice(
+                    GuiComposite.NormalizeTemplateName(control.Name),
+                    control.Name + "  " + control.DesignWidth + "×" + control.DesignHeight));
+            }
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice,
+                Choices = choices,
+            };
+            var binding = new DelegatePropertyBinding<string>(
+                descriptor,
+                () => GuiPropertySchema.GetValue(node, def, LiveGuiControl(node)),
+                _ => { },
+                executeCommitted: (before, after, _) =>
+                {
+                    string normalized = GuiComposite.NormalizeTemplateName(after);
+                    if (string.Equals(normalized, GuiComposite.NormalizeTemplateName(before),
+                            StringComparison.OrdinalIgnoreCase))
+                        return;
+                    // SetCompositeTemplate 自己负责改模板/结构命令与预览刷新，不再叠加通用 GuiValueCommand。
+                    _session.SetCompositeTemplate(node, normalized);
+                },
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate,
+                stateTargetKey: GuiFieldTarget(node));
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ExplicitControlWidth = -1f,
+                EmptyChoiceLabel = "（无）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
         private void DrawSchemaProperty(GuiNodeData node, GuiPropertyDef def)
         {
             // ★ 传活控件：缺键时显示控件当前真实值（不是表里手写的默认值，避免「显示 Left 实际 Center」）。
@@ -1871,46 +1918,7 @@ namespace StoneEngine.Editor.UI
                 }
                 case GuiPropertyKind.Template:
                 {
-                    void Choose(string? value)
-                    {
-                        string after = GuiComposite.NormalizeTemplateName(value);
-                        if (string.Equals(after, GuiComposite.NormalizeTemplateName(current),
-                                StringComparison.OrdinalIgnoreCase)) return;
-                        _session.SetCompositeTemplate(node, after);
-                    }
-
-                    FieldLabel(def.Label);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    CompositeControlInfo? selectedInfo = _app.FindCompositeControl(current);
-                    string display = string.IsNullOrEmpty(current)
-                        ? "（无）"
-                        : current + (selectedInfo == null ? "  （缺失）" : string.Empty);
-                    if (ImGuiNET.ImGui.BeginCombo("##" + key, display))
-                    {
-                        if (ImGuiNET.ImGui.Selectable("（无）###tmpl_none", string.IsNullOrEmpty(current)))
-                            Choose(string.Empty);
-                        IReadOnlyList<CompositeControlInfo> controls = _app.CompositeControls;
-                        string? editingControl = CurrentCompositeControlName();
-                        foreach (CompositeControlInfo control in controls)
-                        {
-                            if (!string.IsNullOrEmpty(editingControl)
-                                && string.Equals(control.Name, editingControl, StringComparison.OrdinalIgnoreCase))
-                                continue;
-                            bool selected = string.Equals(control.Name, current, StringComparison.OrdinalIgnoreCase);
-                            string label = control.Name + "  " + control.DesignWidth + "×" + control.DesignHeight;
-                            if (ImGuiNET.ImGui.Selectable(label + "###tmpl_" + control.Name, selected))
-                                Choose(control.Name);
-                        }
-                        if (controls.Count == 0)
-                            ImGuiNET.ImGui.TextDisabled("无组合控件");
-                        ImGuiNET.ImGui.EndCombo();
-                    }
-                    if (!string.IsNullOrEmpty(current) && selectedInfo == null)
-                    {
-                        ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.35f, 1f),
-                            "组合控件缺失/未注册：" + current);
-                    }
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaTemplate(node, def);
                     break;
                 }
                 default:
