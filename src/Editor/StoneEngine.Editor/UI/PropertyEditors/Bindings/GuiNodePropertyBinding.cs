@@ -17,6 +17,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         private readonly Action<T> _applyValue;
         private readonly string _commandName;
         private readonly GuiChangeKind _changeKind;
+        private readonly string? _previewStatus;
         private readonly PropertyFieldDescriptor _descriptor;
         private readonly string _stateTargetKey;
 
@@ -28,7 +29,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             Action<T> applyValue,
             string commandName,
             FieldCommitPolicy commitPolicy = FieldCommitPolicy.PreviewThenPush,
-            GuiChangeKind changeKind = GuiChangeKind.Properties)
+            GuiChangeKind changeKind = GuiChangeKind.Properties,
+            string? previewStatus = null)
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
@@ -38,6 +40,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             _commandName = string.IsNullOrEmpty(commandName) ? descriptor.Label : commandName;
             CommitPolicy = commitPolicy;
             _changeKind = changeKind;
+            _previewStatus = previewStatus;
         }
 
         public override PropertyFieldDescriptor Descriptor => _descriptor;
@@ -54,7 +57,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         {
             if (value is not T typed) return;
             _applyValue(typed);
-            _session.NotifyProperties();
+            _session.NotifyProperties(_previewStatus);
         }
 
         public override void ExecuteCommitted(object? before, object? after, string label)

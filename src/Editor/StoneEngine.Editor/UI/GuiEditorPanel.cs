@@ -1559,6 +1559,98 @@ namespace StoneEngine.Editor.UI
         // schema 属性渲染
         // ------------------------------------------------------------------
 
+        // ---- schema 基础类型：Bool/Int/Float 走共享字段（Enum/Color/Asset/Template/MultiLine 仍为专用） ----
+
+        private void DrawSchemaBool(GuiNodeData node, GuiPropertyDef def)
+        {
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var binding = new GuiNodePropertyBinding<bool>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.ParseBool(GuiPropertySchema.GetValue(node, def, LiveGuiControl(node))),
+                v =>
+                {
+                    string next = v ? "true" : "false";
+                    bool isDefault = string.Equals(next, def.DefaultValue, StringComparison.OrdinalIgnoreCase);
+                    GuiPropertySchema.SetValueAndApply(node, def, isDefault ? string.Empty : next,
+                        LiveGuiControl(node));
+                },
+                "修改 " + def.Label, commitPolicy: FieldCommitPolicy.DraftOnly,
+                previewStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ShowBoolYesNoSuffix = true,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
+        private void DrawSchemaInt(GuiNodeData node, GuiPropertyDef def)
+        {
+            int min = (int)def.Min;
+            int max = def.Max > def.Min ? (int)def.Max : int.MaxValue;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(int),
+                Kind = PropertyFieldKind.Int,
+                Min = min,
+                Max = max,
+                Step = 1,
+            };
+            var binding = new GuiNodePropertyBinding<int>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.ParseInt(GuiPropertySchema.GetValue(node, def, LiveGuiControl(node))),
+                v => GuiPropertySchema.SetValue(node, def, GuiPropertySchema.FormatInt(v)),
+                "修改 " + def.Label, previewStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 1,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
+        private void DrawSchemaFloat(GuiNodeData node, GuiPropertyDef def)
+        {
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float,
+                Min = 0,
+                Max = 0,
+                Step = 0.1,
+            };
+            var binding = new GuiNodePropertyBinding<float>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.ParseFloat(GuiPropertySchema.GetValue(node, def, LiveGuiControl(node))),
+                v => GuiPropertySchema.SetValue(node, def, GuiPropertySchema.FormatFloat(v)),
+                "修改 " + def.Label, previewStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.1,
+                FormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
         private void DrawSchemaProperty(GuiNodeData node, GuiPropertyDef def)
         {
             // ★ 传活控件：缺键时显示控件当前真实值（不是表里手写的默认值，避免「显示 Left 实际 Center」）。
@@ -1577,56 +1669,17 @@ namespace StoneEngine.Editor.UI
             {
                 case GuiPropertyKind.Bool:
                 {
-                    bool value = GuiPropertySchema.ParseBool(current);
-                    FieldLabel(def.Label);
-                    if (ImGuiNET.ImGui.Checkbox("##" + key, ref value))
-                    {
-                        // ★ 取消勾选不能写空串：空 = 未设置，而默认值为 true 的属性（如 Panel.AutoScroll）
-                        //   会因此弹回 true。这里显式写 "true"/"false"，只有「等于默认」时才省键（保持资产干净），
-                        //   且无论哪种都立刻把生效值写回控件（ApplyAll 不会遍历被删掉的键）。
-                        string next = value ? "true" : "false";
-                        bool isDefault = string.Equals(next, def.DefaultValue,
-                            StringComparison.OrdinalIgnoreCase);
-                        GuiPropertySchema.SetValueAndApply(node, def, isDefault ? string.Empty : next,
-                            schemaLive);
-                        _session.NotifyProperties($"修改 {def.Label}");
-                    }
-                    ImGuiNET.ImGui.SameLine();
-                    ImGuiNET.ImGui.TextDisabled(value ? "是" : "否");
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaBool(node, def);
                     break;
                 }
                 case GuiPropertyKind.Int:
                 {
-                    int beforeWidget = GuiPropertySchema.ParseInt(current);
-                    int value = beforeWidget;
-                    FieldLabel(def.Label);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.DragInt("##" + key, ref value, 1f,
-                            (int)def.Min, def.Max > def.Min ? (int)def.Max : int.MaxValue))
-                    {
-                        GuiPropertySchema.SetValue(node, def, GuiPropertySchema.FormatInt(value));
-                        _session.NotifyProperties($"修改 {def.Label}");
-                    }
-                    TrackEdit(key, beforeWidget, GuiPropertySchema.ParseInt(GuiPropertySchema.GetValue(node, def)),
-                        v => GuiPropertySchema.SetValue(node, def, GuiPropertySchema.FormatInt(v)), "修改 " + def.Label);
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaInt(node, def);
                     break;
                 }
                 case GuiPropertyKind.Float:
                 {
-                    float beforeWidget = GuiPropertySchema.ParseFloat(current);
-                    float value = beforeWidget;
-                    FieldLabel(def.Label);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.DragFloat("##" + key, ref value, 0.1f))
-                    {
-                        GuiPropertySchema.SetValue(node, def, GuiPropertySchema.FormatFloat(value));
-                        _session.NotifyProperties($"修改 {def.Label}");
-                    }
-                    TrackEdit(key, beforeWidget, GuiPropertySchema.ParseFloat(GuiPropertySchema.GetValue(node, def)),
-                        v => GuiPropertySchema.SetValue(node, def, GuiPropertySchema.FormatFloat(v)), "修改 " + def.Label);
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaFloat(node, def);
                     break;
                 }
                 case GuiPropertyKind.Enum:
