@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -6,6 +6,7 @@ using ImGuiNET;
 using StoneEngine.Animation;
 using StoneEngine.Core;
 using StoneEngine.Editor.Gui;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Rendering;
 using StoneEngine.Rendering.Shader;
 using StoneEngine.Rendering.Sprites;
@@ -27,6 +28,7 @@ namespace StoneEngine.Editor.UI
     public sealed class InspectorPanel
     {
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
 
         // TrackPlayer 自带轨道的编辑选择（同一时间只编辑一条轨道/一个关键帧）
         private Guid _trackPlayerOwnerGuid;
@@ -38,6 +40,10 @@ namespace StoneEngine.Editor.UI
         public InspectorPanel(EditorApp app)
         {
             _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "Inspector",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
         }
 
         public void Draw()
@@ -1104,7 +1110,24 @@ namespace StoneEngine.Editor.UI
             catch { return null; }
         }
 
+        /// <summary>
+        /// 属性行入口：可直通的新组件走 PropertyFieldHost；尚未接入的资产/Layer/容器等继续走旧分支。
+        /// 本阶段（标量/枚举/Flags/颜色/向量/尺寸/矩形/只读）保证视觉/提交时机不变。
+        /// </summary>
         private void DrawProperty(SceneNodeData node, SceneComponentData comp, ScenePropertyInfo info,
+            object? current, bool locked = false)
+        {
+            if (ScenePropertyBinding.CanBind(info, locked))
+            {
+                var binding = new ScenePropertyBinding(_app, node, comp, info, locked);
+                PropertyFieldOptions options = ScenePropertyBinding.BuildOptions(info, comp.Type, locked);
+                _propertyFields.Draw(binding, options);
+                return;
+            }
+            DrawPropertyLegacy(node, comp, info, current, locked);
+        }
+
+        private void DrawPropertyLegacy(SceneNodeData node, SceneComponentData comp, ScenePropertyInfo info,
             object? current, bool locked = false)
         {
             var label = $"##{node.Guid:N}{comp.Type}{info.Name}";
@@ -1852,61 +1875,9 @@ namespace StoneEngine.Editor.UI
             catch { return null; }
         }
 
-        /// <summary>
-        /// 求值 EnabledWhen 表达式（形如 "PropName == Value" / "PropName != Value"，值忽略大小写；
-        /// 枚举按名称、数值按 InvariantCulture 文本、bool 按 true/false）。无法解析或取不到值则视为「启用」。
-        /// </summary>
+        /// <summary>委托给 Binding 层的同一实现；旧资产/Layer/容器分支也保持同一比较口径。</summary>
         private bool EvaluateEnabledWhen(SceneNodeData node, SceneComponentData comp, string? expr)
-        {
-            if (string.IsNullOrWhiteSpace(expr)) return true;
-            int idx = expr.IndexOf("==", StringComparison.Ordinal);
-            bool negate = false;
-            if (idx < 0)
-            {
-                idx = expr.IndexOf("!=", StringComparison.Ordinal);
-                negate = true;
-            }
-            if (idx < 0) return true;
-            string propName = expr[..idx].Trim();
-            string valueStr = expr[(idx + 2)..].Trim().Trim('\'', '"');
-            if (propName.Length == 0 || valueStr.Length == 0) return true;
-
-            object? cur = _app.GetProperty(node.Guid, comp.Type, propName);
-
-            // 声明类型：优先 [SceneProperty] 元数据；未标注的 public/internal 属性（如 RigidBody2D.Body）
-            // 走反射兜底，用于 null 判定和枚举/布尔/数值的强类型比较。
-            Type? hostType = _app.Registry.Resolve(comp.Type);
-            ScenePropertyInfo? info = hostType == null
-                ? null
-                : ScenePropertyReflection.GetProperties(hostType).FirstOrDefault(p => p.Name == propName);
-            Type? declaredType = info?.PropertyType;
-            System.Reflection.PropertyInfo? rawProp = null;
-            if (declaredType == null && hostType != null)
-            {
-                rawProp = hostType.GetProperty(propName,
-                    System.Reflection.BindingFlags.Public
-                    | System.Reflection.BindingFlags.NonPublic
-                    | System.Reflection.BindingFlags.Instance);
-                declaredType = rawProp?.PropertyType;
-            }
-
-            // null / 非 null（Body != null / Fixture != null）：不能按字符串 "null" 比较。
-            if (string.Equals(valueStr, "null", StringComparison.OrdinalIgnoreCase))
-            {
-                if (cur == null && rawProp != null && rawProp.CanRead)
-                {
-                    object? liveHost = _app.FindLivePropertyHost(node.Guid, comp.Type);
-                    if (liveHost != null)
-                    {
-                        try { cur = rawProp.GetValue(liveHost); } catch { /* 保底按 null 处理 */ }
-                    }
-                }
-                bool isNull = cur == null;
-                return negate ? !isNull : isNull;
-            }
-
-            return ScenePropertyEnabledWhen.Compare(cur, declaredType, negate, valueStr);
-        }
+            => ScenePropertyBinding.EvaluateEnabledWhen(_app, node, comp, expr);
 
         /// <summary>
         /// 解析数值属性的有效范围：优先问实况宿主（<see cref="StoneEngine.Core.IScenePropertyRangeProvider"/>），

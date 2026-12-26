@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using ImGuiNET;
 using Microsoft.Xna.Framework;
 using StoneEngine.Audio;
 using StoneEngine.Core;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Runtime;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaRectangle = Microsoft.Xna.Framework.Rectangle;
@@ -19,11 +20,19 @@ namespace StoneEngine.Editor.UI
     public sealed class EngineSettingsPanel
     {
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
         private string? _selectedKey;
         private string? _previewAudioClip;
         private string _previewAudioMessage = "";
 
-        public EngineSettingsPanel(EditorApp app) => _app = app;
+        public EngineSettingsPanel(EditorApp app)
+        {
+            _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "EngineSettings",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
+        }
 
         public void Draw()
         {
@@ -535,165 +544,8 @@ namespace StoneEngine.Editor.UI
 
         private void DrawProperty(EngineSettingsTarget target, EngineSettings settings, ScenePropertyInfo info)
         {
-            string id = $"##engine_{target.Key}_{info.Name}";
-            bool writable = info.CanWriteEffective;
-            if (!writable) ImGuiNET.ImGui.BeginDisabled();
-
-            object? current = ResolveValue(target, settings, info);
-            Type type = Nullable.GetUnderlyingType(info.PropertyType) ?? info.PropertyType;
-
-            ImGuiNET.ImGui.TextUnformatted(info.Label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-
-            object? newValue = null;
-            bool changed = false;
-
-            if (type == typeof(bool))
-            {
-                bool v = current is bool b && b;
-                if (writable && ImGuiNET.ImGui.Checkbox(id, ref v)) { newValue = v; changed = true; }
-                else if (!writable) ImGuiNET.ImGui.TextUnformatted(v ? "true" : "false");
-            }
-            else if (type == typeof(int))
-            {
-                int v = current is int i ? i : 0;
-                if (writable && ImGuiNET.ImGui.DragInt(id, ref v, 1f, (int)info.Min, (int)info.Max))
-                {
-                    newValue = v;
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted(v.ToString());
-                }
-            }
-            else if (type == typeof(float))
-            {
-                float v = current is float f ? f : 0f;
-                float step = info.Step > 0 ? (float)info.Step : 0.01f;
-                if (writable && ImGuiNET.ImGui.DragFloat(id, ref v, step, (float)info.Min, (float)info.Max, "%.3f"))
-                {
-                    newValue = v;
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted(v.ToString("0.###"));
-                }
-            }
-            else if (type == typeof(double))
-            {
-                double v = current is double d ? d : 0.0;
-                double step = info.Step > 0 ? info.Step : 0.01;
-                if (writable && ImGuiNET.ImGui.InputDouble(id, ref v, step, 0d, "%.6f"))
-                {
-                    newValue = v;
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted(v.ToString("0.######"));
-                }
-            }
-            else if (type == typeof(string))
-            {
-                string v = current as string ?? string.Empty;
-                if (writable && ImGuiNET.ImGui.InputText(id, ref v, 512)) { newValue = v; changed = true; }
-                else if (!writable) ImGuiNET.ImGui.TextUnformatted(v);
-            }
-            else if (type.IsEnum)
-            {
-                string[] names = Enum.GetNames(type);
-                int index = Math.Max(0, Array.IndexOf(names, current?.ToString() ?? string.Empty));
-                if (writable && ImGuiNET.ImGui.Combo(id, ref index, names, names.Length))
-                {
-                    newValue = Enum.Parse(type, names[index]);
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted(current?.ToString() ?? "（空）");
-                }
-            }
-            else if (type == typeof(Vector2))
-            {
-                Vector2 v = current is Vector2 vec ? vec : Vector2.Zero;
-                var nv = new System.Numerics.Vector2(v.X, v.Y);
-                if (writable && ImGuiNET.ImGui.DragFloat2(id, ref nv, 0.1f))
-                {
-                    newValue = new Vector2(nv.X, nv.Y);
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted($"{v.X:0.###}, {v.Y:0.###}");
-                }
-            }
-            else if (type == typeof(Vector3))
-            {
-                Vector3 v = current is Vector3 vec ? vec : Vector3.Zero;
-                var nv = new System.Numerics.Vector3(v.X, v.Y, v.Z);
-                if (writable && ImGuiNET.ImGui.DragFloat3(id, ref nv, 0.1f))
-                {
-                    newValue = new Vector3(nv.X, nv.Y, nv.Z);
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted($"{v.X:0.###}, {v.Y:0.###}, {v.Z:0.###}");
-                }
-            }
-            else if (type == typeof(XnaColor))
-            {
-                XnaColor v = current is XnaColor c ? c : XnaColor.White;
-                var nv = new System.Numerics.Vector4(v.R / 255f, v.G / 255f, v.B / 255f, v.A / 255f);
-                if (writable && ImGuiNET.ImGui.ColorEdit4(id, ref nv))
-                {
-                    newValue = new XnaColor(nv.X, nv.Y, nv.Z, nv.W);
-                    changed = true;
-                }
-                else if (!writable)
-                {
-                    ImGuiNET.ImGui.TextUnformatted($"#{v.R:X2}{v.G:X2}{v.B:X2}{v.A:X2}");
-                }
-            }
-            else if (type == typeof(XnaRectangle))
-            {
-                XnaRectangle v = current is XnaRectangle r ? r : XnaRectangle.Empty;
-                if (writable)
-                {
-                    int x = v.X, y = v.Y, w = v.Width, h = v.Height;
-                    if (ImGuiNET.ImGui.DragInt(id + "x", ref x)) { v.X = x; newValue = v; changed = true; }
-                    if (ImGuiNET.ImGui.DragInt(id + "y", ref y)) { v.Y = y; newValue = v; changed = true; }
-                    if (ImGuiNET.ImGui.DragInt(id + "w", ref w)) { v.Width = w; newValue = v; changed = true; }
-                    if (ImGuiNET.ImGui.DragInt(id + "h", ref h)) { v.Height = h; newValue = v; changed = true; }
-                }
-                else
-                {
-                    ImGuiNET.ImGui.TextUnformatted($"{v.X},{v.Y},{v.Width},{v.Height}");
-                }
-            }
-            else
-            {
-                ImGuiNET.ImGui.TextDisabled($"（不支持编辑的类型：{type.Name}）");
-            }
-
-            if (!writable) ImGuiNET.ImGui.EndDisabled();
-
-            if (changed && newValue != null)
-            {
-                if (EngineSettingsApplier.Set(settings, target.Key, info, newValue))
-                    _app.ApplyEngineSettingLive(target.Target, info, newValue);
-                else
-                    DebugLog.Warn($"[引擎设置] 无法写入 {target.Key}.{info.Name}（类型 {type.Name}）");
-            }
-        }
-
-        private object? ResolveValue(EngineSettingsTarget target, EngineSettings settings, ScenePropertyInfo info)
-        {
-            if (EngineSettingsApplier.TryGet(settings, target.Key, info, out object? stored)) return stored;
-            if (EngineSettingsApplier.TryGet(_app.EngineDefaults, target.Key, info, out object? fallback)) return fallback;
-            return ScenePropertyReflection.GetValue(target.Target, info);
+            var binding = new EngineSettingsBinding(_app, target, settings, info);
+            _propertyFields.Draw(binding, EngineSettingsBinding.BuildOptions(info));
         }
 
         private static string DisplayName(Type type)

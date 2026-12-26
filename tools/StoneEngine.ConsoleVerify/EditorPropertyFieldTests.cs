@@ -34,6 +34,7 @@ namespace StoneEngine.ConsoleVerify
             RunConverters(C);
             RunCoordinator(C);
             RunRegistryAndState(C);
+            RunBindingContracts(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -421,6 +422,175 @@ namespace StoneEngine.ConsoleVerify
               && PropertyValueConverter.ValuesEqual(null, null)
               && !PropertyValueConverter.ValuesEqual(null, 0),
                 "PF-STATE-05 ValuesEqual compares list/array content recursively, not references");
+        }
+
+        // ==================== Binding 契约：快照隔离、CanBind 范围、Inspector/EngineSettings 样式映射 ====================
+
+        [Flags]
+        private enum SampleFlags
+        {
+            None = 0,
+            A = 1,
+            B = 2,
+        }
+
+        private enum SampleEnum
+        {
+            First,
+            Second,
+        }
+
+        private sealed class SampleNested
+        {
+            [SceneProperty(Label = "Value")]
+            public float Value { get; set; }
+        }
+
+        private sealed class SampleComponent
+        {
+            [SceneProperty(Label = "Speed", Min = 0, Max = 10, Step = 0.25)]
+            public float Speed { get; set; }
+
+            [SceneProperty(Label = "Count")]
+            public int Count { get; set; }
+
+            [SceneProperty(Label = "Precision")]
+            public double Precision { get; set; }
+
+            [SceneProperty(Label = "Name")]
+            public string Name { get; set; } = string.Empty;
+
+            [SceneProperty(Label = "Texture", AssetType = ScenePropertyAssetType.Texture)]
+            public string Texture { get; set; } = string.Empty;
+
+            [SceneProperty(Label = "TileMap", AssetType = ScenePropertyAssetType.TileMap)]
+            public string TileMap { get; set; } = string.Empty;
+
+            [SceneProperty(Label = "Offsets")]
+            public List<XnaVector2> Offsets { get; set; } = new();
+
+            [SceneProperty(Label = "Nested")]
+            public SampleNested? Nested { get; set; }
+
+            [SceneProperty(Label = "Position")]
+            public XnaVector3 Position { get; set; }
+
+            [SceneProperty(Label = "Scale")]
+            public XnaVector3 Scale { get; set; }
+
+            [SceneProperty(Label = "Tint")]
+            public XnaColor Tint { get; set; }
+
+            [SceneProperty(Label = "Rect")]
+            public XnaRectangle Rect { get; set; }
+
+            [SceneProperty(Label = "Mode")]
+            public SampleEnum Mode { get; set; }
+
+            [SceneProperty(Label = "Flags")]
+            public SampleFlags Flags { get; set; }
+
+            [SceneProperty(Label = "Rotation")]
+            public Microsoft.Xna.Framework.Quaternion Rotation { get; set; }
+        }
+
+        private sealed class ListHolderBinding : PropertyBindingBase
+        {
+            public override PropertyFieldDescriptor Descriptor => new()
+            {
+                Key = "Items",
+                Label = "Items",
+                ValueType = typeof(List<int>),
+                Kind = PropertyFieldKind.Sequence,
+            };
+            public List<int> Items { get; }
+            public ListHolderBinding(List<int> items) { Items = items; }
+            public override object? GetValue() => Items;
+            public override void ApplyPreview(object? value) { }
+            public override void ExecuteCommitted(object? before, object? after, string label) { }
+            public override void PushAppliedCommit(object? before, object? after, string label) { }
+        }
+
+        private static void RunBindingContracts(CheckFn c)
+        {
+            // 快照隔离：base 必须深拷贝 List，后续就地修改不能改变旧快照。
+            var original = new List<int> { 1, 2, 3 };
+            var holder = new ListHolderBinding(original);
+            object? snapshot = holder.SnapshotValue(original);
+            original.Add(4);
+            c(snapshot is List<int> snap && snap.Count == 3 && snap[2] == 3
+              && !ReferenceEquals(snapshot, original),
+                "PF-BIND-01 PropertyBindingBase.SnapshotValue deep-copies mutable lists");
+            c(holder.ValuesEqual(snapshot, new List<int> { 1, 2, 3 })
+              && !holder.ValuesEqual(snapshot, original),
+                "PF-BIND-02 ValuesEqual distinguishes content-equal clone from mutated original");
+
+            var props = ScenePropertyReflection.GetProperties(typeof(SampleComponent))
+                .ToDictionary(p => p.Name, StringComparer.Ordinal);
+            c(ScenePropertyBinding.CanBind(props["Speed"], false)
+              && ScenePropertyBinding.CanBind(props["Count"], false)
+              && ScenePropertyBinding.CanBind(props["Precision"], false)
+              && ScenePropertyBinding.CanBind(props["Name"], false)
+              && ScenePropertyBinding.CanBind(props["Tint"], false)
+              && ScenePropertyBinding.CanBind(props["Rect"], false)
+              && ScenePropertyBinding.CanBind(props["Mode"], false)
+              && ScenePropertyBinding.CanBind(props["Flags"], false)
+              && ScenePropertyBinding.CanBind(props["Position"], false),
+                "PF-BIND-03 CanBind accepts scalar/enum/flags/color/vector/size/rectangle");
+            c(!ScenePropertyBinding.CanBind(props["Texture"], false)
+              && !ScenePropertyBinding.CanBind(props["TileMap"], false)
+              && !ScenePropertyBinding.CanBind(props["Offsets"], false)
+              && !ScenePropertyBinding.CanBind(props["Nested"], false)
+              && !ScenePropertyBinding.CanBind(props["Rotation"], false),
+                "PF-BIND-04 un-migrated asset/sequence/nested/Quaternion stay on legacy path in stage 3");
+            c(ScenePropertyBinding.CanBind(props["Texture"], true)
+              && ScenePropertyBinding.CanBind(props["Offsets"], true)
+              && ScenePropertyBinding.CanBind(props["Nested"], true),
+                "PF-BIND-05 any locked/read-only property can use the read-only chrome path");
+
+            PropertyFieldOptions speedOpts = ScenePropertyBinding.BuildOptions(props["Speed"], "TestComponent", false);
+            PropertyFieldOptions precisionOpts = ScenePropertyBinding.BuildOptions(props["Precision"], "TestComponent", false);
+            c(speedOpts.RowStyle == FieldRowStyle.InspectorStacked
+              && speedOpts.NumericMode == NumericFieldMode.Drag
+              && Math.Abs((speedOpts.FallbackStep ?? 0) - 0.1) < 1e-9
+              && speedOpts.FormatOverride == "%.3f"
+              && speedOpts.ExplicitControlWidth == null,
+                "PF-BIND-06 Inspector float keeps Drag + %.3f + fallback 0.1 and default item width");
+            c(precisionOpts.NumericMode == NumericFieldMode.Input
+              && precisionOpts.FormatOverride == "%.6f"
+              && Math.Abs((precisionOpts.FallbackStep ?? 0) - 0.01) < 1e-9,
+                "PF-BIND-07 Inspector double keeps InputDouble + %.6f + fallback 0.01");
+
+            PropertyFieldOptions posOpts = ScenePropertyBinding.BuildOptions(props["Position"], "StoneEngine.Components.Transform", false);
+            PropertyFieldOptions scaleOpts = ScenePropertyBinding.BuildOptions(props["Scale"], "StoneEngine.Components.Transform", false);
+            PropertyFieldOptions otherPosOpts = ScenePropertyBinding.BuildOptions(props["Position"], "OtherComponent", false);
+            c(posOpts.LockedVectorComponents != null
+              && posOpts.LockedVectorComponents.TryGetValue(2, out float posZ) && posZ == 0f
+              && scaleOpts.LockedVectorComponents != null
+              && scaleOpts.LockedVectorComponents.TryGetValue(2, out float scaleZ) && scaleZ == 1f
+              && posOpts.VectorFormatOverride == "%.2f"
+              && Math.Abs((posOpts.VectorStepOverride ?? 0) - 0.01) < 1e-9,
+                "PF-BIND-08 Transform Position locks Z=0 with old drag speed/format");
+            c(otherPosOpts.LockedVectorComponents == null,
+                "PF-BIND-09 non-Transform Vector3 has no lock (no component-name branch inside VectorField)");
+
+            PropertyFieldOptions textureOpts = ScenePropertyBinding.BuildOptions(props["Texture"], "Test", false);
+            PropertyFieldOptions tileOpts = ScenePropertyBinding.BuildOptions(props["TileMap"], "Test", false);
+            c(textureOpts.AllowEmptyAsset && !tileOpts.AllowEmptyAsset,
+                "PF-BIND-10 asset empty option preserves TileMap-required / others-clearable rule");
+
+            PropertyFieldOptions engineFloat = EngineSettingsBinding.BuildOptions(props["Speed"]);
+            PropertyFieldOptions engineDouble = EngineSettingsBinding.BuildOptions(props["Precision"]);
+            PropertyFieldOptions enginePos = EngineSettingsBinding.BuildOptions(props["Position"]);
+            PropertyFieldOptions engineRect = EngineSettingsBinding.BuildOptions(props["Rect"]);
+            c(engineFloat.RowStyle == FieldRowStyle.EngineSettingsRow
+              && engineFloat.NumericMode == NumericFieldMode.Drag
+              && engineFloat.ReadOnlyFormatter != null
+              && engineDouble.NumericMode == NumericFieldMode.Input
+              && enginePos.VectorLayout == VectorRowLayout.NativeDragN
+              && Math.Abs((enginePos.VectorStepOverride ?? 0) - 0.1) < 1e-9
+              && engineRect.VectorLayout == VectorRowLayout.BareStackedComponents,
+                "PF-BIND-11 EngineSettings keeps row style, NativeDragN vectors (0.1), InputDouble and bare rectangle rows");
         }
     }
 }
