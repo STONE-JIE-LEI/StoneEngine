@@ -1,6 +1,6 @@
 # 38. Editor ImGui 通用属性编辑组件化：交接方案与实施计划
 
-> **状态**：前两阶段已实施（2026-12-26，分支 `feat/editor-property-fields`）——Inspector 的全部 `[SceneProperty]` 行（含 RenderLayer、Quaternion、容器/嵌套、资产引用、ScriptField）已统一到共享字段；原计划的面板批次 5–7 与场景手势合并尚未实施。实施提交、偏差与后续步骤见文末「14. 实施记录」，未完成部分仍按本文计划执行。
+> **状态**：Inspector、EngineSettings 与后处理/PPEF 已实施（2026-12-26，分支 `feat/editor-property-fields`）——Inspector 的全部 `[SceneProperty]` 行（含 RenderLayer、Quaternion、容器/嵌套、资产引用、ScriptField）已统一到共享字段；原计划的面板批次 5–7 中剩余部分与场景手势合并尚未实施。实施提交、偏差与后续步骤见文末「14. 实施记录」，未完成部分仍按本文计划执行。
 > **日期**：2026-12-26
 > **代码基线**：分支 `main`，提交 `f3f49a2`（`chore: remove unused template projects`），交接时工作区干净。本次实施起点为 `018cbdb`（计划文档提交）；实际提交见第 14 节。
 > **适用读者**：接手实施本重构的工程师或 Agent。本文自包含，不需要当前对话上下文。
@@ -785,6 +785,7 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 | `10b1ba4` `refactor(editor): migrate asset reference rows to shared asset drawer` | 提交 4（仅资产部分） | `AssetReferenceField`；Inspector 资产/回调/脚本下拉改走服务与共享 Drawer；删除旧 `DrawAssetCombo` 与旧资产分支；PF-BIND-01..11 |
 | `bc7d6ba` `refactor(editor): migrate Inspector script fields to shared property binding` | 提交 4（脚本字段部分） | `ScriptFieldBinding`；`DrawScriptFields` 的 float/int/bool/string/enum+Flags/Vector2 改走 Host/Binding；其余脚本字段类型保留旧「暂不支持」提示；PF-SCRIPT-01..04 |
 | `4b8083b` `refactor(editor): migrate layer, quaternion and container properties to shared fields` | 提交 4（剩余部分，第二阶段） | `RenderLayerField` / `QuaternionField`；`SequenceField` / `NestedObjectField` + `SceneChildBinding` + `SceneCompositeOps`；删除全部 `DrawPropertyLegacy`/`DrawContainerProperty`/`EditValueInPlace` 等旧 Inspector 属性分支；新增独立自检 `EditorApp.PropertyFieldsSelfCheck.cs` |
+| `6f34476` `refactor(editor): route post-processing and PPEF parameters through shared fields` | 提交 6（PPEF/后处理部分） | `PpefParameterBinding`（float/int/bool/Vector2/3/4/Color/Texture，`TableRowValueOnly` + `DraftOnly`）；Bloom/Color Grading 的 float/color 行改用 `DelegatePropertyBinding`；PF-PPEF-01..07 |
 | 文档提交（本提交） | 提交 9（部分） | 本记录、`15-editor.md`、`README.md`、`CHANGELOG.md` |
 
 ### 14.2 已落地
@@ -800,18 +801,19 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 - **EngineSettings 已迁移**：全部原 `DrawProperty` 分支（bool/int/float/double/string/enum/Vector2/3/Color/Rectangle 及未知类型回退）改走 `EngineSettingsBinding` + `PropertyFieldHost`。
   - 实际源码是「编辑即写 `project.EngineSettings` 草稿；仅 `IsPlaying` 时 `ApplyEngineSettingLive`」，并非旧文档所说的“点应用才改草稿”；因此使用 `DraftOnly`，不产生撤销。`应用工程保存值`/`恢复引擎默认`/`刷新` 行为和分组外壳保持。
   - 修复 `(int)info.Max` 溢出：int 控件统一经 `PropertyValueConverter.ToIntBound`，用 `double.MaxValue`/`MinValue` 的上下界断言钉住。
+- **后处理 / PPEF 已迁移**：`PpefParameterBinding` 覆盖 Float/Int/Bool/Vector2/3/4/Color/Texture 全部 PPEF 参数类型，使用 `TableRowValueOnly` 只画值列，逐类保留旧宽度（`_propertyValueWidth` / `ComplexValueWidth()`）、步进 0.01、格式 `%.3f`、String 上限 256；`DraftOnly` 仅调用 `effect.SetParameter` + `Dirty = true`，不进入撤销栈。`DrawPpefProperty` 旧类型 switch 已删除。Bloom/Color Grading 的 `DrawFloatProperty`/`DrawColorProperty` 也改走 `DelegatePropertyBinding`（`DrawComboProperty` 仍保留旧 Combo 作为专用下拉）。
 - **资产引用**：显示 `DisplayName`、存储 `AssetEntry.Name`；TileMap 无「（无）」；缺失值只显示占位、不自动改写；右侧「编辑/预览」按钮继续通过 `AssetEditorRegistry` 判定；回调缺失保留旧红字文案（Event：`未找到`，Timer：`未找到匹配方法`）。
-- **测试**：`EditorPropertyFieldTests` 共 62 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11、脚本字段 4），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`；新增 `EditorApp.PropertyFieldsSelfCheck.cs`（仅独立 SelfCheck 编译、产品 csproj 已 Compile Remove）在真实 `EditorApp` 上验证嵌套类 `Text.Effects`、嵌套 struct `Text.RenderConfiguration`、序列 `RigidBody2D.PolygonVertices` 的改值/增删/Undo/Redo，并打印 4 条 `[SelfCheck] 属性字段… PASS`。
+- **测试**：`EditorPropertyFieldTests` 共 69 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11、脚本字段 4、PPEF 7），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`；新增 `EditorApp.PropertyFieldsSelfCheck.cs`（仅独立 SelfCheck 编译、产品 csproj 已 Compile Remove）在真实 `EditorApp` 上验证嵌套类 `Text.Effects`、嵌套 struct `Text.RenderConfiguration`、序列 `RigidBody2D.PolygonVertices` 的改值/增删/Undo/Redo，并打印 4 条 `[SelfCheck] 属性字段… PASS`。
 - **异常安全**：行外壳 `BeginDisabled` 全部 `try/finally`；Drawer 的 `BeginCombo`/`BeginDisabled`/`BeginPopup` 与 `PushStyleColor` 均配对；`Fields/` 中 `EditorApp|Commands|SetProperty|CommandStack|SceneNodeData` 命中数为 **0**。
 
 ### 14.3 与原计划的偏差 / 未完成项
 
-**接受范围的调整**：本次把提交 1–3 以及提交 4 的全部内容（资产引用、脚本字段、RenderLayer、Quaternion、容器/嵌套）做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
+**接受范围的调整**：目前把提交 1–3、提交 4 的全部内容（资产引用、脚本字段、RenderLayer、Quaternion、容器/嵌套）及提交 6 的 PostProcessing/PPEF 部分做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
 
 - **未迁移（仍走旧实现，功能不回归）**：
   - Inspector 已无 `DrawPropertyLegacy`/`DrawContainerProperty`/`EditValueInPlace` 旧属性分支。保留的旧专用 UI 仅限：节点头部、材质/轨道/补间专用区块、`InlineEditable` Tween 表单（不进通用容器）；`ScriptField` 未支持的 Color/Vector3/Quaternion/Size 等仍显示原「暂不支持」文案。
   - 提交 5：GUI schema/Overrides 未改。
-  - 提交 6：`CurveEditorField`/`GradientEditorField`/`NineSliceField`、Particle/PPEF/Canvas 未改。
+  - 提交 6：`CurveEditorField`/`GradientEditorField`/`NineSliceField`、Particle、Canvas 未改；PPEF 与后处理内置 float/color 行已完成（下拉仍走专用 `DrawComboProperty`）。
   - 提交 7：Graph/Theme/Track/Anim/AI/TileMap 掩码/AI 工作台未改。
   - 提交 8：场景连续手势合并（`PreviewThenPush` + `PushAppliedCommit`）**未启用**；代码路径已通过协调器/委托测试，默认仍是 `ExecuteImmediate`。这是有意的 opt-in 行为变更，后续单独立项并测性能。
 - **容器/嵌套的边界**（实现取舍）：
@@ -845,7 +847,7 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
   - `src/Editor/StoneEngine.Editor.sln`：exit 0，0 errors（含产品 Editor 与独立 SelfCheck）。
   - `tools/StoneEngine.ConsoleVerify`：exit 0，0 errors。
   - `tools/StoneEngine.Scaffold`：exit 0，0 errors。
-- **ConsoleVerify**（第二阶段最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2525（基线 2463 + 新增 62），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。新增的容器/嵌套正确性主要由 SelfCheck 的真实 `EditorApp` 断言覆盖而非纯逻辑 ConsoleVerify。
+- **ConsoleVerify**（PPEF 提交后最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2532（基线 2463 + 新增 69），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。容器/嵌套正确性主要由 SelfCheck 的真实 `EditorApp` 断言覆盖而非纯逻辑 ConsoleVerify。
 - **保护栏有效性**：临时删除 `ToIntBound` 的上下界钳制并重建 ConsoleVerify，出现 `FAIL PF-CONV-01` 与 `FAIL PF-CONV-03`、`EDITOR_PROPERTY_FIELDS_FAILED=2`；恢复后重建并复跑（脚本字段提交前为 58 PASS / 0 FAIL，最终为 62 PASS / 0 FAIL）。破坏版本未提交。
 - **Scaffold**：`verify-save` exit 0 / PASS；`verify-sceneassets` exit 0 / PASS；`verify-scene-property-flags` exit 0 / PASS；`verify-scene-property-kinds` exit 1，3 条 `[FAIL]` 与基线逐条一致（见 14.3）。
 - **Editor SelfCheck**：`StoneEngine.Editor.SelfCheck/.../StoneEngine.Editor.exe --selfcheck --smoke=90`：exit 0，83 行，62 条含 PASS 行（+4 条属性字段断言），0 FAIL / 0 Unhandled exception；末尾仍走到 TrackEditor 预览，与基线阶段一致。新增断言：`属性字段嵌套绑定 PASS`（Text.Effects.OutlineThickness 2→3.5，1 次 Undo/Redo）、`属性字段嵌套结构体 PASS`（Text.RenderConfiguration.Sampler LinearClamp→PointClamp 写回外层，Undo/Redo）、`属性字段序列元素 PASS`（PolygonVertices[0] 改值落盘，根仍为 List<Vector2>，1 次 Undo/Redo）、`属性字段序列增删 PASS`（Add/Remove 各 1 条顶层撤销）。
@@ -858,6 +860,6 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 ### 14.5 后续接手顺序（建议）
 
 1. Inspector 已全部切到共享字段；后续只需补真实脚本节点的交互回归和嵌套对象的无崩溃 UI 截图（Text 组合的既有渲染断言可单独拆 `fix`）。
-2. 下一批面板：先做 GUI schema/Overrides 和 PPEF（`DraftOnly`/`PreviewThenPush` 已有协调器），再做 Particle/Curve、Canvas；最后 Graph/Theme/Track/Anim。
+2. 下一批面板：先做 GUI schema/Overrides（`DraftOnly`/`PreviewThenPush` 已有协调器），再做 Particle/Curve、Canvas；最后 Graph/Theme/Track/Anim。
 3. 若后续要把容器也接入 `PreviewThenPush`，需让 `SceneChildBinding` 维护整棵父级基准并补 `PushAppliedCommit`；当前明确只支持 `ExecuteImmediate`。
 4. 最后单独提交 opt-in 的 `PreviewThenPush` 场景手势合并，并实测复杂场景 `ApplyPropertySilent` 的每帧开销。
