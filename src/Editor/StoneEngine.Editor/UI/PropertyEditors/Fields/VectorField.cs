@@ -9,6 +9,7 @@ using XnaVector4 = Microsoft.Xna.Framework.Vector4;
 using NVector2 = System.Numerics.Vector2;
 using NVector3 = System.Numerics.Vector3;
 using NVector4 = System.Numerics.Vector4;
+using RectangleFCore = StoneEngine.Core.RectangleF;
 
 namespace StoneEngine.Editor.UI.PropertyEditors
 {
@@ -55,6 +56,13 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
             if (!TryGetShape(descriptor.Kind, out int count, out bool isInt, out string[] labels, out string[] ids))
                 return PropertyFieldResult.Unchanged;
+
+            // Canvas 的浮点矩形（RectangleF）沿用 Rectangle 的 4 分量形状，但分量是 float 且标签为 X/Y/宽/高。
+            bool floatRectangle = descriptor.Kind == PropertyFieldKind.Rectangle
+                                  && descriptor.ValueType == typeof(RectangleFCore);
+            if (floatRectangle) isInt = false;
+            if (options.ComponentLabelsOverride is { Length: > 0 } labelOverride)
+                labels = labelOverride.Length >= count ? labelOverride : labels;
 
             // 中性分量缓冲：按 Kind 读入，返回时再按 ValueType 装回目标 CLR 结构体。
             var floats = new float[4];
@@ -147,6 +155,14 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                             if ((i & 1) == 1) ImGuiNET.ImGui.SameLine();
                             ImGuiNET.ImGui.SetNextItemWidth(halfWidth);
                             break;
+                        case VectorRowLayout.LabeledAboveComponents:
+                            // Canvas 检查器旧样式：标签（父标签 + 分量）在上、控件整宽在下一行。
+                            ImGuiNET.ImGui.TextDisabled(
+                                string.IsNullOrEmpty(descriptor.Label)
+                                    ? labels[i]
+                                    : descriptor.Label + "  " + labels[i]);
+                            ImGuiNET.ImGui.SetNextItemWidth(options.ExplicitControlWidth ?? -1f);
+                            break;
                         case VectorRowLayout.StackedComponents:
                         default:
                             ImGuiNET.ImGui.TextUnformatted(labels[i]);
@@ -162,7 +178,18 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                         {
                             // Size2 / Rectangle：旧 Inspector 用无范围 DragInt（默认步进 1）。
                             int value = locked ? PropertyValueConverter.ToIntBound(lockedDisplay, 0) : ints[i];
-                            bool itemChanged = ImGuiNET.ImGui.DragInt(ids[i], ref value);
+                            bool itemChanged;
+                            if (options.ComponentRanges != null
+                                && options.ComponentRanges.TryGetValue(i, out (double Min, double Max) intRange))
+                            {
+                                itemChanged = ImGuiNET.ImGui.DragInt(ids[i], ref value,
+                                    PropertyValueConverter.ToIntBound(intRange.Min, int.MinValue),
+                                    PropertyValueConverter.ToIntBound(intRange.Max, int.MaxValue));
+                            }
+                            else
+                            {
+                                itemChanged = ImGuiNET.ImGui.DragInt(ids[i], ref value);
+                            }
                             if (itemChanged && !locked)
                             {
                                 ints[i] = value;
@@ -172,11 +199,18 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                         else
                         {
                             float value = locked ? lockedDisplay : floats[i];
+                            float compMin = 0f, compMax = 0f;
+                            if (options.ComponentRanges != null
+                                && options.ComponentRanges.TryGetValue(i, out (double Min, double Max) range))
+                            {
+                                compMin = (float)range.Min;
+                                compMax = (float)range.Max;
+                            }
                             // Size2F 保持旧 Inspector 的 DragFloat(step) 口径（默认格式 %.3f）；
-                            // Vector2/3/4 用固定 (step, 0, 0, format) 口径。
-                            bool itemChanged = descriptor.Kind == PropertyFieldKind.Size2F
+                            // Vector2/3/4 与浮点矩形用固定 (step, min, max, format) 口径。
+                            bool itemChanged = descriptor.Kind == PropertyFieldKind.Size2F && options.ComponentRanges == null
                                 ? ImGuiNET.ImGui.DragFloat(ids[i], ref value, floatStep)
-                                : ImGuiNET.ImGui.DragFloat(ids[i], ref value, floatStep, 0f, 0f, floatFormat);
+                                : ImGuiNET.ImGui.DragFloat(ids[i], ref value, floatStep, compMin, compMax, floatFormat);
                             if (itemChanged && !locked)
                             {
                                 floats[i] = value;
@@ -296,7 +330,14 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                     }
                     break;
                 case PropertyFieldKind.Rectangle:
-                    if (value is XnaRectangle rectangle)
+                    if (value is RectangleFCore rectangleF)
+                    {
+                        floats[0] = rectangleF.X;
+                        floats[1] = rectangleF.Y;
+                        floats[2] = rectangleF.Width;
+                        floats[3] = rectangleF.Height;
+                    }
+                    else if (value is XnaRectangle rectangle)
                     {
                         (int x, int y, int width, int height) = PropertyValueConverter.RectangleToComponents(rectangle);
                         ints[0] = x;
@@ -330,6 +371,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 case PropertyFieldKind.Size2F:
                     return PropertyValueConverter.Size2FFromComponents(floats[0], floats[1]);
                 case PropertyFieldKind.Rectangle:
+                    if (descriptor.ValueType == typeof(RectangleFCore))
+                        return new RectangleFCore(floats[0], floats[1], floats[2], floats[3]);
                     return PropertyValueConverter.RectangleFromComponents(ints[0], ints[1], ints[2], ints[3]);
                 default:
                     throw new ArgumentOutOfRangeException(nameof(descriptor.Kind), descriptor.Kind, "unsupported vector kind");

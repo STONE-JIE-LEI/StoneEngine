@@ -75,6 +75,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>EngineSettings 的 Rectangle 旧样式：无可见分量标签、逐行整宽。</summary>
         BareStackedComponents,
+
+        /// <summary>Canvas 检查器旧样式：每个分量「Tag  X」灰标签在上、控件下一行整宽。</summary>
+        LabeledAboveComponents,
     }
 
     public enum ColorRowLayout
@@ -227,6 +230,12 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>给 Vector 的隐式满宽（Inspector Old FieldLabel 使用 -1f；Stacked 普通字段不设宽度）。</summary>
         public bool FullWidthVectorComponents { get; init; } = true;
+
+        /// <summary>逐分量可见标签覆盖（如 Canvas RectangleF 用 X/Y/宽/高）；null 用默认 X/Y/Z/W。</summary>
+        public string[]? ComponentLabelsOverride { get; init; }
+
+        /// <summary>逐分量数值范围覆盖（仅向量/矩形分量的 DragFloat/DragInt 使用；缺省 0,0 = 不夹取）。</summary>
+        public IReadOnlyDictionary<int, (double Min, double Max)>? ComponentRanges { get; init; }
 
         /// <summary>色块行的「复位」目标值（XnaColor 或 Vector4）；仅 SwatchPopupRow 使用。</summary>
         public object? ResetValue { get; init; }

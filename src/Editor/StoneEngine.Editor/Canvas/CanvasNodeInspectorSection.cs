@@ -1,6 +1,7 @@
-﻿using ImGuiNET;
+using ImGuiNET;
 using Microsoft.Xna.Framework;
 using StoneEngine.Editor.UI;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Nodes;
 using StoneEngine.Rendering.Canvas;
 using System;
@@ -21,6 +22,7 @@ namespace StoneEngine.Editor.CanvasEdit
     /// </summary>
     public sealed class CanvasNodeInspectorSection : INodeInspectorSection
     {
+        private PropertyFieldHost? _propertyFields;
         private string _lastHint = string.Empty;
         private string _status = string.Empty;
         private bool _statusOk = true;
@@ -46,6 +48,10 @@ namespace StoneEngine.Editor.CanvasEdit
             if (node is not CanvasNode canvas) return;
 
             var session = app.GetOrCreateCanvasSession(canvas.Guid);
+            _propertyFields ??= new PropertyFieldHost(
+                "CanvasInspector",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
             var asset = session.Asset;
 
             if (asset == null)
@@ -759,7 +765,7 @@ namespace StoneEngine.Editor.CanvasEdit
             return d;
         }
 
-        private static void DrawStyle(CanvasEditSession session, CanvasShape shape)
+        private void DrawStyle(CanvasEditSession session, CanvasShape shape)
         {
             ImGuiNET.ImGui.SeparatorText("样式");
 
@@ -841,19 +847,31 @@ namespace StoneEngine.Editor.CanvasEdit
 
         // ===== 小工具 =====
 
-        /// <summary>窄栏数值控件：标签在上、控件占满整行。</summary>
-        private static void DrawFloat(CanvasEditSession session, string label,
+        /// <summary>窄栏数值控件（Canvas）：标签在上、控件占满整行；MutedStacked 行+PreviewThenPush 手势括号。</summary>
+        private void DrawFloat(CanvasEditSession session, string label,
             Func<float> get, Action<float> set, float step, float max)
         {
-            ImGuiNET.ImGui.TextDisabled(label);
-            float value = get();
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##f_" + label, ref value, step, -max, max))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(value);
-                session.MarkDirty();
-            }
-            TrackGesture(session);
+                Key = "canvas." + label,
+                Label = label,
+                ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float,
+                Min = -max,
+                Max = max,
+                Step = step,
+            };
+            var binding = new CanvasPropertyBinding<float>(session, descriptor, get, set);
+            _propertyFields!.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = step,
+                FormatOverride = "%.3f",
+                ShowBoolYesNoSuffix = false,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         /// <summary>无会话的简单数值控件（吸附参数用）。</summary>
@@ -867,47 +885,61 @@ namespace StoneEngine.Editor.CanvasEdit
                 set(value);
         }
 
-        private static void DrawVector(CanvasEditSession session, string label,
+        private void DrawVector(CanvasEditSession session, string label,
             Func<Vector2> get, Action<Vector2> set)
         {
-            var value = get();
-            ImGuiNET.ImGui.TextDisabled(label + "  X");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##vx_" + label, ref value.X, 0.5f)) { set(value); session.MarkDirty(); }
-            TrackGesture(session);
-
-            ImGuiNET.ImGui.TextDisabled(label + "  Y");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##vy_" + label, ref value.Y, 0.5f)) { set(value); session.MarkDirty(); }
-            TrackGesture(session);
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "canvas." + label,
+                Label = label,
+                ValueType = typeof(Vector2),
+                Kind = PropertyFieldKind.Vector2,
+                Min = 0,
+                Max = 0,
+            };
+            var binding = new CanvasPropertyBinding<Vector2>(session, descriptor, get, set);
+            _propertyFields!.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                VectorLayout = VectorRowLayout.LabeledAboveComponents,
+                VectorStepOverride = 0.5,
+                VectorFormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
-        /// <summary>矩形四值（X/Y/宽/高）。</summary>
-        private static void DrawRect(CanvasEditSession session,
+        /// <summary>矩形四值（X/Y/宽/高），浮点 RectangleF；宽高沿用 [0,100000] 夹取。</summary>
+        private void DrawRect(CanvasEditSession session,
             Func<StoneEngine.Core.RectangleF> get, Action<StoneEngine.Core.RectangleF> set)
         {
-            var rect = get();
-            float x = rect.X, y = rect.Y, w = rect.Width, h = rect.Height;
-
-            ImGuiNET.ImGui.TextDisabled("X");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##rx", ref x, 0.5f)) { set(new StoneEngine.Core.RectangleF(x, y, w, h)); session.MarkDirty(); }
-            TrackGesture(session);
-
-            ImGuiNET.ImGui.TextDisabled("Y");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##ry", ref y, 0.5f)) { set(new StoneEngine.Core.RectangleF(x, y, w, h)); session.MarkDirty(); }
-            TrackGesture(session);
-
-            ImGuiNET.ImGui.TextDisabled("宽");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##rw", ref w, 0.5f, 0f, 100000f)) { set(new StoneEngine.Core.RectangleF(x, y, w, h)); session.MarkDirty(); }
-            TrackGesture(session);
-
-            ImGuiNET.ImGui.TextDisabled("高");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##rh", ref h, 0.5f, 0f, 100000f)) { set(new StoneEngine.Core.RectangleF(x, y, w, h)); session.MarkDirty(); }
-            TrackGesture(session);
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "canvas.rect",
+                Label = string.Empty,
+                ValueType = typeof(StoneEngine.Core.RectangleF),
+                Kind = PropertyFieldKind.Rectangle,
+                Min = 0,
+                Max = 0,
+            };
+            var binding = new CanvasPropertyBinding<StoneEngine.Core.RectangleF>(session, descriptor, get, set);
+            _propertyFields!.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                VectorLayout = VectorRowLayout.LabeledAboveComponents,
+                ComponentLabelsOverride = new[] { "X", "Y", "宽", "高" },
+                ComponentRanges = new Dictionary<int, (double Min, double Max)>
+                {
+                    [2] = (0d, 100000d),
+                    [3] = (0d, 100000d),
+                },
+                VectorStepOverride = 0.5,
+                VectorFormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         private static void ToggleFill(CanvasEditSession session, bool current, Action<bool> set)

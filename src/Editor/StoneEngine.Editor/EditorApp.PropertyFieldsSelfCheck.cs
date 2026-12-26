@@ -138,6 +138,58 @@ namespace StoneEngine.Editor
             Commands.Redo();
             if (sequence.Count != 2) throw new Exception("[SelfCheck] 属性字段探针：RemoveElement Redo 后数量 != 2");
             Console.WriteLine("[SelfCheck] 属性字段序列增删 PASS：Add/Remove 各 1 条顶层撤销，Undo/Redo 后类型/数量一致");
+            // Canvas 手势括号 + CanvasPropertyBinding：模拟一次拖动（两帧 Preview + EndGesture），
+            // 验证整份资产快照仅 +1、预览期间不压栈、Undo/Redo 正确。
+            AddNode(null, typeof(StoneEngine.Rendering.Canvas.CanvasNode).FullName!, "CanvasFieldProbe");
+            SceneNodeData? canvasDoc = Document?.Root.Children.LastOrDefault(n => n.Name == "CanvasFieldProbe");
+            if (canvasDoc == null || FindLiveNode(canvasDoc.Guid) is not StoneEngine.Rendering.Canvas.CanvasNode liveCanvas)
+                throw new Exception("[SelfCheck] 属性字段 Canvas 探针：创建 CanvasNode 失败");
+            var canvasAsset = StoneEngine.Rendering.Canvas.CanvasShapeAsset.CreateDefault("fieldprobe");
+            var circle = new StoneEngine.Rendering.Canvas.CanvasCircleCommand
+            {
+                Center = new Vector2(12f, 18f), Radius = 24f, Thickness = 2f,
+            };
+            canvasAsset.AddShape(circle);
+            liveCanvas.SetShapeAsset(canvasAsset);
+            var canvasSession = GetOrCreateCanvasSession(canvasDoc.Guid);
+            canvasSession.SelectedShapeId = circle.Id;
+            var thicknessDescriptor = new PropertyFieldDescriptor
+            {
+                Key = "canvas.thickness",
+                Label = "线宽",
+                ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float,
+                Min = 0,
+                Max = 64,
+                Step = 0.1,
+            };
+            var canvasBinding = new CanvasPropertyBinding<float>(
+                canvasSession, thicknessDescriptor,
+                () => ((StoneEngine.Rendering.Canvas.CanvasCircleCommand)canvasSession.SelectedShape!).Thickness,
+                v => ((StoneEngine.Rendering.Canvas.CanvasCircleCommand)canvasSession.SelectedShape!).Thickness = v);
+            var canvasCoordinator = new PropertyEditCoordinator();
+            int snapsBeforeCanvas = StoneEngine.Editor.CanvasEdit.CanvasEditSession.SnapshotCount;
+            canvasCoordinator.Apply("canvas-thickness", canvasBinding, canvasBinding.GetValue(), PropertyFieldResult.Preview(5f));
+            canvasCoordinator.Apply("canvas-thickness", canvasBinding, canvasBinding.GetValue(), PropertyFieldResult.Preview(6f));
+            if (StoneEngine.Editor.CanvasEdit.CanvasEditSession.SnapshotCount != snapsBeforeCanvas)
+                throw new Exception("[SelfCheck] 属性字段 Canvas 探针：拖拽预览期间不应生成撤销快照");
+            canvasCoordinator.Apply("canvas-thickness", canvasBinding, canvasBinding.GetValue(), PropertyFieldResult.EndGesture());
+            if (StoneEngine.Editor.CanvasEdit.CanvasEditSession.SnapshotCount != snapsBeforeCanvas + 1)
+                throw new Exception($"[SelfCheck] 属性字段 Canvas 探针：一次手势应只生成 1 条快照（{StoneEngine.Editor.CanvasEdit.CanvasEditSession.SnapshotCount - snapsBeforeCanvas}）");
+            var afterCircle = canvasSession.SelectedShape as StoneEngine.Rendering.Canvas.CanvasCircleCommand;
+            if (afterCircle == null || Math.Abs(afterCircle.Thickness - 6f) > 1e-4f)
+                throw new Exception("[SelfCheck] 属性字段 Canvas 探针：预览值未落到图元");
+            Commands.Undo();
+            var undoCircle = canvasSession.SelectedShape as StoneEngine.Rendering.Canvas.CanvasCircleCommand;
+            if (undoCircle == null || Math.Abs(undoCircle.Thickness - 2f) > 1e-4f)
+                throw new Exception("[SelfCheck] 属性字段 Canvas 探针：Undo 未恢复原始线宽");
+            Commands.Redo();
+            var redoCircle = canvasSession.SelectedShape as StoneEngine.Rendering.Canvas.CanvasCircleCommand;
+            if (redoCircle == null || Math.Abs(redoCircle.Thickness - 6f) > 1e-4f)
+                throw new Exception("[SelfCheck] 属性字段 Canvas 探针：Redo 未恢复手势结果");
+            RemoveNode(canvasDoc.Guid);
+            Console.WriteLine("[SelfCheck] 属性字段 Canvas 手势 PASS：两次 Preview 期间 0 快照，EndGesture 后 +1；Undo 2.0 / Redo 6.0");
+
         }
     }
 }
