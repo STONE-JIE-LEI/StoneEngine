@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using StoneEngine.Editor.Commands;
 using StoneEngine.Editor.UI.PropertyEditors;
@@ -101,9 +102,11 @@ namespace StoneEngine.Editor.UI.Graph
             string? titleOverride = null)
         {
             _app = app;
+            var registry = PropertyDrawerRegistry.CreateDefault();
+            registry.Register(new GraphVectorField());
             _propertyFields = new PropertyFieldHost(
                 "GraphEditor",
-                PropertyDrawerRegistry.CreateDefault(),
+                registry,
                 new EditorPropertyEditorServices(app));
             _host = host;
             _document = document;
@@ -845,58 +848,109 @@ namespace StoneEngine.Editor.UI.Graph
                 ImGuiNET.ImGui.TextDisabled("（无默认值）");
                 return;
             }
-            ImGuiNET.ImGui.TextDisabled("默认值");
+
+            string target = "Graph/var/" + p.Name + "/default";
+            Action writeDomain = () => _document.DomainPayload = _host.FormatVariables(variables);
             switch (kind)
             {
                 case GraphVariableEditorKind.Bool:
                 {
-                    int idx = GraphConditionList.TryParseBool(p.DefaultValue, out bool b) && b ? 1 : 0;
-                    ImGuiNET.ImGui.SetNextItemWidth(140f);
-                    if (ImGuiNET.ImGui.Combo("##var_def_b", ref idx, BoolLabels, BoolLabels.Length))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultValue = idx == 1 ? "true" : "false";
-                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
-                        PushDomainEdit(rowBefore, "改变量默认值");
-                    }
+                        Key = "graph.var.default.bool", Label = "默认值", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.Choice,
+                        Choices = new List<PropertyChoice>
+                        {
+                            new("false", "false"),
+                            new("true", "true"),
+                        },
+                    };
+                    var binding = new GraphDomainBinding<string>(
+                        _app, _document, descriptor, target,
+                        () => GraphConditionList.TryParseBool(p.DefaultValue, out bool b) && b ? "true" : "false",
+                        v => { p.DefaultValue = string.Equals(v, "true", StringComparison.Ordinal) ? "true" : "false"; writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: false);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 140f,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case GraphVariableEditorKind.Int:
                 {
-                    int v = int.TryParse(p.DefaultValue, System.Globalization.NumberStyles.Integer,
-                        System.Globalization.CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
-                    ImGuiNET.ImGui.SetNextItemWidth(140f);
-                    if (ImGuiNET.ImGui.InputInt("##var_def_i", ref v, 0, 0))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultValue = v.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
-                    }
-                    TrackDomainEdit("var:def", rowBefore);
+                        Key = "graph.var.default.int", Label = "默认值", ValueType = typeof(int),
+                        Kind = PropertyFieldKind.Int, Min = int.MinValue, Max = int.MaxValue, Step = 1,
+                    };
+                    var binding = new GraphDomainBinding<int>(
+                        _app, _document, descriptor, target,
+                        () => int.TryParse(p.DefaultValue, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                            out int v) ? v : 0,
+                        v => { p.DefaultValue = v.ToString(CultureInfo.InvariantCulture); writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 140f,
+                        NumericMode = NumericFieldMode.Input,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case GraphVariableEditorKind.Float:
                 {
-                    float v = float.TryParse(p.DefaultValue, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out float parsed) ? parsed : 0f;
-                    ImGuiNET.ImGui.SetNextItemWidth(140f);
-                    if (ImGuiNET.ImGui.InputFloat("##var_def_f", ref v, 0f, 0f, "%.4g"))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultValue = float.IsNaN(v) || float.IsInfinity(v)
-                            ? "0" : v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
-                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
-                    }
-                    TrackDomainEdit("var:def", rowBefore);
+                        Key = "graph.var.default.float", Label = "默认值", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = float.MinValue, Max = float.MaxValue,
+                    };
+                    var binding = new GraphDomainBinding<float>(
+                        _app, _document, descriptor, target,
+                        () => float.TryParse(p.DefaultValue, NumberStyles.Float, CultureInfo.InvariantCulture,
+                            out float v) ? v : 0f,
+                        v =>
+                        {
+                            float safe = float.IsNaN(v) || float.IsInfinity(v) ? 0f : v;
+                            p.DefaultValue = safe.ToString("0.####", CultureInfo.InvariantCulture);
+                            writeDomain();
+                        },
+                        "改变量默认值", () => { }, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 140f,
+                        NumericMode = NumericFieldMode.Input,
+                        FormatOverride = "%.4g",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 default:
                 {
-                    string v = p.DefaultValue ?? string.Empty;
-                    ImGuiNET.ImGui.SetNextItemWidth(180f);
-                    if (ImGuiNET.ImGui.InputText("##var_def_s", ref v, 128))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultValue = v;
-                        ApplyGenericVariables(variables, rowBefore, "改变量默认值");
-                    }
-                    TrackDomainEdit("var:def", rowBefore);
+                        Key = "graph.var.default.string", Label = "默认值", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.String, MaxLength = 128,
+                    };
+                    var binding = new GraphDomainBinding<string>(
+                        _app, _document, descriptor, target,
+                        () => p.DefaultValue ?? string.Empty,
+                        v => { p.DefaultValue = v; writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 180f,
+                        MaxLengthOverride = 128,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
             }
@@ -1119,74 +1173,135 @@ namespace StoneEngine.Editor.UI.Graph
                 return;
             }
 
-            ImGuiNET.ImGui.TextDisabled("默认值");
+            string target = "Graph/param/" + p.Name + "/default";
+            Action writeDomain = () => _document.DomainPayload =
+                StoneEngine.Animation.StateMachineAssetIO.FormatParameters(parameters);
             switch (p.Type)
             {
                 case StoneEngine.Animation.AnimationParameterType.Float:
                 {
-                    float v = p.DefaultFloat;
-                    ImGuiNET.ImGui.SetNextItemWidth(140f);
-                    if (ImGuiNET.ImGui.InputFloat("##var_def_f", ref v, 0.1f, 1f, "%.4g"))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultFloat = v;
-                        ApplyParameters(parameters, rowBefore, "改变量默认值");
-                    }
-                    TrackDomainEdit("var:def", rowBefore);
+                        Key = "graph.param.default.float", Label = "默认值", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = float.MinValue, Max = float.MaxValue,
+                    };
+                    var binding = new GraphDomainBinding<float>(
+                        _app, _document, descriptor, target,
+                        () => p.DefaultFloat,
+                        v => { p.DefaultFloat = v; writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 140f,
+                        NumericMode = NumericFieldMode.Input,
+                        FormatOverride = "%.4g",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case StoneEngine.Animation.AnimationParameterType.Int:
                 {
-                    int v = p.DefaultInt;
-                    ImGuiNET.ImGui.SetNextItemWidth(140f);
-                    if (ImGuiNET.ImGui.InputInt("##var_def_i", ref v))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultInt = v;
-                        ApplyParameters(parameters, rowBefore, "改变量默认值");
-                    }
-                    TrackDomainEdit("var:def", rowBefore);
+                        Key = "graph.param.default.int", Label = "默认值", ValueType = typeof(int),
+                        Kind = PropertyFieldKind.Int, Min = int.MinValue, Max = int.MaxValue, Step = 1,
+                    };
+                    var binding = new GraphDomainBinding<int>(
+                        _app, _document, descriptor, target,
+                        () => p.DefaultInt,
+                        v => { p.DefaultInt = v; writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 140f,
+                        NumericMode = NumericFieldMode.Input,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case StoneEngine.Animation.AnimationParameterType.Bool:
                 {
-                    // ★ 布尔用 true/false 下拉（不是一个输入框）
-                    int idx = p.DefaultBool ? 1 : 0;
-                    ImGuiNET.ImGui.SetNextItemWidth(140f);
-                    if (ImGuiNET.ImGui.Combo("##var_def_b", ref idx, BoolLabels, BoolLabels.Length))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultBool = idx == 1;
-                        ApplyParameters(parameters, rowBefore, "改变量默认值");
-                    }
+                        Key = "graph.param.default.bool", Label = "默认值", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.Choice,
+                        Choices = new List<PropertyChoice>
+                        {
+                            new("false", "false"),
+                            new("true", "true"),
+                        },
+                    };
+                    var binding = new GraphDomainBinding<string>(
+                        _app, _document, descriptor, target,
+                        () => p.DefaultBool ? "true" : "false",
+                        v => { p.DefaultBool = string.Equals(v, "true", StringComparison.Ordinal); writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: false);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 140f,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case StoneEngine.Animation.AnimationParameterType.String:
                 {
-                    string v = p.DefaultString;
-                    ImGuiNET.ImGui.SetNextItemWidth(180f);
-                    if (ImGuiNET.ImGui.InputText("##var_def_s", ref v, 128))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        p.DefaultString = v;
-                        ApplyParameters(parameters, rowBefore, "改变量默认值");
-                    }
-                    TrackDomainEdit("var:def", rowBefore);
+                        Key = "graph.param.default.string", Label = "默认值", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.String, MaxLength = 128,
+                    };
+                    var binding = new GraphDomainBinding<string>(
+                        _app, _document, descriptor, target,
+                        () => p.DefaultString,
+                        v => { p.DefaultString = v; writeDomain(); },
+                        "改变量默认值", () => { }, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = 180f,
+                        MaxLengthOverride = 128,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 default:
                 {
-                    // ★ 向量：2/3/4 个浮点输入框，**每个都带 X/Y/Z/W 标签**，两个一行
-                    //   （早先漏给奇数下标的标签 + 与删除按钮挤一行 ⇒ 截帧里只看到"X"和半个删除）
+                    // 向量：沿用旧的「X/Y/Z/W 标签 + 70px 输入框、两个一行」布局；每个分量一次手势一条命令。
+                    ImGuiNET.ImGui.TextDisabled("默认值");
                     for (int c = 0; c < components; c++)
                     {
-                        if (c % 2 != 0) ImGuiNET.ImGui.SameLine();
-                        ImGuiNET.ImGui.TextDisabled(GraphConditionList.ComponentLabel(c));
-                        float v = p.GetDefaultComponent(c);
-                        ImGuiNET.ImGui.SetNextItemWidth(70f);
-                        // step = 0 ⇒ 不画 +/- 按钮（两个分量才排得进一行；侧栏只有 ~300px）
-                        if (ImGuiNET.ImGui.InputFloat($"##var_def_v{c}", ref v, 0f, 0f, "%.4g"))
+                        if ((c & 1) != 0) ImGuiNET.ImGui.SameLine();
+                        var descriptor = new PropertyFieldDescriptor
                         {
-                            p.SetDefaultComponent(c, v);
-                            ApplyParameters(parameters, rowBefore, "改变量默认值");
-                        }
-                        TrackDomainEdit($"var:defv{c}", rowBefore);
+                            Key = "graph.param.default.vector." + c,
+                            Label = GraphConditionList.ComponentLabel(c),
+                            ValueType = typeof(float), Kind = PropertyFieldKind.Float,
+                            Min = float.MinValue, Max = float.MaxValue,
+                        };
+                        int component = c;
+                        var binding = new GraphDomainBinding<float>(
+                            _app, _document, descriptor,
+                            "Graph/param/" + p.Name + "/default/" + c,
+                            () => p.GetDefaultComponent(component),
+                            v => { p.SetDefaultComponent(component, v); writeDomain(); },
+                            "改变量默认值", () => { }, MarkDirty, continuous: true);
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.InlineFixedLabel,
+                            LabelWidth = 0f,
+                            ExplicitControlWidth = 70f,
+                            NumericMode = NumericFieldMode.Input,
+                            FormatOverride = "%.4g",
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                     }
                     break;
                 }
@@ -1718,101 +1833,143 @@ namespace StoneEngine.Editor.UI.Graph
         private void DrawConditionValueEditor(GraphEdge edge, GraphParamDef def, List<GraphConditionRow> rows,
             in GraphConditionRow row, StoneEngine.Animation.AnimationValueType valueType)
         {
-            string valueBefore = edge.Payload;
+            GraphConditionRow localRow = row;
+            string stateTarget = $"Graph/edge/{def.Name}/{_conditionIndex}/value";
+            Action<string> writeValue = v =>
+            {
+                var edited = localRow;
+                edited.Value = v;
+                WriteConditionRow(edge, def, rows, _conditionIndex, edited);
+            };
             switch (valueType)
             {
                 case StoneEngine.Animation.AnimationValueType.Bool:
                 {
-                    ImGuiNET.ImGui.TextDisabled("值");
-                    bool current = GraphConditionList.TryParseBool(row.Value, out bool parsed) && parsed;
-                    int idx = current ? 1 : 0;
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.Combo("##cond_vbool", ref idx, BoolLabels, BoolLabels.Length))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        var edited = row;
-                        edited.Value = idx == 1 ? "true" : "false";
-                        WriteConditionRow(edge, def, rows, _conditionIndex, edited);
-                    }
-                    CommitEdgePayload(edge, valueBefore);
+                        Key = "graph.condition.value.bool", Label = "值", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.Choice,
+                        Choices = new List<PropertyChoice>
+                        {
+                            new("false", "false"),
+                            new("true", "true"),
+                        },
+                    };
+                    var binding = new GraphEdgePayloadBinding<string>(
+                        _app, edge, descriptor, stateTarget,
+                        () => GraphConditionList.TryParseBool(localRow.Value, out bool b) && b ? "true" : "false",
+                        v => writeValue(string.Equals(v, "true", StringComparison.Ordinal) ? "true" : "false"),
+                        () => _dirty = true, MarkDirty, continuous: false);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = -1f,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case StoneEngine.Animation.AnimationValueType.Int:
                 {
-                    ImGuiNET.ImGui.TextDisabled("值");
-                    int current = int.TryParse(row.Value, out int iv) ? iv : 0;
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.InputInt("##cond_vint", ref current))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        var edited = row;
-                        edited.Value = current.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        WriteConditionRow(edge, def, rows, _conditionIndex, edited);
-                    }
-                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                        Key = "graph.condition.value.int", Label = "值", ValueType = typeof(int),
+                        Kind = PropertyFieldKind.Int, Min = int.MinValue, Max = int.MaxValue, Step = 1,
+                    };
+                    var binding = new GraphEdgePayloadBinding<int>(
+                        _app, edge, descriptor, stateTarget,
+                        () => int.TryParse(localRow.Value, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                            out int v) ? v : 0,
+                        v => writeValue(v.ToString(CultureInfo.InvariantCulture)),
+                        () => _dirty = true, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = -1f,
+                        NumericMode = NumericFieldMode.Input,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case StoneEngine.Animation.AnimationValueType.String:
                 {
-                    ImGuiNET.ImGui.TextDisabled("值");
-                    string text = row.Value ?? string.Empty;
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.InputTextWithHint("##cond_vstr", "如 run", ref text, 128))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        var edited = row;
-                        edited.Value = text;
-                        WriteConditionRow(edge, def, rows, _conditionIndex, edited);
-                    }
-                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                        Key = "graph.condition.value.string", Label = "值", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.String, MaxLength = 128,
+                    };
+                    var binding = new GraphEdgePayloadBinding<string>(
+                        _app, edge, descriptor, stateTarget,
+                        () => localRow.Value ?? string.Empty,
+                        v => writeValue(v),
+                        () => _dirty = true, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = -1f,
+                        MaxLengthOverride = 128,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case StoneEngine.Animation.AnimationValueType.Vector2:
                 case StoneEngine.Animation.AnimationValueType.Vector3:
                 case StoneEngine.Animation.AnimationValueType.Vector4:
                 {
-                    int components = valueType switch
+                    PropertyFieldKind kind = valueType switch
                     {
-                        StoneEngine.Animation.AnimationValueType.Vector2 => 2,
-                        StoneEngine.Animation.AnimationValueType.Vector3 => 3,
-                        _ => 4,
+                        StoneEngine.Animation.AnimationValueType.Vector2 => PropertyFieldKind.Vector2,
+                        StoneEngine.Animation.AnimationValueType.Vector3 => PropertyFieldKind.Vector3,
+                        _ => PropertyFieldKind.Vector4,
                     };
-                    ImGuiNET.ImGui.TextDisabled($"值（{components} 维向量）");
-                    Span<float> values = stackalloc float[4];
-                    GraphConditionList.TryParseVector(row.Value, components, values);
-                    bool changed = false;
-                    for (int c = 0; c < components; c++)
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        if (c % 2 != 0) ImGuiNET.ImGui.SameLine();
-                        else ImGuiNET.ImGui.TextDisabled(GraphConditionList.ComponentLabel(c));
-                        float v = values[c];
-                        ImGuiNET.ImGui.SetNextItemWidth(80f);
-                        // step = 0 ⇒ 不画 +/- 按钮（向量分量要排成一行/两行，按钮会把它挤到下一行）
-                        if (ImGuiNET.ImGui.InputFloat($"##cond_vv{c}", ref v, 0f, 0f, "%.4g"))
-                        {
-                            values[c] = v;
-                            changed = true;
-                        }
-                    }
-                    if (changed)
+                        Key = "graph.condition.value." + kind.ToString().ToLowerInvariant(),
+                        Label = "值", ValueType = typeof(string), Kind = kind,
+                        CustomDrawerKey = GraphVectorField.DrawerKey,
+                    };
+                    var binding = new GraphEdgePayloadBinding<string>(
+                        _app, edge, descriptor, stateTarget,
+                        () => localRow.Value ?? string.Empty,
+                        v => writeValue(v),
+                        () => _dirty = true, MarkDirty, continuous: true);
+                    // 旧布局：标签/分量标签/80px InputFloat 由 GraphVectorField 自己画，Host 不画外层标签与宽度。
+                    _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
                     {
-                        var edited = row;
-                        edited.Value = GraphConditionList.FormatVector(values, components);
-                        WriteConditionRow(edge, def, rows, _conditionIndex, edited);
-                    }
-                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 default:   // Float
                 {
-                    ImGuiNET.ImGui.TextDisabled("值");
-                    float current = float.TryParse(row.Value, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out float fv) ? fv : 0f;
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.InputFloat("##cond_vfloat", ref current, 0.1f, 1f, "%.4g"))
+                    var descriptor = new PropertyFieldDescriptor
                     {
-                        var edited = row;
-                        edited.Value = GraphConditionList.FormatVector(new[] { current }, 1);
-                        WriteConditionRow(edge, def, rows, _conditionIndex, edited);
-                    }
-                    TrackEdit($"edge:{def.Name}:value", edge, valueBefore);
+                        Key = "graph.condition.value.float", Label = "值", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = float.MinValue, Max = float.MaxValue,
+                    };
+                    var binding = new GraphEdgePayloadBinding<float>(
+                        _app, edge, descriptor, stateTarget,
+                        () => float.TryParse(localRow.Value, NumberStyles.Float, CultureInfo.InvariantCulture,
+                            out float f) ? f : 0f,
+                        v =>
+                        {
+                            float safe = float.IsNaN(v) || float.IsInfinity(v) ? 0f : v;
+                            writeValue(safe.ToString("0.####", CultureInfo.InvariantCulture));
+                        },
+                        () => _dirty = true, MarkDirty, continuous: true);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.MutedStacked,
+                        ExplicitControlWidth = -1f,
+                        NumericMode = NumericFieldMode.Input,
+                        FormatOverride = "%.4g",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
             }
@@ -2013,9 +2170,8 @@ namespace StoneEngine.Editor.UI.Graph
                     }
                     case GraphParamKind.Asset:
                     {
-                        // ★ 资产类参数（如「动画剪辑」）：与检查器同款的「嗅探 + 下拉」——
-                        //   候选来自宿主注入的资产清单（schema 的 EnumOptions）；当前值不在候选中时
-                        //   （资产被删除/改名）仍保留一项，避免静默丢失引用。
+                        // ★ 资产类参数（如「动画剪辑」）：候选来自宿主注入的资产清单（schema 的 EnumOptions）；
+                        //   当前值不在候选中时（资产被删除/改名）仍保留一项，避免静默丢失引用。
                         var assetOptions = new List<GraphEnumOption>
                         {
                             new GraphEnumOption { Value = string.Empty, Label = "（无）" },
@@ -2030,30 +2186,37 @@ namespace StoneEngine.Editor.UI.Graph
                         if (!known)
                             assetOptions.Add(new GraphEnumOption { Value = curAsset, Label = $"（当前）{curAsset}" });
 
-                        var assetLabels = new string[assetOptions.Count];
-                        int assetSel = 0;
-                        for (int i = 0; i < assetOptions.Count; i++)
-                        {
-                            assetLabels[i] = assetOptions[i].Display;
-                            if (string.Equals(assetOptions[i].Value, curAsset, StringComparison.Ordinal)) assetSel = i;
-                        }
+                        var choices = new List<PropertyChoice>(assetOptions.Count);
+                        foreach (GraphEnumOption option in assetOptions)
+                            choices.Add(new PropertyChoice(option.Value, option.Display));
 
                         // ★ 资源引用下拉右侧的「编辑」按钮（与检查器同一判据：AssetEditorRegistry）。
-                        //   只有"编辑器内可打开且能保存"的种类才有；保存后由 EditorApp.NotifyAssetChanged
-                        //   自动重装所有引用组件，无需回到这里手动赋值。
-                        // 骨骼动画名不是 .anim 资产：只有目录里确实存在同名的 .anim 时才给「编辑」按钮（否则点了也找不到资产）。
+                        //   只有"编辑器内可打开且能保存"的种类才有；保存后由 EditorApp.NotifyAssetChanged 自动重装。
                         var editAssetEntry = string.IsNullOrEmpty(curAsset) ? null : _app.Catalog.Find(curAsset);
                         bool canEditAsset = editAssetEntry != null && editAssetEntry.Kind == def.AssetKind
                             && Data.AssetEditorRegistry.ShouldShowEditButton(def.AssetKind);
-                        // ★ Combo 不能用全宽：全宽 + SameLine 的按钮会被挤出面板（既有铁律：顺序布局 + 显式留位）
-                        ImGuiNET.ImGui.SetNextItemWidth(canEditAsset
-                            ? MathF.Max(80f, ImGuiNET.ImGui.GetContentRegionAvail().X - 48f)
-                            : -1f);
-                        if (ImGuiNET.ImGui.Combo($"##{def.Name}", ref assetSel, assetLabels, assetLabels.Length))
+                        var descriptor = new PropertyFieldDescriptor
                         {
-                            node.Payload = GraphParamStore.Set(node.Payload, def.Name, assetOptions[assetSel].Value);
-                            CommitPayload(node, before);
-                        }
+                            Key = "graph.param." + def.Name, Label = label,
+                            ValueType = typeof(string), Kind = PropertyFieldKind.Choice,
+                            Choices = choices,
+                        };
+                        var binding = new GraphPayloadBinding<string>(
+                            _app, node, descriptor, target,
+                            () => GraphParamStore.Get(node.Payload, def.Name, def.Default),
+                            v => node.Payload = GraphParamStore.Set(node.Payload, def.Name, v),
+                            () => _dirty = true, MarkDirty, continuous: false);
+                        // Combo 不能用全宽：全宽 + SameLine 的按钮会被挤出面板。
+                        _propertyFields.Draw(binding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.TableRowValueOnly,
+                            ExplicitControlWidth = canEditAsset
+                                ? MathF.Max(80f, ImGuiNET.ImGui.GetContentRegionAvail().X - 48f)
+                                : -1f,
+                            EmptyChoiceLabel = "（无）",
+                            ShowClearButton = false,
+                            ShowRevertOverrideButton = false,
+                        });
                         if (canEditAsset)
                         {
                             ImGuiNET.ImGui.SameLine();
