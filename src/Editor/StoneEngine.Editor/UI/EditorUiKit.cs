@@ -1,4 +1,4 @@
-﻿using ImGuiNET;
+using ImGuiNET;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using System;
 using System.Collections.Generic;
@@ -182,10 +182,12 @@ namespace StoneEngine.Editor.UI
             return clicked;
         }
 
-        public static bool ColorRow(string id, string label, ref XnaColor color, XnaColor defaultColor)
+        public static bool ColorRow(string id, string label, ref XnaColor color, XnaColor defaultColor,
+            string? swatchTooltip = null, Func<XnaColor, string>? hexFormatter = null)
         {
             bool changed = false;
             var rgba = new System.Numerics.Vector4(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
+            Func<XnaColor, string> formatHex = hexFormatter ?? ToHex;
 
             const float swatchWidth = 44f;
             float rowWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
@@ -199,7 +201,8 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.OpenPopup("pick_" + id);
             }
-            if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip("点击取色");
+            if (ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip(string.IsNullOrEmpty(swatchTooltip) ? "点击取色" : swatchTooltip!);
 
             // 通用透明预设：任何颜色属性都能一键 A=0（保留 RGB）
             ImGuiNET.ImGui.SameLine();
@@ -229,7 +232,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.SameLine();
                 ImGuiNET.ImGui.SetCursorPosX(ImGuiNET.ImGui.GetCursorPosX()
                     + MathF.Max(4f, ImGuiNET.ImGui.GetContentRegionAvail().X - hexWidth - resetWidth - 10f));
-                ImGuiNET.ImGui.TextDisabled(ToHex(color));
+                ImGuiNET.ImGui.TextDisabled(formatHex(color));
                 ImGuiNET.ImGui.SameLine();
             }
 
@@ -238,7 +241,7 @@ namespace StoneEngine.Editor.UI
                 color = defaultColor;
                 changed = true;
             }
-            if (narrow) ImGuiNET.ImGui.TextDisabled(ToHex(color));
+            if (narrow) ImGuiNET.ImGui.TextDisabled(formatHex(color));
 
             return changed;
         }

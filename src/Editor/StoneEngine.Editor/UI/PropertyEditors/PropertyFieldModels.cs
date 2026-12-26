@@ -257,5 +257,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         /// 用于 Canvas「可见/填充/水平翻转/垂直翻转」等旧 Inline Checkbox 布局）。
         /// </summary>
         public string? InlineCheckboxLabel { get; init; }
+
+        /// <summary>ColorField SwatchPopupRow 的 Hex 显示格式（空=EditorUiKit 旧 AARRGGBB；Theme 传 #RRGGBB/#AARRGGBB）。</summary>
+        public Func<Microsoft.Xna.Framework.Color, string>? HexFormatter { get; init; }
+
+        /// <summary>ColorField SwatchPopupRow 色块的悬停提示（空=「点击取色」；Theme 追加 field.Affects）。</summary>
+        public string? SwatchTooltip { get; init; }
     }
 }

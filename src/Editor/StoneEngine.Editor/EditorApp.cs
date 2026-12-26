@@ -1010,6 +1010,7 @@ public sealed partial class EditorApp : EngineGame
 				switch (requestedPanel)
 				{
 					case "engine": Flags.ShowEngineSettings = true; break;
+					case "theme": Flags.ShowThemeEditor = true; break;
 					case "project": Flags.ShowProjectSettings = true; break;
 					case "layers": Flags.ShowLayerManager = true; break;
 					case "profiler": Flags.ShowProfiler = true; break;

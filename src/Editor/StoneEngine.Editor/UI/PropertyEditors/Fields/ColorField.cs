@@ -76,7 +76,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             XnaColor resetColor = ToXnaColor(options.ResetValue, options);
 
             bool wasOpen = state.TryGet<bool>(PopupOpenSlot, out bool previous) && previous;
-            bool changed = EditorUiKit.ColorRow(id, label, ref edited, resetColor);
+            bool changed = EditorUiKit.ColorRow(id, label, ref edited, resetColor,
+                options.SwatchTooltip, options.HexFormatter);
             bool popupOpen = ImGuiNET.ImGui.IsPopupOpen("pick_" + id);
             state.Set(PopupOpenSlot, popupOpen);
 

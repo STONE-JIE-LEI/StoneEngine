@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ImGuiNET;
 using StoneEngine.Editor.Data;
 using StoneEngine.Editor.Gui;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.GUI;
 using XnaColor = Microsoft.Xna.Framework.Color;
 
@@ -120,6 +121,7 @@ namespace StoneEngine.Editor.UI
         };
 
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
 
         /// <summary>编辑中的工作副本（与生效主题分离）。</summary>
         private UIThemeData _working = UITheme.Dark.Clone();
@@ -143,6 +145,10 @@ namespace StoneEngine.Editor.UI
         public ThemeEditorPanel(EditorApp app)
         {
             _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "ThemeEditor",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
             _controlPreview = new ThemeControlPreview(app);
             SyncFromCurrentTheme();
         }
@@ -411,54 +417,40 @@ namespace StoneEngine.Editor.UI
         /// </summary>
         private void DrawColorRow(in ColorField field)
         {
-            ThemeColor color = field.Get(_working) ?? new ThemeColor(0, 0, 0, 255);
-            var rgba = new System.Numerics.Vector4(
-                color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
-            float labelWidth = LabelColumnWidth();
-            float resetWidth = ImGuiNET.ImGui.CalcTextSize("复位").X + 16f;
-            float hexWidth = ImGuiNET.ImGui.CalcTextSize("#FFFFFFFF").X + 6f;
-            const float swatchWidth = 48f;
-            float rowWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
-            bool narrow = rowWidth < swatchWidth + labelWidth + hexWidth + resetWidth + 40f;
-
-            ImGuiNET.ImGui.ColorButton("##swatch_" + field.Key, rgba,
-                ImGuiColorEditFlags.AlphaPreviewHalf | ImGuiColorEditFlags.NoTooltip,
-                new System.Numerics.Vector2(swatchWidth, 20f));
-            if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip(field.Affects + "\n点击取色");
-            if (ImGuiNET.ImGui.IsItemClicked()) ImGuiNET.ImGui.OpenPopup("pick_" + field.Key);
-            if (ImGuiNET.ImGui.BeginPopup("pick_" + field.Key))
+            // in 参数不能被 lambda 捕获；拷贝一份 readonly record struct 再传。
+            ColorField row = field;
+            ThemeColor baseline = row.Get(_baseline) ?? new ThemeColor(0, 0, 0, 255);
+            var descriptor = new PropertyFieldDescriptor
             {
-                if (ImGuiNET.ImGui.ColorPicker4("##picker_" + field.Key, ref rgba,
-                        ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf))
+                Key = "theme." + row.Key,
+                Label = row.Label,
+                ValueType = typeof(XnaColor),
+                Kind = PropertyFieldKind.Color,
+            };
+            var binding = new DelegatePropertyBinding<XnaColor>(
+                descriptor,
+                () =>
                 {
-                    field.Set(_working, new ThemeColor(Clamp(rgba.X), Clamp(rgba.Y), Clamp(rgba.Z), Clamp(rgba.W)));
+                    ThemeColor color = row.Get(_working) ?? new ThemeColor(0, 0, 0, 255);
+                    return new XnaColor(color.R, color.G, color.B, color.A);
+                },
+                v =>
+                {
+                    row.Set(_working, new ThemeColor(v.R, v.G, v.B, v.A));
                     _pendingApply = true;
-                }
-                ImGuiNET.ImGui.EndPopup();
-            }
-
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.AlignTextToFramePadding();
-            ImGuiNET.ImGui.TextUnformatted(field.Label);
-
-            ImGuiNET.ImGui.SameLine();
-            if (!narrow)
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Theme/" + row.Key);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
             {
-                ImGuiNET.ImGui.SetCursorPosX(ImGuiNET.ImGui.GetCursorPosX()
-                    + MathF.Max(4f, ImGuiNET.ImGui.GetContentRegionAvail().X - hexWidth - resetWidth - 12f));
-                ImGuiNET.ImGui.TextDisabled(color.ToString());
-                ImGuiNET.ImGui.SameLine();
-            }
-            if (ImGuiNET.ImGui.SmallButton("复位##" + field.Key))
-            {
-                field.Set(_working, field.Get(_baseline) ?? new ThemeColor(0, 0, 0, 255));
-                _pendingApply = true;
-            }
-            if (narrow)
-            {
-                ImGuiNET.ImGui.TextDisabled(color.ToString());
-            }
-            if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip(field.Affects);
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ColorLayout = ColorRowLayout.SwatchPopupRow,
+                ResetValue = new XnaColor(baseline.R, baseline.G, baseline.B, baseline.A),
+                HexFormatter = c => new ThemeColor(c.R, c.G, c.B, c.A).ToString(),
+                SwatchTooltip = row.Affects + "\n点击取色",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         private void DrawLayoutRow()
