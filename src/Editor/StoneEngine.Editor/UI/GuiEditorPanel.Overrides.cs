@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using StoneEngine.Editor.Gui;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.GUI;
 
 namespace StoneEngine.Editor.UI
@@ -213,6 +214,11 @@ namespace StoneEngine.Editor.UI
         // 字段行：勾选 = 是否覆盖（勾上先取模板值，取消则回到「跟随模板」）
         // ==================================================================
 
+        /// <summary>覆盖草稿字段的稳定状态键：会话 + 宿主节点 + 覆盖目标 + 行 id（隔离文本草稿/手势槽）。</summary>
+        private string OverrideFieldTarget(GuiNodeData node, GuiNodeOverride draft, string id)
+            => "GuiOverride/" + (_session.Uri ?? (_compositeMode ? "composite" : "graph"))
+               + "/" + node.GetHashCode() + "/" + draft.Target + "/" + id;
+
         private void BoolRow(GuiNodeData node, GuiNodeOverride draft, string id, string label,
             Func<GuiNodeOverride, bool?> get, Action<GuiNodeOverride, bool?> set, bool templateValue)
         {
@@ -235,14 +241,27 @@ namespace StoneEngine.Editor.UI
             }
             else
             {
-                bool value = get(draft) ?? false;
-                if (ImGuiNET.ImGui.Checkbox("##v", ref value))
+                var descriptor = new PropertyFieldDescriptor
                 {
-                    set(draft, value);
-                    PushDraft(node, draft, "覆盖 " + label);
-                }
+                    Key = "override.bool." + id, Label = label,
+                    ValueType = typeof(bool), Kind = PropertyFieldKind.Bool,
+                };
+                var binding = new GuiOverrideCommitBinding<bool>(
+                    descriptor, OverrideFieldTarget(node, draft, id),
+                    () => get(draft) ?? false,
+                    v =>
+                    {
+                        set(draft, v);
+                        PushDraft(node, draft, "覆盖 " + label);
+                    });
+                _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+                {
+                    RowStyle = FieldRowStyle.TableRowValueOnly,
+                    ShowClearButton = false, ShowRevertOverrideButton = false,
+                });
+                bool shown = get(draft) ?? false;
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled(value ? "是" : "否");
+                ImGuiNET.ImGui.TextDisabled(shown ? "是" : "否");
             }
             ImGuiNET.ImGui.Spacing();
         }
@@ -263,15 +282,30 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Spacing();
                 return;
             }
-            int value = get(draft) ?? templateValue;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragInt("##v", ref value, 1f, min, max))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(draft, value);
-                WriteDraftLive(node, draft);
-                _session.NotifyProperties("覆盖 " + label);
-            }
-            TrackDraftEdit(node, label);
+                Key = "override.int." + id, Label = label,
+                ValueType = typeof(int), Kind = PropertyFieldKind.Int,
+                Min = min, Max = max, Step = 1,
+            };
+            var binding = new GuiOverrideBinding<int>(
+                _session, node, descriptor, OverrideFieldTarget(node, draft, id),
+                () => get(draft) ?? templateValue,
+                v =>
+                {
+                    set(draft, v);
+                    WriteDraftLive(node, draft);
+                    _session.NotifyProperties("覆盖 " + label);
+                },
+                "覆盖 " + label);
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 1,
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
@@ -291,15 +325,30 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Spacing();
                 return;
             }
-            float value = get(draft) ?? templateValue;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.DragFloat("##v", ref value, 0.5f, min, max))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(draft, value);
-                WriteDraftLive(node, draft);
-                _session.NotifyProperties("覆盖 " + label);
-            }
-            TrackDraftEdit(node, label);
+                Key = "override.float." + id, Label = label,
+                ValueType = typeof(float), Kind = PropertyFieldKind.Float,
+                Min = min, Max = max, Step = 0.5,
+            };
+            var binding = new GuiOverrideBinding<float>(
+                _session, node, descriptor, OverrideFieldTarget(node, draft, id),
+                () => get(draft) ?? templateValue,
+                v =>
+                {
+                    set(draft, v);
+                    WriteDraftLive(node, draft);
+                    _session.NotifyProperties("覆盖 " + label);
+                },
+                "覆盖 " + label);
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.5,
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
@@ -318,15 +367,29 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Spacing();
                 return;
             }
-            string buffer = get(draft) ?? string.Empty;
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.InputText("##v", ref buffer, 4096u))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(draft, buffer);
-                WriteDraftLive(node, draft);
-                _session.NotifyProperties("覆盖 " + label);
-            }
-            TrackDraftEdit(node, label);
+                Key = "override.text." + id, Label = label,
+                ValueType = typeof(string), Kind = PropertyFieldKind.String,
+                MaxLength = 4096,
+            };
+            var binding = new GuiOverrideBinding<string>(
+                _session, node, descriptor, OverrideFieldTarget(node, draft, id),
+                () => get(draft) ?? string.Empty,
+                v =>
+                {
+                    set(draft, v);
+                    WriteDraftLive(node, draft);
+                    _session.NotifyProperties("覆盖 " + label);
+                },
+                "覆盖 " + label);
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                MaxLengthOverride = 4096,
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
@@ -345,22 +408,37 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Spacing();
                 return;
             }
-            string stored = get(draft) ?? string.Empty;
-            Microsoft.Xna.Framework.Color color = GuiColors.TryParse(stored, out var parsed)
-                ? parsed
-                : StoneEngine.GUI.UITheme.Surface;
-            var rgba = new System.Numerics.Vector4(color.R / 255f, color.G / 255f, color.B / 255f,
-                color.A / 255f);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (ImGuiNET.ImGui.ColorEdit4("##v", ref rgba, ImGuiNET.ImGuiColorEditFlags.AlphaBar |
-                    ImGuiNET.ImGuiColorEditFlags.AlphaPreviewHalf | ImGuiNET.ImGuiColorEditFlags.NoInputs))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(draft, GuiColors.Format(new Microsoft.Xna.Framework.Color(
-                    rgba.X, rgba.Y, rgba.Z, rgba.W)));
-                WriteDraftLive(node, draft);
-                _session.NotifyProperties("覆盖 " + label);
-            }
-            TrackDraftEdit(node, label);
+                Key = "override.color." + id, Label = label,
+                ValueType = typeof(Microsoft.Xna.Framework.Color), Kind = PropertyFieldKind.Color,
+            };
+            var binding = new GuiOverrideBinding<Microsoft.Xna.Framework.Color>(
+                _session, node, descriptor, OverrideFieldTarget(node, draft, id),
+                () =>
+                {
+                    string stored = get(draft) ?? string.Empty;
+                    return GuiColors.TryParse(stored, out var parsed)
+                        ? parsed
+                        : StoneEngine.GUI.UITheme.Surface;
+                },
+                v =>
+                {
+                    set(draft, GuiColors.Format(v));
+                    WriteDraftLive(node, draft);
+                    _session.NotifyProperties("覆盖 " + label);
+                },
+                "覆盖 " + label);
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                ColorLayout = ColorRowLayout.DirectColorEdit,
+                ColorFlags = ImGuiNET.ImGuiColorEditFlags.AlphaBar |
+                             ImGuiNET.ImGuiColorEditFlags.AlphaPreviewHalf |
+                             ImGuiNET.ImGuiColorEditFlags.NoInputs,
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
@@ -536,123 +614,182 @@ namespace StoneEngine.Editor.UI
             string current = draft.Properties != null && draft.Properties.TryGetValue(def.Key, out string? v)
                 ? v
                 : templateValue;
+            string target = OverrideFieldTarget(node, draft, "schema." + def.Key);
             switch (def.Kind)
             {
                 case GuiPropertyKind.Bool:
                 {
-                    bool value = GuiPropertySchema.ParseBool(current);
-                    ImGuiNET.ImGui.PushID("ovsv_" + def.Key);
-                    if (ImGuiNET.ImGui.Checkbox("##v", ref value))
+                    var boolDescriptor = new PropertyFieldDescriptor
                     {
-                        SetSchemaValue(draft, def, value ? "true" : "false");
-                        PushDraft(node, draft, "覆盖 " + def.Label);
-                    }
-                    ImGuiNET.ImGui.PopID();
-                    ImGuiNET.ImGui.Spacing();
+                        Key = "override.schema.bool." + def.Key, Label = def.Label,
+                        ValueType = typeof(bool), Kind = PropertyFieldKind.Bool,
+                    };
+                    var boolBinding = new GuiOverrideCommitBinding<bool>(
+                        boolDescriptor, target,
+                        () => GuiPropertySchema.ParseBool(current),
+                        v =>
+                        {
+                            SetSchemaValue(draft, def, v ? "true" : "false");
+                            PushDraft(node, draft, "覆盖 " + def.Label);
+                        });
+                    _propertyFields.DrawValueOnly(boolBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ShowClearButton = false, ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case GuiPropertyKind.Int:
                 {
-                    int value = GuiPropertySchema.ParseInt(current);
-                    ImGuiNET.ImGui.PushID("ovsv_" + def.Key);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.DragInt("##v", ref value, 1f, (int)def.Min,
-                            def.Max > def.Min ? (int)def.Max : int.MaxValue))
+                    int min = (int)def.Min;
+                    int max = def.Max > def.Min ? (int)def.Max : int.MaxValue;
+                    var intDescriptor = new PropertyFieldDescriptor
                     {
-                        SetSchemaValue(draft, def, GuiPropertySchema.FormatInt(value));
-                        WriteDraftLive(node, draft);
-                        _session.NotifyProperties("覆盖 " + def.Label);
-                    }
-                    TrackDraftEdit(node, def.Label);
-                    ImGuiNET.ImGui.PopID();
-                    ImGuiNET.ImGui.Spacing();
+                        Key = "override.schema.int." + def.Key, Label = def.Label,
+                        ValueType = typeof(int), Kind = PropertyFieldKind.Int,
+                        Min = min, Max = max, Step = 1,
+                    };
+                    var intBinding = new GuiOverrideBinding<int>(
+                        _session, node, intDescriptor, target,
+                        () => GuiPropertySchema.ParseInt(current),
+                        v =>
+                        {
+                            SetSchemaValue(draft, def, GuiPropertySchema.FormatInt(v));
+                            WriteDraftLive(node, draft);
+                            _session.NotifyProperties("覆盖 " + def.Label);
+                        },
+                        "覆盖 " + def.Label);
+                    _propertyFields.DrawValueOnly(intBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 1,
+                        ShowClearButton = false, ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case GuiPropertyKind.Float:
                 {
-                    float value = GuiPropertySchema.ParseFloat(current);
-                    ImGuiNET.ImGui.PushID("ovsv_" + def.Key);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.DragFloat("##v", ref value, 0.5f, def.Min,
-                            def.Max > def.Min ? def.Max : float.MaxValue))
+                    float min = (float)def.Min;
+                    float max = def.Max > def.Min ? (float)def.Max : float.MaxValue;
+                    var floatDescriptor = new PropertyFieldDescriptor
                     {
-                        SetSchemaValue(draft, def, GuiPropertySchema.FormatFloat(value));
-                        WriteDraftLive(node, draft);
-                        _session.NotifyProperties("覆盖 " + def.Label);
-                    }
-                    TrackDraftEdit(node, def.Label);
-                    ImGuiNET.ImGui.PopID();
-                    ImGuiNET.ImGui.Spacing();
+                        Key = "override.schema.float." + def.Key, Label = def.Label,
+                        ValueType = typeof(float), Kind = PropertyFieldKind.Float,
+                        Min = min, Max = max, Step = 0.5,
+                    };
+                    var floatBinding = new GuiOverrideBinding<float>(
+                        _session, node, floatDescriptor, target,
+                        () => GuiPropertySchema.ParseFloat(current),
+                        v =>
+                        {
+                            SetSchemaValue(draft, def, GuiPropertySchema.FormatFloat(v));
+                            WriteDraftLive(node, draft);
+                            _session.NotifyProperties("覆盖 " + def.Label);
+                        },
+                        "覆盖 " + def.Label);
+                    _propertyFields.DrawValueOnly(floatBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 0.5,
+                        ShowClearButton = false, ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case GuiPropertyKind.Color:
                 {
-                    Microsoft.Xna.Framework.Color color = GuiColors.TryParse(current, out var parsed)
-                        ? parsed
-                        : StoneEngine.GUI.UITheme.Surface;
-                    var rgba = new System.Numerics.Vector4(color.R / 255f, color.G / 255f,
-                        color.B / 255f, color.A / 255f);
-                    ImGuiNET.ImGui.PushID("ovsv_" + def.Key);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.ColorEdit4("##v", ref rgba, ImGuiNET.ImGuiColorEditFlags.AlphaBar |
-                            ImGuiNET.ImGuiColorEditFlags.AlphaPreviewHalf | ImGuiNET.ImGuiColorEditFlags.NoInputs))
+                    var colorDescriptor = new PropertyFieldDescriptor
                     {
-                        SetSchemaValue(draft, def,
-                            GuiColors.Format(new Microsoft.Xna.Framework.Color(rgba.X, rgba.Y, rgba.Z, rgba.W)));
-                        WriteDraftLive(node, draft);
-                        _session.NotifyProperties("覆盖 " + def.Label);
-                    }
-                    TrackDraftEdit(node, def.Label);
-                    ImGuiNET.ImGui.PopID();
-                    ImGuiNET.ImGui.Spacing();
+                        Key = "override.schema.color." + def.Key, Label = def.Label,
+                        ValueType = typeof(Microsoft.Xna.Framework.Color), Kind = PropertyFieldKind.Color,
+                    };
+                    var colorBinding = new GuiOverrideBinding<Microsoft.Xna.Framework.Color>(
+                        _session, node, colorDescriptor, target,
+                        () => GuiColors.TryParse(current, out var parsed)
+                            ? parsed
+                            : StoneEngine.GUI.UITheme.Surface,
+                        v =>
+                        {
+                            SetSchemaValue(draft, def, GuiColors.Format(v));
+                            WriteDraftLive(node, draft);
+                            _session.NotifyProperties("覆盖 " + def.Label);
+                        },
+                        "覆盖 " + def.Label);
+                    _propertyFields.DrawValueOnly(colorBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        ColorLayout = ColorRowLayout.DirectColorEdit,
+                        ColorFlags = ImGuiNET.ImGuiColorEditFlags.AlphaBar |
+                                     ImGuiNET.ImGuiColorEditFlags.AlphaPreviewHalf |
+                                     ImGuiNET.ImGuiColorEditFlags.NoInputs,
+                        ShowClearButton = false, ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case GuiPropertyKind.Enum:
                 {
-                    ImGuiNET.ImGui.PushID("ovsv_" + def.Key);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.BeginCombo("##v", string.IsNullOrEmpty(current) ? def.DefaultValue : current))
+                    var enumChoices = new List<PropertyChoice>(def.Options.Count);
+                    foreach (string option in def.Options)
+                        enumChoices.Add(new PropertyChoice(option, option));
+                    var enumDescriptor = new PropertyFieldDescriptor
                     {
-                        foreach (string option in def.Options)
+                        Key = "override.schema.enum." + def.Key, Label = def.Label,
+                        ValueType = typeof(string), Kind = PropertyFieldKind.Choice,
+                        Choices = enumChoices,
+                    };
+                    var enumBinding = new GuiOverrideCommitBinding<string>(
+                        enumDescriptor, target,
+                        () => string.IsNullOrEmpty(current) ? def.DefaultValue : current,
+                        v =>
                         {
-                            bool selected = string.Equals(option, current, StringComparison.OrdinalIgnoreCase);
-                            if (!ImGuiNET.ImGui.Selectable(option + "###" + option, selected)) continue;
-                            SetSchemaValue(draft, def, option);
+                            SetSchemaValue(draft, def, v);
                             PushDraft(node, draft, "覆盖 " + def.Label);
-                        }
-                        ImGuiNET.ImGui.EndCombo();
-                    }
-                    ImGuiNET.ImGui.PopID();
-                    ImGuiNET.ImGui.Spacing();
+                        });
+                    _propertyFields.DrawValueOnly(enumBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        EmptyChoiceLabel = def.DefaultValue,
+                        ShowClearButton = false, ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 default:
                 {
-                    string buffer = current;
-                    ImGuiNET.ImGui.PushID("ovsv_" + def.Key);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (def.Kind == GuiPropertyKind.MultiLine)
+                    bool multiline = def.Kind == GuiPropertyKind.MultiLine;
+                    var textDescriptor = new PropertyFieldDescriptor
                     {
-                        if (ImGuiNET.ImGui.InputTextMultiline("##v", ref buffer, 4096u,
-                                new System.Numerics.Vector2(-1f, 60f)))
+                        Key = "override.schema.text." + def.Key, Label = def.Label,
+                        ValueType = typeof(string),
+                        Kind = multiline ? PropertyFieldKind.MultilineText : PropertyFieldKind.String,
+                        MaxLength = 4096,
+                    };
+                    var textBinding = new GuiOverrideBinding<string>(
+                        _session, node, textDescriptor, target,
+                        () => current,
+                        v =>
                         {
-                            SetSchemaValue(draft, def, buffer);
+                            SetSchemaValue(draft, def, v);
                             WriteDraftLive(node, draft);
                             _session.NotifyProperties("覆盖 " + def.Label);
-                        }
-                    }
-                    else if (ImGuiNET.ImGui.InputText("##v", ref buffer, 4096u))
+                        },
+                        "覆盖 " + def.Label);
+                    _propertyFields.DrawValueOnly(textBinding, new PropertyFieldOptions
                     {
-                        SetSchemaValue(draft, def, buffer);
-                        WriteDraftLive(node, draft);
-                        _session.NotifyProperties("覆盖 " + def.Label);
-                    }
-                    TrackDraftEdit(node, def.Label);
-                    ImGuiNET.ImGui.PopID();
-                    ImGuiNET.ImGui.Spacing();
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        MaxLengthOverride = 4096,
+                        MultilineHeight = multiline ? 60f : 96f,
+                        ShowClearButton = false, ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
             }
+            ImGuiNET.ImGui.Spacing();
         }
 
         /// <summary>
