@@ -60,6 +60,8 @@
 - **编辑器通用属性编辑组件化（Inspector/EngineSettings/PPEF/Canvas 属性与 bool/Particle 字段与 GUI 基础行/schema 基础类型/Enum/MultiLine 完成）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings/ScriptField/PPEF/Canvas/GUI Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用/脚本字段（旧 6 类）/RenderLayer/Quaternion/容器/嵌套、引擎设置通用属性行、后处理/PPEF 参数值列、Canvas 属性行（标量/向量/矩形/名称/文本/颜色/旋转/可见/填充/翻转）、Particle 基础/成对参数行、GUI 节点基础属性行与 schema Bool/Int/Float/Enum/MultiLine 全部改走共享组件，旧 Inspector 属性分支与 PPEF 类型 switch 已删除；容器增删/元素/Nested 成员仍各生成一条顶层撤销，Canvas 连续拖拽/取色弹窗/文本输入一次手势一份资产快照。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent`、`EngineSettingsApplier`、`PpefEffect.SetParameter`、`CanvasEditSession` 或调用方 Normalize+SetProperty。GUI schema Color/Asset/Template 与 Overrides、Particle 曲线/渐变/纹理/图集行、Canvas 纹理/九宫格/吸附/Graph/Theme/Track/Anim 面板暂保留旧分支。
 
 - **场景属性手势合并（opt-in）**：新增启动参数 `--coalesce-property-edits`；开启后场景连续属性的一次拖拽/输入手势只产生一条撤销，离散属性、容器子字段和播放态行为保持原状；默认关闭。
+
+- **主题编辑器颜色行**：18 个主题颜色字段改走共享 `ColorField`（`SwatchPopupRow`）与 `DelegatePropertyBinding`（DraftOnly）；`ColorField` 新增可定制 Hex 显示与色块提示，保留 `#RRGGBB`/`#AARRGGBB` 和 Affects 悬停说明；共用行带入透明预设，复位到基线，不进入撤销栈。新增 `--panel=theme` 截图取证入口（`theme-after.png`）；边框粗细滑杆仍专用。
 - 脚本采用 C# 可见性与真实引擎类型直连通路；旧 `SE` 包装门面与 `ScriptBehaviour.StateMachine` 属性移除，状态机通过 `Get<AnimationStateMachineComponent>()` 访问。
 - `VideoPlayer` 改为抽象基类且不再注册为可添加组件；场景统一使用 `[UniqueComponent]` 的 `MediaPlayer`。
 - `build-info.json` 记录 `enabledModules`、`excludedModules`、`moduleCatalogVersion`；模块清单版本升到 `4`，构建缓存签名随之更新。
