@@ -791,6 +791,8 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 | `99f5456` `refactor(editor): route Particle emitter scalar vector color and enum rows through shared fields` | 提交 6（Particle 基础参数行部分） | `ParticleEditorPanel` 接 `PropertyFieldHost`；`FloatRow/IntRow/Vector2Row/ColorRow/EnumRow` 及其 Prop 包装改走共享 Drawer + `DelegatePropertyBinding`（DraftOnly）；保留白色标签、满宽/半宽、范围/步进/格式；`FloatPairRow`、曲线、渐变仍专用 |
 | `aa7f2b5` `refactor(editor): migrate Canvas name text color and rotation rows to shared fields` | 提交 6（Canvas 剩余属性行部分） | `CanvasPropertyBinding<T>` 接管图元名称、文本内容、颜色行（`ColorField SwatchPopupRow`）与旋转滑块（`NumericField Slider`）；颜色弹窗开合映射为一次手势快照；可见/填充/翻转/纹理/九宫格仍专用 |
 | `4abc25f` `refactor(editor): route GUI schema Bool Int Float rows through shared fields` | 提交 5（GUI schema 基础类型部分） | `DrawSchemaBool/DrawSchemaInt/DrawSchemaFloat` 改用 `GuiNodePropertyBinding<T>`；Bool 保持 `SetValueAndApply` + 默认键省略且不新增撤销；Int/Float 保持 PreviewThenPush、范围/格式；Enum/Color/Asset/Template/MultiLine 仍专用 |
+| `2ea6d71` `refactor(editor): route Particle min/max pair rows through shared Vector2 field` | 提交 6（Particle 成对行部分） | `FloatPairRow` 改用 `DelegatePropertyBinding<Vector2>` + `VectorField HalfRowPairs`；白色标签/半宽/范围/步进/`%.3f` 保留 |
+| `d9fce1a` `feat(editor): add opt-in coalesced scene property gestures` | 提交 8（opt-in） | `--coalesce-property-edits` → `EditorOptions` → `ScenePropertyBinding.EnableGestureCoalescing`；连续字段 PreviewThenPush，一次手势一条 ChangePropertyCommand；默认关闭；SelfCheck 新增 PolygonOffset 手势断言 |
 | 文档提交（本提交） | 提交 9（部分） | 本记录、`15-editor.md`、`README.md`、`CHANGELOG.md` |
 
 ### 14.2 已落地
@@ -808,7 +810,7 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
   - 修复 `(int)info.Max` 溢出：int 控件统一经 `PropertyValueConverter.ToIntBound`，用 `double.MaxValue`/`MinValue` 的上下界断言钉住。
 - **后处理 / PPEF 已迁移**：`PpefParameterBinding` 覆盖 Float/Int/Bool/Vector2/3/4/Color/Texture 全部 PPEF 参数类型，使用 `TableRowValueOnly` 只画值列，逐类保留旧宽度（`_propertyValueWidth` / `ComplexValueWidth()`）、步进 0.01、格式 `%.3f`、String 上限 256；`DraftOnly` 仅调用 `effect.SetParameter` + `Dirty = true`，不进入撤销栈。`DrawPpefProperty` 旧类型 switch 已删除。Bloom/Color Grading 的 `DrawFloatProperty`/`DrawColorProperty` 也改走 `DelegatePropertyBinding`（`DrawComboProperty` 仍保留旧 Combo 作为专用下拉）。
 - **Canvas 标量/向量/矩形及剩余属性行已迁移**：`CanvasPropertyBinding<T>` 接 `CanvasEditSession.BeginGesture/EndGesture`（`PreviewThenPush` + `IGestureBracketBinding`），预览期只改图元 + `MarkDirty`，松手时整份资产快照 +1；`DrawFloat` 用 `MutedStacked` 标签/整宽并带 `[-max,max]` 值域，`DrawVector`/`DrawRect` 用 `LabeledAboveComponents`（Canvas 旧「起点  X」「X/宽」标签在上）；`RectangleF` 四分量浮点、宽高夹取 `[0,100000]`。第二轮把图元名称/文本内容（MutedStacked 满宽，64/256 上限）、颜色行（`ColorField SwatchPopupRow`，保留 `EditorUiKit.ColorRow` 的外观/透明预设/Hex/复位到白；取色弹窗开合 = 一次手势快照）、旋转滑块（共享 `NumericField Slider`，宽 72%、写回时 `NormalizeAngle`）也接入 Host。可见性、填充/翻转、纹理/图集、九宫格切分、吸附与 `DrawFloatRaw` 仍为专用 UI。
-- **Particle 基础参数行已迁移**：`ParticleEditorPanel` 接入 `PropertyFieldHost`；`FloatRow`/`IntRow`/`Vector2Row`/`ColorRow`/`EnumRow` 及 `FloatProp`/`IntProp`/`Vector2Prop`/`ColorProp` 改走共享 Drawer + `DelegatePropertyBinding`（`DraftOnly`，只改本地 emitter 副本；保留调用方每帧收尾的 `Normalize()` + 顶层 `SetProperty` 提交）。保留原白色 `TextUnformatted` 标签（`InspectorStacked`）、满宽/半宽布局、范围/步进/`%.3f`、Color 的 `AlphaBar|AlphaPreviewHalf`、Enum 的 Combo 语义。成对 min/max 行（`FloatPairRow`）、曲线/渐变编辑器与纹理/图集行仍为专用实现。
+- **Particle 基础参数行已迁移**：`ParticleEditorPanel` 接入 `PropertyFieldHost`；`FloatRow`/`IntRow`/`Vector2Row`/`ColorRow`/`EnumRow` 及 `FloatProp`/`IntProp`/`Vector2Prop`/`ColorProp` 改走共享 Drawer + `DelegatePropertyBinding`（`DraftOnly`，只改本地 emitter 副本；保留调用方每帧收尾的 `Normalize()` + 顶层 `SetProperty` 提交）。保留原白色 `TextUnformatted` 标签（`InspectorStacked`）、满宽/半宽布局、范围/步进/`%.3f`、Color 的 `AlphaBar|AlphaPreviewHalf`、Enum 的 Combo 语义。成对 min/max 行 `FloatPairRow` 也改用 `DelegatePropertyBinding<Vector2>` + `VectorField HalfRowPairs`（白色标签、半宽/范围/步进/`%.3f` 保留）。曲线/渐变编辑器与纹理/图集行仍为专用实现。
 - **GUI 节点基础属性行与 schema 基础类型已迁移**：`GuiNodePropertyBinding<T>` 适配 `GuiEditSession`：文本/多行/整数/浮点用 `PreviewThenPush`（每帧 set + `NotifyProperties`，手势结束 `Commands.Push(GuiValueCommand<T>)`，等价旧 `TrackEdit`）；Bool 用 `ExecuteImmediate`（`Commands.Execute(GuiValueCommand<bool>)`，等价旧 BoolField）。`TextField`/`MultilineTextField`/`IntField`/`FloatField`/`BoolField` 保持原签名/标签（MutedStacked，Bool 带是/否后缀）/最大值与范围，调用点未改。`DrawSchemaProperty` 的 Bool/Int/Float 分支改走 `DrawSchemaBool/Int/Float`：Bool 保留「默认值省略键 + `SetValueAndApply`，不新增撤销」、Int 保留 `def.Min/Max` 与 `FormatInt`、Float 保留 `0.1` 步进与 `FormatFloat` 写入；Enum/Color/Asset/Template/MultiLine 与 Overrides 仍为旧实现，下一批处理。
 - **资产引用**：显示 `DisplayName`、存储 `AssetEntry.Name`；TileMap 无「（无）」；缺失值只显示占位、不自动改写；右侧「编辑/预览」按钮继续通过 `AssetEditorRegistry` 判定；回调缺失保留旧红字文案（Event：`未找到`，Timer：`未找到匹配方法`）。
 - **测试**：`EditorPropertyFieldTests` 共 76 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11、脚本字段 4、PPEF 7、GUI 7），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`；新增 `EditorApp.PropertyFieldsSelfCheck.cs`（仅独立 SelfCheck 编译、产品 csproj 已 Compile Remove）在真实 `EditorApp` 上验证嵌套类 `Text.Effects`、嵌套 struct `Text.RenderConfiguration`、序列 `RigidBody2D.PolygonVertices`、Canvas 手势的改值/增删/Undo/Redo，并打印 5 条 `[SelfCheck] 属性字段… PASS`。
@@ -816,14 +818,14 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 
 ### 14.3 与原计划的偏差 / 未完成项
 
-**接受范围的调整**：目前把提交 1–3、提交 4 的全部内容（资产引用、脚本字段、RenderLayer、Quaternion、容器/嵌套）及提交 5 的 GUI 节点基础属性行与 schema Bool/Int/Float、提交 6 的 PostProcessing/PPEF、Canvas 属性行与 Particle 基础参数行做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
+**接受范围的调整**：目前把提交 1–3、提交 4 的全部内容（资产引用、脚本字段、RenderLayer、Quaternion、容器/嵌套）及提交 5 的 GUI 节点基础属性行与 schema Bool/Int/Float、提交 6 的 PostProcessing/PPEF、Canvas 属性行与 Particle 基础/成对参数行、提交 8（opt-in 手势合并）做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
 
 - **未迁移（仍走旧实现，功能不回归）**：
   - Inspector 已无 `DrawPropertyLegacy`/`DrawContainerProperty`/`EditValueInPlace` 旧属性分支。保留的旧专用 UI 仅限：节点头部、材质/轨道/补间专用区块、`InlineEditable` Tween 表单（不进通用容器）；`ScriptField` 未支持的 Color/Vector3/Quaternion/Size 等仍显示原「暂不支持」文案。
   - 提交 5：GUI 节点基础属性行（`TextField/MultilineTextField/IntField/FloatField/BoolField`）与 schema Bool/Int/Float 已迁移；schema Enum/Color/Asset/Template/MultiLine 与 Overrides 未改。
-  - 提交 6：`CurveEditorField`/`GradientEditorField`/`NineSliceField` 未改；PPEF、后处理内置 float/color 行、Canvas 属性行（标量/向量/矩形/名称/文本/颜色/旋转）、Particle 基础参数行已完成；Particle `FloatPairRow`/曲线/渐变/纹理/图集行、Canvas 可见/填充翻转/纹理挑选/九宫格切分/吸附、后处理内置下拉仍走专用 UI。
+  - 提交 6：`CurveEditorField`/`GradientEditorField`/`NineSliceField` 未改；PPEF、后处理内置 float/color 行、Canvas 属性行（标量/向量/矩形/名称/文本/颜色/旋转）、Particle 基础/成对参数行已完成；Particle 曲线/渐变/纹理/图集行、Canvas 可见/填充翻转/纹理挑选/九宫格切分/吸附、后处理内置下拉仍走专用 UI。
   - 提交 7：Graph/Theme/Track/Anim/AI/TileMap 掩码/AI 工作台未改。
-  - 提交 8：场景连续手势合并（`PreviewThenPush` + `PushAppliedCommit`）**未启用**；代码路径已通过协调器/委托测试，默认仍是 `ExecuteImmediate`。这是有意的 opt-in 行为变更，后续单独立项并测性能。
+- 提交 8（已实施，opt-in）：新增 `--coalesce-property-edits`，经 `EditorOptions.CoalescePropertyEdits` 写入 `ScenePropertyBinding.EnableGestureCoalescing`。开启后场景连续字段走 `PreviewThenPush`，一次拖拽/输入手势结束补一条 `ChangePropertyCommand`；默认仍为 `ExecuteImmediate`。离散字段仍是一次变化一条命令，容器子字段固定 `ExecuteImmediate`，播放态仍只改 live 不入栈。由 SelfCheck 的 PolygonOffset 手势断言覆盖（两次 Preview 0 条、EndGesture +1、Undo/Redo 正确）。
 - **容器/嵌套的边界**（实现取舍）：
   - 子字段（元素/嵌套成员）统一使用 `ExecuteImmediate`：每改一次值/增删一次各生成一条顶层 `SetProperty` 撤销；**未支持** `PreviewThenPush` 的整手势合并（父级 Binding 单独切策略时，容器子字段仍是逐次撤销）。
   - 嵌套成员继承 `ScenePropertyInfo` 的 `Min/Max/Step/AssetType/EnumType` 与 `RowLabel`/`(?)`；但**未**在嵌套对象内部求值 `EnabledWhen`，也**未**给嵌套成员加 Nullable 清除按钮（旧容器也没有）。嵌套 float 的步进会随元数据（默认 1.0）而不是旧 `EditValueInPlace` 的 0.05；序列元素为保旧观感仍用 0.05。
@@ -855,10 +857,10 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
   - `src/Editor/StoneEngine.Editor.sln`：exit 0，0 errors（含产品 Editor 与独立 SelfCheck）。
   - `tools/StoneEngine.ConsoleVerify`：exit 0，0 errors。
   - `tools/StoneEngine.Scaffold`：exit 0，0 errors。
-- **ConsoleVerify**（Canvas 剩余属性行提交后最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2539（基线 2463 + 新增 76），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。容器/嵌套与 Canvas 手势正确性主要由 SelfCheck 的真实 `EditorApp`/`CanvasEditSession` 断言覆盖而非纯逻辑 ConsoleVerify；GUI helper 由真实 `GuiEditSession` 的 PF-GUI 断言覆盖。
+- **ConsoleVerify**（手势合并提交后最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2539（基线 2463 + 新增 76），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。容器/嵌套、Canvas 手势与场景手势合并正确性主要由 SelfCheck 的真实 `EditorApp`/`CanvasEditSession` 断言覆盖而非纯逻辑 ConsoleVerify；GUI helper 由真实 `GuiEditSession` 的 PF-GUI 断言覆盖。
 - **保护栏有效性**：临时删除 `ToIntBound` 的上下界钳制并重建 ConsoleVerify，出现 `FAIL PF-CONV-01` 与 `FAIL PF-CONV-03`、`EDITOR_PROPERTY_FIELDS_FAILED=2`；恢复后重建并复跑（脚本字段提交前为 58 PASS / 0 FAIL，最终为 62 PASS / 0 FAIL）。破坏版本未提交。
 - **Scaffold**：`verify-save` exit 0 / PASS；`verify-sceneassets` exit 0 / PASS；`verify-scene-property-flags` exit 0 / PASS；`verify-scene-property-kinds` exit 1，3 条 `[FAIL]` 与基线逐条一致（见 14.3）。
-- **Editor SelfCheck**：`StoneEngine.Editor.SelfCheck/.../StoneEngine.Editor.exe --selfcheck --smoke=90`：exit 0，84 行，63 条含 PASS 行（+5 条属性字段断言），0 FAIL / 0 Unhandled exception；末尾仍走到 TrackEditor 预览，与基线阶段一致。新增断言：`属性字段嵌套绑定 PASS`（Text.Effects.OutlineThickness 2→3.5，1 次 Undo/Redo）、`属性字段嵌套结构体 PASS`（Text.RenderConfiguration.Sampler LinearClamp→PointClamp 写回外层，Undo/Redo）、`属性字段序列元素 PASS`（PolygonVertices[0] 改值落盘，根仍为 List<Vector2>，1 次 Undo/Redo）、`属性字段序列增删 PASS`（Add/Remove 各 1 条顶层撤销）、`属性字段 Canvas 手势 PASS`（两次 Preview 期间 0 快照，EndGesture 后 +1，Undo 2.0 / Redo 6.0）。
+- **Editor SelfCheck**：`StoneEngine.Editor.SelfCheck/.../StoneEngine.Editor.exe --selfcheck --smoke=90`：exit 0，85 行，64 条含 PASS 行（+6 条属性字段断言），0 FAIL / 0 Unhandled exception；末尾仍走到 TrackEditor 预览，与基线阶段一致。新增断言：`属性字段嵌套绑定 PASS`（Text.Effects.OutlineThickness 2→3.5，1 次 Undo/Redo）、`属性字段嵌套结构体 PASS`（Text.RenderConfiguration.Sampler LinearClamp→PointClamp 写回外层，Undo/Redo）、`属性字段序列元素 PASS`（PolygonVertices[0] 改值落盘，根仍为 List<Vector2>，1 次 Undo/Redo）、`属性字段序列增删 PASS`（Add/Remove 各 1 条顶层撤销）、`属性字段手势合并 PASS`（PolygonOffset 两次 Preview 0 条、EndGesture +1、Undo/Redo 正确）、`属性字段 Canvas 手势 PASS`（两次 Preview 期间 0 快照，EndGesture 后 +1，Undo 2.0 / Redo 6.0）。
 - **截图对比**（1439×818，`--ui-text-ss=1`，同一 `.smgproj` 副本）：
   - EngineSettings：`--panel=engine --smoke=150` 后与基线逐像素比较，**除控制台时间戳区域（y≥590）外差异像素 = 0**；第二阶段重新取证仍为 0（`shots-after/engine-settings-stage2.png`；基线在同目录 `baseline/shots/`）。
   - Inspector：`--selfcheck --smoke=150 --shot=...` 保留展开的 Transform 行；对照标签色、位置/旋转/缩放分量、Z 锁定、行距与基线旧实现一致，无崩溃。第二阶段自检强制展开组件后，把 Inspector 临时滚到底部取到 `shots-after/stage2-selfcheck-bottom.png`：可见「闭环链顶点（0）」空序列（含「+ 添加」）与「多边形碰撞体顶点（2）」展开的 `10.00 11.00 / 32.00 32.00` 两行 Vector2 元素及各自「移除」按钮，与绑定测试后的真实文档一致；滚动取景 hook 已在取证后移除，未入库。
@@ -868,6 +870,6 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 ### 14.5 后续接手顺序（建议）
 
 1. Inspector 已全部切到共享字段；后续只需补真实脚本节点的交互回归和嵌套对象的无崩溃 UI 截图（Text 组合的既有渲染断言可单独拆 `fix`）。
-2. 下一批面板：GUI schema 剩余类型（Enum/Color/Asset/Template/MultiLine）与 Overrides；再做 Particle 的 `FloatPairRow`/Curve/Gradient；Canvas 剩余可见/填充翻转/纹理/九宫格等专用行；最后 Graph/Theme/Track/Anim。
+2. 下一批面板：GUI schema 剩余类型（Enum/Color/Asset/Template/MultiLine）与 Overrides；再做 Particle 的 Curve/Gradient；Canvas 剩余可见/填充翻转/纹理/九宫格等专用行；最后 Graph/Theme/Track/Anim。
 3. 若后续要把容器也接入 `PreviewThenPush`，需让 `SceneChildBinding` 维护整棵父级基准并补 `PushAppliedCommit`；当前明确只支持 `ExecuteImmediate`。
-4. 最后单独提交 opt-in 的 `PreviewThenPush` 场景手势合并，并实测复杂场景 `ApplyPropertySilent` 的每帧开销。
+4. `PreviewThenPush` 场景手势合并已作为 `--coalesce-property-edits` opt-in 落地；后续可补复杂场景 `ApplyPropertySilent` 每帧开销实测与交互验收。
