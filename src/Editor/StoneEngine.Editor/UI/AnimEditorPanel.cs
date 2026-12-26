@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using ImGuiNET;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Animation;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.SceneAssets;
 using Color = Microsoft.Xna.Framework.Color;
 
@@ -30,8 +31,16 @@ namespace StoneEngine.Editor.UI
     public sealed class AnimEditorPanel
     {
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
 
-        public AnimEditorPanel(EditorApp app) { _app = app; }
+        public AnimEditorPanel(EditorApp app)
+        {
+            _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "AnimEditor",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
+        }
 
         private bool _open;
         private string? _uri;                 // 入口文件（.anim，或新建模式的 .sepa）
@@ -387,14 +396,31 @@ namespace StoneEngine.Editor.UI
             }
 
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(-96f);
-            float speed = _def.Speed;
-            if (ImGui.DragFloat("##anim_speed", ref speed, 0.01f, 0.05f, 8f, "速度 %.2f×"))
+            var speedDesc = new PropertyFieldDescriptor
             {
-                _def.Speed = MathF.Max(0.05f, speed);
-                _player.PlaybackSpeed = _def.Speed;
-                _dirty = true;
-            }
+                Key = "anim.speed", Label = "速度", ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float, Min = 0.05, Max = 8, Step = 0.01,
+            };
+            var speedBinding = new DelegatePropertyBinding<float>(
+                speedDesc, () => _def.Speed,
+                speed =>
+                {
+                    _def.Speed = MathF.Max(0.05f, speed);
+                    _player.PlaybackSpeed = _def.Speed;
+                    _dirty = true;
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Anim/speed");
+            _propertyFields.Draw(speedBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -96f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.01,
+                FormatOverride = "速度 %.2f×",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGui.SameLine();
             if (ImGui.Button("保存 .anim", new Vector2(-1, 0)))
                 SaveAnim();
@@ -657,26 +683,56 @@ namespace StoneEngine.Editor.UI
                 if (_selectedKey >= 0 && _selectedKey < track.Keyframes.Count)
                 {
                     var kf = track.Keyframes[_selectedKey];
-                    ImGui.SetNextItemWidth(100f);
-                    float kt = kf.Time;
-                    if (ImGui.DragFloat("##kf_time", ref kt, 0.005f, 0f, MathF.Max(0.001f, _def.TotalDuration), "%.3f s"))
+                    string keyState = $"Anim/track/{_selectedTrack}/key/{_selectedKey}";
+                    var timeDesc = new PropertyFieldDescriptor
                     {
-                        kf.Time = MathF.Max(0f, kt);
-                        track.SortKeyframes();
-                        _selectedKey = track.Keyframes.IndexOf(kf);
-                        MarkDirty();
-                    }
+                        Key = "anim.kfTime", Label = "时间", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = 0, Max = MathF.Max(0.001f, _def.TotalDuration),
+                        Step = 0.005,
+                    };
+                    var timeBinding = new DelegatePropertyBinding<float>(
+                        timeDesc, () => kf.Time,
+                        kt =>
+                        {
+                            kf.Time = MathF.Max(0f, kt);
+                            track.SortKeyframes();
+                            _selectedKey = track.Keyframes.IndexOf(kf);
+                            MarkDirty();
+                        },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: keyState + "/time");
+                    _propertyFields.Draw(timeBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 100f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 0.005,
+                        FormatOverride = "%.3f s",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     ImGui.SameLine();
                     EditKeyframeValue(track, kf);
                     ImGui.SameLine();
-                    ImGui.SetNextItemWidth(110f);
-                    int easeSel = (int)kf.Ease;
-                    var easeNames = Enum.GetNames(typeof(EaseType));
-                    if (ImGui.Combo("##kf_ease", ref easeSel, easeNames, easeNames.Length))
+                    var easeDesc = new PropertyFieldDescriptor
                     {
-                        kf.Ease = (EaseType)easeSel;
-                        MarkDirty();
-                    }
+                        Key = "anim.kfEase", Label = "缓动", ValueType = typeof(EaseType),
+                        Kind = PropertyFieldKind.Enum, EnumType = typeof(EaseType),
+                    };
+                    var easeBinding = new DelegatePropertyBinding<EaseType>(
+                        easeDesc, () => kf.Ease,
+                        ease =>
+                        {
+                            kf.Ease = ease;
+                            MarkDirty();
+                        },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: keyState + "/ease");
+                    _propertyFields.Draw(easeBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 110f,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     ImGui.SameLine();
                     ImGui.TextDisabled($"关键帧 {_selectedKey}/{track.Keyframes.Count - 1}");
                 }
@@ -689,41 +745,90 @@ namespace StoneEngine.Editor.UI
         private void EditKeyframeValue(AnimTrackDefinition track, AnimKeyframeDefinition kf)
         {
             var v = kf.Value;
+            string stateKey = $"Anim/track/{_selectedTrack}/key/{_selectedKey}/value";
             switch (track.ValueType)
             {
                 case TrackValueType.Float:
                 {
                     float x = v.Length > 0 ? v[0] : 0f;
-                    ImGui.SetNextItemWidth(90f);
-                    if (ImGui.DragFloat("##kf_v", ref x, 0.01f))
+                    var desc = new PropertyFieldDescriptor
                     {
-                        kf.Value = new[] { x };
-                        MarkDirty();
-                    }
+                        Key = "anim.kfValue", Label = "值", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = 0, Max = 0, Step = 0.01,
+                    };
+                    var binding = new DelegatePropertyBinding<float>(
+                        desc, () => x,
+                        value =>
+                        {
+                            kf.Value = new[] { value };
+                            MarkDirty();
+                        },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: stateKey);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 90f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 0.01,
+                        FormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case TrackValueType.Vector2:
                 {
                     var vec = new Vector2(v.Length > 1 ? v[0] : 0f, v.Length > 1 ? v[1] : 0f);
-                    ImGui.SetNextItemWidth(150f);
-                    if (ImGui.DragFloat2("##kf_v", ref vec, 0.5f))
+                    var desc = new PropertyFieldDescriptor
                     {
-                        kf.Value = new[] { vec.X, vec.Y };
-                        MarkDirty();
-                    }
+                        Key = "anim.kfValue", Label = "值", ValueType = typeof(Vector2),
+                        Kind = PropertyFieldKind.Vector2, Min = 0, Max = 0,
+                    };
+                    var binding = new DelegatePropertyBinding<Vector2>(
+                        desc, () => vec,
+                        value =>
+                        {
+                            kf.Value = new[] { value.X, value.Y };
+                            MarkDirty();
+                        },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: stateKey);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 150f,
+                        VectorLayout = VectorRowLayout.NativeDragN,
+                        VectorStepOverride = 0.5,
+                        VectorFormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
-                default: // Color（0..1 归一，与 .anim 落盘一致）
+                default: // Color
                 {
                     var col = new System.Numerics.Vector4(
                         v.Length > 3 ? v[0] : 1f, v.Length > 3 ? v[1] : 1f,
                         v.Length > 3 ? v[2] : 1f, v.Length > 3 ? v[3] : 1f);
-                    ImGui.SetNextItemWidth(200f);
-                    if (ImGui.ColorEdit4("##kf_v", ref col))
+                    var desc = new PropertyFieldDescriptor
                     {
-                        kf.Value = new[] { col.X, col.Y, col.Z, col.W };
-                        MarkDirty();
-                    }
+                        Key = "anim.kfColor", Label = "值", ValueType = typeof(System.Numerics.Vector4),
+                        Kind = PropertyFieldKind.Color,
+                    };
+                    var binding = new DelegatePropertyBinding<System.Numerics.Vector4>(
+                        desc, () => col,
+                        value =>
+                        {
+                            kf.Value = new[] { value.X, value.Y, value.Z, value.W };
+                            MarkDirty();
+                        },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: stateKey);
+                    _propertyFields.Draw(binding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 200f,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
             }
@@ -1285,14 +1390,31 @@ namespace StoneEngine.Editor.UI
 
             // 时间点
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(86f);
-            float t = e.Time;
-            if (ImGui.DragFloat("##ev_t", ref t, 0.005f, 0f, MathF.Max(0.001f, _def.TotalDuration), "%.3f"))
+            var evTimeDesc = new PropertyFieldDescriptor
             {
-                // 钳制到「输入值所落帧」的播放区间（与时间轴拖动同一约束：每帧独立，跨帧需重建）
-                e.Time = ClampEventTimeToFrame(_def.Frames, _def.DefaultFrameDuration, FindFrameIndexAt(t), t);
-                _dirty = true;
-            }
+                Key = "anim.eventTime", Label = "时间", ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float, Min = 0, Max = MathF.Max(0.001f, _def.TotalDuration),
+                Step = 0.005,
+            };
+            var evTimeBinding = new DelegatePropertyBinding<float>(
+                evTimeDesc, () => e.Time,
+                t =>
+                {
+                    // 钳制到「输入值所落帧」的播放区间（与时间轴拖动同一约束：每帧独立，跨帧需重建）
+                    e.Time = ClampEventTimeToFrame(_def.Frames, _def.DefaultFrameDuration, FindFrameIndexAt(t), t);
+                    _dirty = true;
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: $"Anim/event/{i}/time");
+            _propertyFields.Draw(evTimeBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 86f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.005,
+                FormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             // 方法下拉（脚本检索结果：名 + 参数种类）
             ImGui.SameLine();
@@ -1339,37 +1461,70 @@ namespace StoneEngine.Editor.UI
                     ImGui.SameLine();
                     ImGui.TextDisabled($"{LabelOf(methods, e)}:");
                     ImGui.SameLine();
-                    ImGui.SetNextItemWidth(80f);
-                    int iv = e.ArgInt;
-                    if (ImGui.DragInt("##ev_ai", ref iv, 0.2f, int.MinValue, int.MaxValue))
+                    var intDesc = new PropertyFieldDescriptor
                     {
-                        e.ArgInt = iv;
-                        _dirty = true;
-                    }
+                        Key = "anim.eventInt", Label = "参数", ValueType = typeof(int),
+                        Kind = PropertyFieldKind.Int, Min = int.MinValue, Max = int.MaxValue, Step = 0.2,
+                    };
+                    var intBinding = new DelegatePropertyBinding<int>(
+                        intDesc, () => e.ArgInt,
+                        value => { e.ArgInt = value; _dirty = true; },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: $"Anim/event/{i}/int");
+                    _propertyFields.Draw(intBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 80f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 0.2,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 case ScriptEventArgumentKind.Float:
                     ImGui.SameLine();
                     ImGui.TextDisabled($"{LabelOf(methods, e)}:");
                     ImGui.SameLine();
-                    ImGui.SetNextItemWidth(80f);
-                    float fv = e.ArgFloat;
-                    if (ImGui.DragFloat("##ev_af", ref fv, 0.01f, -1e6f, 1e6f, "%.3f"))
+                    var floatDesc = new PropertyFieldDescriptor
                     {
-                        e.ArgFloat = fv;
-                        _dirty = true;
-                    }
+                        Key = "anim.eventFloat", Label = "参数", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = -1e6, Max = 1e6, Step = 0.01,
+                    };
+                    var floatBinding = new DelegatePropertyBinding<float>(
+                        floatDesc, () => e.ArgFloat,
+                        value => { e.ArgFloat = value; _dirty = true; },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: $"Anim/event/{i}/float");
+                    _propertyFields.Draw(floatBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 80f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 0.01,
+                        FormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 case ScriptEventArgumentKind.String:
                     ImGui.SameLine();
                     ImGui.TextDisabled($"{LabelOf(methods, e)}:");
                     ImGui.SameLine();
-                    ImGui.SetNextItemWidth(140f);
-                    if (!ImGui.IsAnyItemActive()) _eventStringBuffer = e.ArgString ?? string.Empty;
-                    if (ImGui.InputText("##ev_as", ref _eventStringBuffer, 128))
+                    var stringDesc = new PropertyFieldDescriptor
                     {
-                        e.ArgString = _eventStringBuffer;
-                        _dirty = true;
-                    }
+                        Key = "anim.eventString", Label = "参数", ValueType = typeof(string),
+                        Kind = PropertyFieldKind.String, MaxLength = 128, IsNullable = true,
+                    };
+                    var stringBinding = new DelegatePropertyBinding<string>(
+                        stringDesc, () => e.ArgString ?? string.Empty,
+                        value => { e.ArgString = value; _dirty = true; },
+                        commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: $"Anim/event/{i}/string");
+                    _propertyFields.Draw(stringBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 140f,
+                        MaxLengthOverride = 128,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 case ScriptEventArgumentKind.Node:
                 case ScriptEventArgumentKind.AnimationEvent:
@@ -1436,13 +1591,29 @@ namespace StoneEngine.Editor.UI
             {
                 var f = _def.Frames[_selectedFrame];
                 ImGui.TextDisabled($"选中帧 #{_selectedFrame}（来源 {(f.Region ?? f.Texture ?? "内联 src")}）");
-                ImGui.SetNextItemWidth(-140f);
-                float dur = f.Duration;
-                if (ImGui.DragFloat("##anim_frame_dur", ref dur, 0.005f, 0f, 10f, "帧时长 %.3f s"))
+                var durDesc = new PropertyFieldDescriptor
                 {
-                    f.Duration = MathF.Max(0f, dur);
-                    MarkDirty();
-                }
+                    Key = "anim.frameDuration", Label = "帧时长", ValueType = typeof(float),
+                    Kind = PropertyFieldKind.Float, Min = 0, Max = 10, Step = 0.005,
+                };
+                var durBinding = new DelegatePropertyBinding<float>(
+                    durDesc, () => f.Duration,
+                    value =>
+                    {
+                        f.Duration = MathF.Max(0f, value);
+                        MarkDirty();
+                    },
+                    commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: $"Anim/frame/{_selectedFrame}/duration");
+                _propertyFields.Draw(durBinding, new PropertyFieldOptions
+                {
+                    RowStyle = FieldRowStyle.TableRowValueOnly,
+                    ExplicitControlWidth = -140f,
+                    NumericMode = NumericFieldMode.Drag,
+                    NumericStepOverride = 0.005,
+                    FormatOverride = "帧时长 %.3f s",
+                    ShowClearButton = false,
+                    ShowRevertOverrideButton = false,
+                });
                 ImGui.SameLine();
                 ImGui.TextDisabled(f.Duration > 0f ? $"≈ {1f / f.Duration:0.#} fps" : "默认时长");
                 if (ImGui.Button("时长应用到所有帧", new Vector2(-1, 0)))
@@ -1474,13 +1645,29 @@ namespace StoneEngine.Editor.UI
                 ReimportFromSepa();
 
             ImGui.Separator();
-            ImGui.SetNextItemWidth(-160f);
-            float defDur = _def.DefaultFrameDuration;
-            if (ImGui.DragFloat("##anim_defdur", ref defDur, 0.005f, 0.001f, 10f, "默认帧时长 %.3f s"))
+            var defDurDesc = new PropertyFieldDescriptor
             {
-                _def.DefaultFrameDuration = MathF.Max(0.001f, defDur);
-                MarkDirty();
-            }
+                Key = "anim.defaultFrameDuration", Label = "默认帧时长", ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float, Min = 0.001, Max = 10, Step = 0.005,
+            };
+            var defDurBinding = new DelegatePropertyBinding<float>(
+                defDurDesc, () => _def.DefaultFrameDuration,
+                value =>
+                {
+                    _def.DefaultFrameDuration = MathF.Max(0.001f, value);
+                    MarkDirty();
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: "Anim/defaultFrameDuration");
+            _propertyFields.Draw(defDurBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -160f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.005,
+                FormatOverride = "默认帧时长 %.3f s",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         // ==================== 操作 ====================

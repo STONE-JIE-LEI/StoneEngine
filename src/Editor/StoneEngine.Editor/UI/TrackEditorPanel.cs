@@ -10,6 +10,7 @@ using StoneEngine.Animation;
 using StoneEngine.Components;
 using StoneEngine.Core;
 using StoneEngine.Editor.Data;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Nodes;
 using StoneEngine.Rendering;
 using StoneEngine.Rendering.Sprites;
@@ -49,6 +50,7 @@ namespace StoneEngine.Editor.UI
         private const string TracksProperty = "Tracks";
 
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
 
         private bool _open;
         private Guid? _target;
@@ -96,7 +98,14 @@ namespace StoneEngine.Editor.UI
         private static readonly EaseType[] EaseValues = (EaseType[])Enum.GetValues(typeof(EaseType));
         private static readonly string[] EaseNames = Enum.GetNames(typeof(EaseType));
 
-        public TrackEditorPanel(EditorApp app) => _app = app;
+        public TrackEditorPanel(EditorApp app)
+        {
+            _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "TrackEditor",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
+        }
 
         public bool IsOpen => _open;
 
@@ -1099,12 +1108,27 @@ namespace StoneEngine.Editor.UI
 
             ImGui.Separator();
             ImGui.Text($"轨道 {index}");
+            string stateKey = $"Track/{_target?.ToString("N") ?? "none"}/{index}";
 
             string name = track.Name ?? string.Empty;
             ImGui.TextDisabled("名称");
-            ImGui.SetNextItemWidth(-1f);
-            if (ImGui.InputText("##track_name", ref name, 64))
-                CommitTrackField(tracks, index, t => t.Name = name);
+            var nameDesc = new PropertyFieldDescriptor
+            {
+                Key = "track.name", Label = "名称", ValueType = typeof(string),
+                Kind = PropertyFieldKind.String, MaxLength = 64,
+            };
+            var nameBinding = new DelegatePropertyBinding<string>(
+                nameDesc, () => name, _ => { },
+                executeCommitted: (_, after, _) => CommitTrackField(tracks, index, t => t.Name = after ?? string.Empty),
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/name");
+            _propertyFields.Draw(nameBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                MaxLengthOverride = 64,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             // 目标节点
             var options = new List<(string Path, string Guid, string Label)>
@@ -1128,18 +1152,35 @@ namespace StoneEngine.Editor.UI
                 options.Add((curPath, curGuid, $"{curPath}（缺失）"));
                 nodeIndex = options.Count - 1;
             }
-            string[] labels = options.Select(o => o.Label).ToArray();
+            var nodeChoices = new List<PropertyChoice>(options.Count);
+            for (int i = 0; i < options.Count; i++)
+                nodeChoices.Add(new PropertyChoice(i.ToString(System.Globalization.CultureInfo.InvariantCulture), options[i].Label));
             ImGui.TextDisabled("目标节点");
-            ImGui.SetNextItemWidth(-1f);
-            if (ImGui.Combo("##target_node", ref nodeIndex, labels, labels.Length))
+            var nodeDesc = new PropertyFieldDescriptor
             {
-                var sel = options[nodeIndex];
-                CommitTrackField(tracks, index, t =>
+                Key = "track.targetNode", Label = "目标节点", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = nodeChoices,
+            };
+            var nodeBinding = new DelegatePropertyBinding<string>(
+                nodeDesc, () => nodeIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => { },
+                executeCommitted: (_, after, _) =>
                 {
-                    t.TargetNodeGuid = sel.Guid;
-                    t.TargetNodePath = sel.Path;
-                });
-            }
+                    if (!int.TryParse(after, out int sel) || sel < 0 || sel >= options.Count) return;
+                    var chosen = options[sel];
+                    CommitTrackField(tracks, index, t =>
+                    {
+                        t.TargetNodeGuid = chosen.Guid;
+                        t.TargetNodePath = chosen.Path;
+                    });
+                },
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/node");
+            _propertyFields.Draw(nodeBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             bool targetsSelf = ReferenceEquals(player.ResolveTrackTargetNode(track), node);
             bool conflictNow = targetsSelf && occupied.Contains(track.Target);
@@ -1163,37 +1204,86 @@ namespace StoneEngine.Editor.UI
             int targetIdx = 0;
             for (int i = 0; i < targetCandidates.Count; i++)
                 if (targetCandidates[i] == track.Target) { targetIdx = i; break; }
+            var propChoices = new List<PropertyChoice>(targetCandidates.Count);
+            for (int i = 0; i < targetCandidates.Count; i++)
+                propChoices.Add(new PropertyChoice(i.ToString(System.Globalization.CultureInfo.InvariantCulture), targetLabels[i]));
             ImGui.TextDisabled("属性");
-            ImGui.SetNextItemWidth(-1f);
-            if (ImGui.Combo("##target_prop", ref targetIdx, targetLabels.ToArray(), targetLabels.Count))
+            var propDesc = new PropertyFieldDescriptor
             {
-                var newTarget = targetCandidates[targetIdx];
-                bool blocked = targetsSelf && occupied.Contains(newTarget);
-                if (blocked)
+                Key = "track.targetProperty", Label = "属性", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = propChoices,
+            };
+            var propBinding = new DelegatePropertyBinding<string>(
+                propDesc, () => targetIdx.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => { },
+                executeCommitted: (_, after, _) =>
                 {
-                    Flash($"属性 {TrackTargetInfo.LabelOf(newTarget)} 已被剪辑占用，请直接编辑 .anim 剪辑。", false);
-                }
-                else
-                {
-                    var targetNode = player.ResolveTrackTargetNode(track);
-                    CommitTrackField(tracks, index, t => t.Retarget(newTarget, targetNode));
-                    _selectedComponent = 0;
-                }
-            }
+                    if (!int.TryParse(after, out int sel) || sel < 0 || sel >= targetCandidates.Count) return;
+                    var newTarget = targetCandidates[sel];
+                    bool blocked = targetsSelf && occupied.Contains(newTarget);
+                    if (blocked)
+                    {
+                        Flash($"属性 {TrackTargetInfo.LabelOf(newTarget)} 已被剪辑占用，请直接编辑 .anim 剪辑。", false);
+                    }
+                    else
+                    {
+                        var targetNode = player.ResolveTrackTargetNode(track);
+                        CommitTrackField(tracks, index, t => t.Retarget(newTarget, targetNode));
+                        _selectedComponent = 0;
+                    }
+                },
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/property");
+            _propertyFields.Draw(propBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = -1f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             int wrapIdx = Array.IndexOf(WrapValues, track.WrapMode);
             if (wrapIdx < 0) wrapIdx = 0;
+            var wrapChoices = new List<PropertyChoice>(WrapValues.Length);
+            for (int i = 0; i < WrapValues.Length; i++)
+                wrapChoices.Add(new PropertyChoice(i.ToString(System.Globalization.CultureInfo.InvariantCulture), WrapNames[i]));
             ImGui.TextDisabled("回绕");
-            ImGui.SetNextItemWidth(120f);
-            if (ImGui.Combo("##wrap", ref wrapIdx, WrapNames, WrapNames.Length))
+            var wrapDesc = new PropertyFieldDescriptor
             {
-                var w = WrapValues[wrapIdx];
-                CommitTrackField(tracks, index, t => t.WrapMode = w);
-            }
+                Key = "track.wrap", Label = "回绕", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = wrapChoices,
+            };
+            var wrapBinding = new DelegatePropertyBinding<string>(
+                wrapDesc, () => wrapIdx.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => { },
+                executeCommitted: (_, after, _) =>
+                {
+                    if (!int.TryParse(after, out int sel) || sel < 0 || sel >= WrapValues.Length) return;
+                    var w = WrapValues[sel];
+                    CommitTrackField(tracks, index, t => t.WrapMode = w);
+                },
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/wrap");
+            _propertyFields.Draw(wrapBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 120f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGui.SameLine();
-            bool enabled = track.Enabled;
-            if (ImGui.Checkbox("启用", ref enabled))
-                CommitTrackField(tracks, index, t => t.Enabled = enabled);
+            var enabledDesc = new PropertyFieldDescriptor
+            {
+                Key = "track.enabled", Label = "启用", ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var enabledBinding = new DelegatePropertyBinding<bool>(
+                enabledDesc, () => track.Enabled, _ => { },
+                executeCommitted: (_, after, _) => CommitTrackField(tracks, index, t => t.Enabled = after),
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/enabled");
+            _propertyFields.Draw(enabledBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                InlineCheckboxLabel = "启用",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         private void DrawCurve(TrackPlayer player, List<TrackSpec> tracks, int trackIndex)
@@ -1398,11 +1488,29 @@ namespace StoneEngine.Editor.UI
 
             ImGui.Separator();
             ImGui.Text($"关键帧 {_selectedKey}");
-            float time = k.Time;
+            string stateKey = $"Track/{_target?.ToString("N") ?? "none"}/{trackIndex}/key/{_selectedKey}";
+
             ImGui.TextDisabled("时间（秒）");
-            ImGui.SetNextItemWidth(110f);
-            if (ImGui.DragFloat("##kf_time", ref time, 0.02f, 0f, 600f, "%.3f"))
-                CommitKeyframeField(tracks, trackIndex, _selectedKey, x => x.Time = Math.Max(0f, time));
+            var timeDesc = new PropertyFieldDescriptor
+            {
+                Key = "track.keyTime", Label = "时间（秒）", ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float, Min = 0, Max = 600, Step = 0.02,
+            };
+            var timeBinding = new DelegatePropertyBinding<float>(
+                timeDesc, () => k.Time, _ => { },
+                executeCommitted: (_, after, _) =>
+                    CommitKeyframeField(tracks, trackIndex, _selectedKey, x => x.Time = Math.Max(0f, after)),
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/time");
+            _propertyFields.Draw(timeBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 110f,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.02,
+                FormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             var type = TrackTargetInfo.TypeOf(track.Target);
             int compCount = ComponentCount(type);
@@ -1414,85 +1522,161 @@ namespace StoneEngine.Editor.UI
             {
                 case TrackValueType.Float:
                 {
-                    float val = k.X;
-                    ImGui.SetNextItemWidth(150f);
-                    if (ImGui.DragFloat("##kf_value", ref val, 0.01f))
-                        CommitKeyframeField(tracks, trackIndex, _selectedKey, x => x.X = val);
+                    var valueDesc = new PropertyFieldDescriptor
+                    {
+                        Key = "track.keyValue", Label = "值", ValueType = typeof(float),
+                        Kind = PropertyFieldKind.Float, Min = 0, Max = 0, Step = 0.01,
+                    };
+                    var valueBinding = new DelegatePropertyBinding<float>(
+                        valueDesc, () => k.X, _ => { },
+                        executeCommitted: (_, after, _) =>
+                            CommitKeyframeField(tracks, trackIndex, _selectedKey, x => x.X = after),
+                        commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/value");
+                    _propertyFields.Draw(valueBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 150f,
+                        NumericMode = NumericFieldMode.Drag,
+                        NumericStepOverride = 0.01,
+                        FormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case TrackValueType.Vector2:
                 {
-                    var v = new NumVec2(k.X, k.Y);
-                    ImGui.SetNextItemWidth(220f);
-                    if (ImGui.DragFloat2("##kf_value2", ref v, 0.01f))
+                    var valueDesc = new PropertyFieldDescriptor
                     {
-                        CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
+                        Key = "track.keyValue", Label = "值", ValueType = typeof(NumVec2),
+                        Kind = PropertyFieldKind.Vector2, Min = 0, Max = 0,
+                    };
+                    var valueBinding = new DelegatePropertyBinding<NumVec2>(
+                        valueDesc, () => new NumVec2(k.X, k.Y), _ => { },
+                        executeCommitted: (_, after, _) => CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
                         {
-                            x.X = v.X;
-                            x.Y = v.Y;
-                        });
-                    }
+                            x.X = after.X;
+                            x.Y = after.Y;
+                        }),
+                        commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/value");
+                    _propertyFields.Draw(valueBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 220f,
+                        VectorLayout = VectorRowLayout.NativeDragN,
+                        VectorStepOverride = 0.01,
+                        VectorFormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case TrackValueType.Vector3:
                 {
-                    var v = new NumVec3(k.X, k.Y, k.Z);
-                    ImGui.SetNextItemWidth(280f);
-                    if (ImGui.DragFloat3("##kf_value3", ref v, 0.01f))
+                    var valueDesc = new PropertyFieldDescriptor
                     {
-                        CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
+                        Key = "track.keyValue", Label = "值", ValueType = typeof(NumVec3),
+                        Kind = PropertyFieldKind.Vector3, Min = 0, Max = 0,
+                    };
+                    var valueBinding = new DelegatePropertyBinding<NumVec3>(
+                        valueDesc, () => new NumVec3(k.X, k.Y, k.Z), _ => { },
+                        executeCommitted: (_, after, _) => CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
                         {
-                            x.X = v.X;
-                            x.Y = v.Y;
-                            x.Z = v.Z;
-                        });
-                    }
+                            x.X = after.X;
+                            x.Y = after.Y;
+                            x.Z = after.Z;
+                        }),
+                        commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/value");
+                    _propertyFields.Draw(valueBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = 280f,
+                        VectorLayout = VectorRowLayout.NativeDragN,
+                        VectorStepOverride = 0.01,
+                        VectorFormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 case TrackValueType.Vector4:
                 {
-                    var v = new NumVec4(k.X, k.Y, k.Z, k.W);
-                    ImGui.SetNextItemWidth(-1f);
-                    if (ImGui.DragFloat4("##kf_value4", ref v, 0.01f))
+                    var valueDesc = new PropertyFieldDescriptor
                     {
-                        CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
+                        Key = "track.keyValue", Label = "值", ValueType = typeof(NumVec4),
+                        Kind = PropertyFieldKind.Vector4, Min = 0, Max = 0,
+                    };
+                    var valueBinding = new DelegatePropertyBinding<NumVec4>(
+                        valueDesc, () => new NumVec4(k.X, k.Y, k.Z, k.W), _ => { },
+                        executeCommitted: (_, after, _) => CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
                         {
-                            x.X = v.X;
-                            x.Y = v.Y;
-                            x.Z = v.Z;
-                            x.W = v.W;
-                        });
-                    }
+                            x.X = after.X;
+                            x.Y = after.Y;
+                            x.Z = after.Z;
+                            x.W = after.W;
+                        }),
+                        commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/value");
+                    _propertyFields.Draw(valueBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        VectorLayout = VectorRowLayout.NativeDragN,
+                        VectorStepOverride = 0.01,
+                        VectorFormatOverride = "%.3f",
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
                 default: // Color
                 {
-                    var c = new NumVec4(Math.Clamp(k.X, 0f, 1f), Math.Clamp(k.Y, 0f, 1f),
-                        Math.Clamp(k.Z, 0f, 1f), Math.Clamp(k.W, 0f, 1f));
-                    ImGui.SetNextItemWidth(-1f);
-                    if (ImGui.ColorEdit4("##kf_color", ref c))
+                    var valueDesc = new PropertyFieldDescriptor
                     {
-                        CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
+                        Key = "track.keyColor", Label = "值", ValueType = typeof(NumVec4),
+                        Kind = PropertyFieldKind.Color,
+                    };
+                    var valueBinding = new DelegatePropertyBinding<NumVec4>(
+                        valueDesc,
+                        () => new NumVec4(Math.Clamp(k.X, 0f, 1f), Math.Clamp(k.Y, 0f, 1f),
+                            Math.Clamp(k.Z, 0f, 1f), Math.Clamp(k.W, 0f, 1f)),
+                        _ => { },
+                        executeCommitted: (_, after, _) => CommitKeyframeField(tracks, trackIndex, _selectedKey, x =>
                         {
-                            x.X = c.X;
-                            x.Y = c.Y;
-                            x.Z = c.Z;
-                            x.W = c.W;
-                        });
-                    }
+                            x.X = after.X;
+                            x.Y = after.Y;
+                            x.Z = after.Z;
+                            x.W = after.W;
+                        }),
+                        commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/color");
+                    _propertyFields.Draw(valueBinding, new PropertyFieldOptions
+                    {
+                        RowStyle = FieldRowStyle.TableRowValueOnly,
+                        ExplicitControlWidth = -1f,
+                        ShowClearButton = false,
+                        ShowRevertOverrideButton = false,
+                    });
                     break;
                 }
             }
 
-            int easeIdx = Array.IndexOf(EaseValues, k.Ease);
-            if (easeIdx < 0) easeIdx = 0;
             ImGui.TextDisabled("缓动");
-            ImGui.SetNextItemWidth(130f);
-            if (ImGui.Combo("##kf_ease", ref easeIdx, EaseNames, EaseNames.Length))
+            var easeDesc = new PropertyFieldDescriptor
             {
-                var e = EaseValues[easeIdx];
-                CommitKeyframeField(tracks, trackIndex, _selectedKey, x => x.Ease = e);
-            }
+                Key = "track.keyEase", Label = "缓动", ValueType = typeof(EaseType),
+                Kind = PropertyFieldKind.Enum, EnumType = typeof(EaseType),
+            };
+            var easeBinding = new DelegatePropertyBinding<EaseType>(
+                easeDesc, () => k.Ease, _ => { },
+                executeCommitted: (_, after, _) =>
+                    CommitKeyframeField(tracks, trackIndex, _selectedKey, x => x.Ease = after),
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate, stateTargetKey: stateKey + "/ease");
+            _propertyFields.Draw(easeBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 130f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGui.SameLine();
             if (ImGui.SmallButton("删除关键帧"))
             {
