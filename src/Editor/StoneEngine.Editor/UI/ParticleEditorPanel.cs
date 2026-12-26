@@ -837,12 +837,22 @@ namespace StoneEngine.Editor.UI
                     x => x.EndColorMin, (x, v) => x.EndColorMin = v);
                 changed |= ColorProp("终点色上限", "##ecmax", d,
                     x => x.EndColorMax, (x, v) => x.EndColorMax = v);
-                bool additive = d.Additive;
-                if (ImGuiNET.ImGui.Checkbox("加色混合（发光）##additive", ref additive))
+                var additiveDesc = new PropertyFieldDescriptor
                 {
-                    d.Additive = additive;
-                    changed = true;
-                }
+                    Key = "particle.additive", Label = "加色混合（发光）", ValueType = typeof(bool),
+                    Kind = PropertyFieldKind.Bool,
+                };
+                var additiveBinding = new DelegatePropertyBinding<bool>(
+                    additiveDesc, () => d.Additive, v => { d.Additive = v; changed = true; },
+                    commitPolicy: FieldCommitPolicy.DraftOnly,
+                    stateTargetKey: ParticleFieldTarget());
+                _propertyFields.Draw(additiveBinding, new PropertyFieldOptions
+                {
+                    RowStyle = FieldRowStyle.TableRowValueOnly,
+                    InlineCheckboxLabel = "加色混合（发光）",
+                    ShowClearButton = false,
+                    ShowRevertOverrideButton = false,
+                });
                 changed |= FloatProp("随机初始旋转（弧度）", "##randrot", d,
                     x => x.RandomRotation, (x, v) => x.RandomRotation = v, 0f, 6.2832f, 0.01f);
                 changed |= FloatPairProp("角速度（min/max 弧度/秒）", "##angvel", d,
