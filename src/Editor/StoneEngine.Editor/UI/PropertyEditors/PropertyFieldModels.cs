@@ -251,5 +251,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>MutedStacked 标签后的额外灰字说明（如 GUI items 多行字段的提示）。</summary>
         public string? InlineHint { get; init; }
+
+        /// <summary>
+        /// Bool 行内复选标签（非空时抑制外层标签，Checkbox 自身显示该文案；
+        /// 用于 Canvas「可见/填充/水平翻转/垂直翻转」等旧 Inline Checkbox 布局）。
+        /// </summary>
+        public string? InlineCheckboxLabel { get; init; }
     }
 }

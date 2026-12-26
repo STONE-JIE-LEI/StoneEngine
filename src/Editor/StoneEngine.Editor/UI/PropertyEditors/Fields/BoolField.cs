@@ -23,8 +23,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             PropertyFieldOptions options = context.Options ?? new PropertyFieldOptions();
             bool value = context.Value is bool current && current;
 
-            // Host 已按字段 PushID 隔离，这里只用隐藏 ID，不再为字段本身 PushID。
-            bool changed = ImGuiNET.ImGui.Checkbox("##v", ref value);
+            // Host 已按字段 PushID 隔离；默认用隐藏 ID，InlineCheckboxLabel 时把旧行内文案画在 Checkbox 上。
+            string checkboxLabel = string.IsNullOrEmpty(options.InlineCheckboxLabel)
+                ? "##v"
+                : options.InlineCheckboxLabel!;
+            bool changed = ImGuiNET.ImGui.Checkbox(checkboxLabel, ref value);
 
             // GUI 旧 BoolField 在复选框右侧显示 是/否（Inspector 不显示，默认 false）。
             if (options.ShowBoolYesNoSuffix)

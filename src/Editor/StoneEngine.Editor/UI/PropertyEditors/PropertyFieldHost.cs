@@ -112,6 +112,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             object? beforeFrame = binding.GetValue();
             bool drawLabel = chromeEnabled
                              && opts.RowStyle != FieldRowStyle.TableRowValueOnly
+                             && string.IsNullOrEmpty(opts.InlineCheckboxLabel)
                              && !(descriptor.Kind == PropertyFieldKind.Color
                                   && opts.ColorLayout == ColorRowLayout.SwatchPopupRow
                                   && !descriptor.IsReadOnly);

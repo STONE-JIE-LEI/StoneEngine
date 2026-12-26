@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -228,6 +228,29 @@ namespace StoneEngine.Editor
             var redoCircle = canvasSession.SelectedShape as StoneEngine.Rendering.Canvas.CanvasCircleCommand;
             if (redoCircle == null || Math.Abs(redoCircle.Thickness - 6f) > 1e-4f)
                 throw new Exception("[SelfCheck] 属性字段 Canvas 探针：Redo 未恢复手势结果");
+            var fillDesc = new PropertyFieldDescriptor
+            {
+                Key = "canvas.fill", Label = "填充", ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var fillBinding = new CanvasCommitBinding<bool>(
+                canvasSession, fillDesc,
+                () => ((StoneEngine.Rendering.Canvas.CanvasCircleCommand)canvasSession.SelectedShape!).Filled,
+                v => ((StoneEngine.Rendering.Canvas.CanvasCircleCommand)canvasSession.SelectedShape!).Filled = v,
+                "切换填充");
+            int snapsBeforeFill = StoneEngine.Editor.CanvasEdit.CanvasEditSession.SnapshotCount;
+            new PropertyEditCoordinator().Apply("canvas-fill", fillBinding, fillBinding.GetValue(),
+                PropertyFieldResult.Commit(true));
+            if (StoneEngine.Editor.CanvasEdit.CanvasEditSession.SnapshotCount != snapsBeforeFill + 1
+                || canvasSession.SelectedShape is not StoneEngine.Rendering.Canvas.CanvasCircleCommand { Filled: true })
+                throw new Exception("[SelfCheck] 属性字段 Canvas 离散提交：一次切换应生成 1 条快照并落盘");
+            Commands.Undo();
+            if (canvasSession.SelectedShape is not StoneEngine.Rendering.Canvas.CanvasCircleCommand { Filled: false })
+                throw new Exception("[SelfCheck] 属性字段 Canvas 离散提交：Undo 未恢复填充状态");
+            Commands.Redo();
+            if (canvasSession.SelectedShape is not StoneEngine.Rendering.Canvas.CanvasCircleCommand { Filled: true })
+                throw new Exception("[SelfCheck] 属性字段 Canvas 离散提交：Redo 未恢复填充状态");
+            Console.WriteLine("[SelfCheck] 属性字段 Canvas 离散提交 PASS：切换填充立即 +1 条快照，Undo/Redo 正确");
             RemoveNode(canvasDoc.Guid);
             Console.WriteLine("[SelfCheck] 属性字段 Canvas 手势 PASS：两次 Preview 期间 0 快照，EndGesture 后 +1；Undo 2.0 / Redo 6.0");
 

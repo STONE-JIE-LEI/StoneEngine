@@ -613,9 +613,19 @@ namespace StoneEngine.Editor.CanvasEdit
                 ShowClearButton = false, ShowRevertOverrideButton = false,
             });
 
-            bool visible = shape.Visible;
-            if (ImGuiNET.ImGui.Checkbox("可见", ref visible))
-                session.CommitProperty("切换可见", s => s.Visible = visible);
+            var visibleDesc = new PropertyFieldDescriptor
+            {
+                Key = "canvas.visible", Label = "可见", ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var visibleBinding = new CanvasCommitBinding<bool>(
+                session, visibleDesc, () => shape.Visible, v => shape.Visible = v, "切换可见");
+            _propertyFields!.Draw(visibleBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                InlineCheckboxLabel = "可见",
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
 
             var colorDesc = new PropertyFieldDescriptor
             {
@@ -731,12 +741,36 @@ namespace StoneEngine.Editor.CanvasEdit
                     DrawTexturePicker(app, session, image);
                     DrawRect(session, () => image.Destination, v => image.Destination = v);
                     {
-                        bool flipH = (image.Effects & Microsoft.Xna.Framework.Graphics.SpriteEffects.FlipHorizontally) != 0;
-                        if (ImGuiNET.ImGui.Checkbox("水平翻转##imp_fliph", ref flipH))
-                            session.CommitProperty("水平翻转", s => SetFlipH((CanvasImageCommand)s, flipH));
-                        bool flipV = (image.Effects & Microsoft.Xna.Framework.Graphics.SpriteEffects.FlipVertically) != 0;
-                        if (ImGuiNET.ImGui.Checkbox("垂直翻转##imp_flipv", ref flipV))
-                            session.CommitProperty("垂直翻转", s => SetFlipV((CanvasImageCommand)s, flipV));
+                        var flipHDesc = new PropertyFieldDescriptor
+                        {
+                            Key = "canvas.flipH", Label = "水平翻转", ValueType = typeof(bool),
+                            Kind = PropertyFieldKind.Bool,
+                        };
+                        var flipHBinding = new CanvasCommitBinding<bool>(
+                            session, flipHDesc,
+                            () => (image.Effects & Microsoft.Xna.Framework.Graphics.SpriteEffects.FlipHorizontally) != 0,
+                            v => SetFlipH(image, v), "水平翻转");
+                        _propertyFields!.Draw(flipHBinding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.InspectorStacked,
+                            InlineCheckboxLabel = "水平翻转",
+                            ShowClearButton = false, ShowRevertOverrideButton = false,
+                        });
+                        var flipVDesc = new PropertyFieldDescriptor
+                        {
+                            Key = "canvas.flipV", Label = "垂直翻转", ValueType = typeof(bool),
+                            Kind = PropertyFieldKind.Bool,
+                        };
+                        var flipVBinding = new CanvasCommitBinding<bool>(
+                            session, flipVDesc,
+                            () => (image.Effects & Microsoft.Xna.Framework.Graphics.SpriteEffects.FlipVertically) != 0,
+                            v => SetFlipV(image, v), "垂直翻转");
+                        _propertyFields!.Draw(flipVBinding, new PropertyFieldOptions
+                        {
+                            RowStyle = FieldRowStyle.InspectorStacked,
+                            InlineCheckboxLabel = "垂直翻转",
+                            ShowClearButton = false, ShowRevertOverrideButton = false,
+                        });
                     }
                     // 九宫格放在最后：它是"纹理怎么切"，不是旋转/翻转这类纹理自身变换
                     DrawNineSliceRule(app, session, image);
@@ -964,11 +998,20 @@ namespace StoneEngine.Editor.CanvasEdit
             });
         }
 
-        private static void ToggleFill(CanvasEditSession session, bool current, Action<bool> set)
+        private void ToggleFill(CanvasEditSession session, bool current, Action<bool> set)
         {
-            bool filled = current;
-            if (ImGuiNET.ImGui.Checkbox("填充", ref filled))
-                session.CommitProperty("切换填充", _ => set(filled));
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "canvas.fill", Label = "填充", ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var binding = new CanvasCommitBinding<bool>(session, descriptor, () => current, set, "切换填充");
+            _propertyFields!.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                InlineCheckboxLabel = "填充",
+                ShowClearButton = false, ShowRevertOverrideButton = false,
+            });
         }
 
         /// <summary>
