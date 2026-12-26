@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -6,6 +6,7 @@ using System.Numerics;
 using ImGuiNET;
 using Microsoft.Xna.Framework.Graphics;
 using StoneEngine.Animation;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Particles;
 using StoneEngine.SceneAssets;
 using XnaColor = Microsoft.Xna.Framework.Color;
@@ -42,6 +43,7 @@ namespace StoneEngine.Editor.UI
         public const string EmitterDataProperty = nameof(ParticleSystem.EmitterData);
 
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
         private bool _open;
         private Guid? _target;
         private int _selected;
@@ -71,7 +73,14 @@ namespace StoneEngine.Editor.UI
         private Guid? _previewAppliedNode;
         private int _previewAppliedIndex = -1;
 
-        public ParticleEditorPanel(EditorApp app) => _app = app;
+        public ParticleEditorPanel(EditorApp app)
+        {
+            _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "ParticleEditor",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
+        }
 
         /// <summary>面板是否打开。</summary>
         public bool IsOpen => _open;
@@ -1494,7 +1503,12 @@ namespace StoneEngine.Editor.UI
         // ★ 为什么走 get/set 委托而不是 ref：ParticleEmitterData 的数据成员是<b>属性</b>，
         //   C# 不允许把属性传给 ref/out（CS0206）。委托封装既保留"只在新值时写回"的语义，
         //   也避免为每个字段手写一份"读局部变量→Drag→写回"的样板。
-        private static bool FloatProp(string label, string id, ParticleEmitterData d,
+        private string ParticleFieldTarget()
+            => "Particle/" + (_target?.ToString("N") ?? "none") + "/" + _selected;
+
+        private static string ParticleKey(string id) => "particle." + id.TrimStart('#');
+
+        private bool FloatProp(string label, string id, ParticleEmitterData d,
             Func<ParticleEmitterData, float> get, Action<ParticleEmitterData, float> set,
             float min, float max, float step)
         {
@@ -1504,7 +1518,7 @@ namespace StoneEngine.Editor.UI
             return true;
         }
 
-        private static bool IntProp(string label, string id, ParticleEmitterData d,
+        private bool IntProp(string label, string id, ParticleEmitterData d,
             Func<ParticleEmitterData, int> get, Action<ParticleEmitterData, int> set,
             int min, int max, int step)
         {
@@ -1514,7 +1528,7 @@ namespace StoneEngine.Editor.UI
             return true;
         }
 
-        private static bool FloatPairProp(string label, string id, ParticleEmitterData d,
+        private bool FloatPairProp(string label, string id, ParticleEmitterData d,
             Func<ParticleEmitterData, float> getA, Action<ParticleEmitterData, float> setA,
             Func<ParticleEmitterData, float> getB, Action<ParticleEmitterData, float> setB,
             float min, float max, float step)
@@ -1526,7 +1540,7 @@ namespace StoneEngine.Editor.UI
             return true;
         }
 
-        private static bool Vector2Prop(string label, string id, ParticleEmitterData d,
+        private bool Vector2Prop(string label, string id, ParticleEmitterData d,
             Func<ParticleEmitterData, XnaVector2> get, Action<ParticleEmitterData, XnaVector2> set,
             float min, float max, float step)
         {
@@ -1536,7 +1550,7 @@ namespace StoneEngine.Editor.UI
             return true;
         }
 
-        private static bool ColorProp(string label, string id, ParticleEmitterData d,
+        private bool ColorProp(string label, string id, ParticleEmitterData d,
             Func<ParticleEmitterData, XnaColor> get, Action<ParticleEmitterData, XnaColor> set)
         {
             XnaColor c = get(d);
@@ -1545,23 +1559,73 @@ namespace StoneEngine.Editor.UI
             return true;
         }
 
-        private static bool FloatRow(string label, string id, ref float value,
+        /// <summary>
+        /// 粒子基础行：旧实现用白色 TextUnformatted 标签 + 满宽控件，非 MutedStacked；
+        /// 所有行 DraftOnly（只改本地 emitter 副本，由 DrawEmitterDetail 统一 Normalize + Commit）。
+        /// </summary>
+        private bool FloatRow(string label, string id, ref float value,
             float min, float max, float step)
         {
-            ImGuiNET.ImGui.TextUnformatted(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            return ImGuiNET.ImGui.DragFloat(id, ref value, step, min, max, "%.3f");
+            float current = value;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = ParticleKey(id),
+                Label = label,
+                ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+            var binding = new DelegatePropertyBinding<float>(
+                descriptor, () => current, v => { current = v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: ParticleFieldTarget());
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                NumericStepOverride = step,
+                FormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (changed) value = current;
+            return changed;
         }
 
-        private static bool IntRow(string label, string id, ref int value,
+        private bool IntRow(string label, string id, ref int value,
             int min, int max, int step)
         {
-            ImGuiNET.ImGui.TextUnformatted(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            return ImGuiNET.ImGui.DragInt(id, ref value, step, min, max);
+            int current = value;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = ParticleKey(id),
+                Label = label,
+                ValueType = typeof(int),
+                Kind = PropertyFieldKind.Int,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+            var binding = new DelegatePropertyBinding<int>(
+                descriptor, () => current, v => { current = v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: ParticleFieldTarget());
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                NumericStepOverride = step,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (changed) value = current;
+            return changed;
         }
 
-        private static bool FloatPairRow(string label, string id,
+        /// <summary>成对 min/max：保留旧的「标签 + 两个半宽控件」外观（暂不拆成两个字段）。</summary>
+        private bool FloatPairRow(string label, string id,
             ref float a, ref float b, float min, float max, float step)
         {
             ImGuiNET.ImGui.TextUnformatted(label);
@@ -1573,48 +1637,105 @@ namespace StoneEngine.Editor.UI
             return changed;
         }
 
-        private static bool Vector2Row(string label, string id, ref XnaVector2 value,
+        private bool Vector2Row(string label, string id, ref XnaVector2 value,
             float min, float max, float step)
         {
-            ImGuiNET.ImGui.TextUnformatted(label);
-            float x = value.X, y = value.Y;
-            ImGuiNET.ImGui.SetNextItemWidth(ImGuiNET.ImGui.GetContentRegionAvail().X * 0.5f - 8f);
-            bool changed = ImGuiNET.ImGui.DragFloat(id + "x", ref x, step, min, max, "%.3f");
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            changed |= ImGuiNET.ImGui.DragFloat(id + "y", ref y, step, min, max, "%.3f");
-            if (changed) value = new XnaVector2(x, y);
+            XnaVector2 current = value;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = ParticleKey(id),
+                Label = label,
+                ValueType = typeof(XnaVector2),
+                Kind = PropertyFieldKind.Vector2,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+            var binding = new DelegatePropertyBinding<XnaVector2>(
+                descriptor, () => current, v => { current = v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: ParticleFieldTarget());
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                VectorLayout = VectorRowLayout.HalfRowPairs,
+                HalfRowFillWidth = true,
+                VectorStepOverride = step,
+                VectorFormatOverride = "%.3f",
+                ComponentRanges = new Dictionary<int, (double Min, double Max)>
+                {
+                    [0] = (min, max),
+                    [1] = (min, max),
+                },
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (changed) value = current;
             return changed;
         }
 
-        private static bool ColorRow(string label, string id, ref XnaColor color)
+        private bool ColorRow(string label, string id, ref XnaColor color)
         {
-            ImGuiNET.ImGui.TextUnformatted(label);
-            NumVec4 v = new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
-            if (!ImGuiNET.ImGui.ColorEdit4(id, ref v,
-                    ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf))
-                return false;
-            color = new XnaColor(
-                (byte)Math.Clamp(v.X * 255f, 0f, 255f),
-                (byte)Math.Clamp(v.Y * 255f, 0f, 255f),
-                (byte)Math.Clamp(v.Z * 255f, 0f, 255f),
-                (byte)Math.Clamp(v.W * 255f, 0f, 255f));
-            return true;
+            XnaColor current = color;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = ParticleKey(id),
+                Label = label,
+                ValueType = typeof(XnaColor),
+                Kind = PropertyFieldKind.Color,
+            };
+            var binding = new DelegatePropertyBinding<XnaColor>(
+                descriptor, () => current, v => { current = v; changed = true; },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: ParticleFieldTarget());
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ColorFlags = ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (changed) color = current;
+            return changed;
         }
 
-        private static bool EnumRow(string label, string id, Type enumType, int current,
+        private bool EnumRow(string label, string id, Type enumType, int current,
             Action<int> apply)
         {
-            string[] names = Enum.GetNames(enumType);
-            int index = Math.Clamp(Array.IndexOf(names, Enum.GetName(enumType, Enum.ToObject(enumType, current))), 0, names.Length - 1);
-            ImGuiNET.ImGui.TextUnformatted(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            if (!ImGuiNET.ImGui.Combo(id, ref index, names, names.Length)) return false;
-            apply(index);
+            int selected = current;
+            bool changed = false;
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = ParticleKey(id),
+                Label = label,
+                ValueType = enumType,
+                Kind = PropertyFieldKind.Enum,
+                EnumType = enumType,
+            };
+            var binding = new DelegatePropertyBinding<object>(
+                descriptor,
+                () => Enum.ToObject(enumType, selected),
+                v =>
+                {
+                    if (v is Enum parsed)
+                    {
+                        selected = Convert.ToInt32(parsed, System.Globalization.CultureInfo.InvariantCulture);
+                        changed = true;
+                    }
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: ParticleFieldTarget());
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.InspectorStacked,
+                ExplicitControlWidth = -1f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            if (!changed) return false;
+            apply(selected);
             return true;
         }
-
-        // ==================== 数据读写 ====================
 
         private List<ParticleEmitterData> ReadEmitterList(Guid guid, string typeKey)
         {
