@@ -1,4 +1,4 @@
-using ImGuiNET;
+﻿using ImGuiNET;
 using Microsoft.Xna.Framework;
 using StoneEngine.Editor.UI;
 using StoneEngine.Editor.UI.PropertyEditors;
@@ -1229,29 +1229,39 @@ namespace StoneEngine.Editor.CanvasEdit
 
         private void DrawTexturePicker(EditorApp app, CanvasEditSession session, CanvasImageCommand image)
         {
-            string current = string.IsNullOrEmpty(image.TextureName) ? "（无纹理）" : image.TextureName!;
-            ImGuiNET.ImGui.TextDisabled("纹理");
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            // ★ BeginCombo 只在"真的弹出"时压栈 —— 返回 false 时**不能**调 EndCombo，
-            //   否则 EndPopup 断言 `window->Flags & ImGuiWindowFlags_Popup` 失败直接崩编辑器。
-            //   （项目里其它 combo 都是 `if (!BeginCombo) return;` 的写法。）
-            if (ImGuiNET.ImGui.BeginCombo("##imp_tex", current))
+            var choices = new List<PropertyChoice> { new(string.Empty, "（无纹理）") };
+            var textures = app.Catalog?.Textures;
+            if (textures != null)
             {
-                if (ImGuiNET.ImGui.Selectable("（无纹理）", string.IsNullOrEmpty(image.TextureName)))
-                    SwitchTexture(app, session, image, null);
-
-                var textures = app.Catalog?.Textures;
-                if (textures != null)
-                {
-                    foreach (var entry in textures)
-                    {
-                        bool selected = string.Equals(image.TextureName, entry.Name, StringComparison.Ordinal);
-                        if (!ImGuiNET.ImGui.Selectable(entry.DisplayName, selected)) continue;
-                        SwitchTexture(app, session, image, entry.Name);
-                    }
-                }
-                ImGuiNET.ImGui.EndCombo();
+                foreach (var entry in textures)
+                    choices.Add(new PropertyChoice(entry.Name, entry.DisplayName));
             }
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "canvas.texture", Label = "纹理", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = choices,
+            };
+            var binding = new DelegatePropertyBinding<string>(
+                descriptor,
+                () => image.TextureName ?? string.Empty,
+                _ => { },
+                executeCommitted: (_, after, _) =>
+                {
+                    string next = after ?? string.Empty;
+                    if (string.Equals(next, image.TextureName ?? string.Empty, StringComparison.Ordinal)) return;
+                    // SwitchTexture 自己提交「设置纹理」+ 九宫格规则命令并重载纹理；不再叠加通用命令。
+                    SwitchTexture(app, session, image, next.Length == 0 ? null : next);
+                },
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate,
+                stateTargetKey: $"Canvas/{session.NodeGuid:N}/{session.SelectedShapeId ?? string.Empty}/texture");
+            _propertyFields!.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ExplicitControlWidth = -1f,
+                EmptyChoiceLabel = "（无纹理）",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             if (image.Texture == null && !string.IsNullOrEmpty(image.TextureName))
                 ImGuiNET.ImGui.TextDisabled($"纹理未装载，显示占位框：{image.TextureName}");
