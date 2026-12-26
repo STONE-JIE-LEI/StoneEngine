@@ -71,6 +71,12 @@ CodeWiki 从**原理、使用与验证**角度记录 StoneEngine 各子系统：
 | 36 | [编辑器稳定性第六批](36-editor-stability-batch-six.md) |
 | 37 | [全局脚本 CurrentScene 与 GUI 事件失败](37-global-script-currentscene-gui-events.md) |
 
+## 架构方案与交接
+
+| 编号 | 方案 |
+|---|---|
+| 38 | [Editor ImGui 通用属性编辑组件化交接方案（待实施）](38-editor-property-editors-handoff.md) |
+
 ## 推荐阅读路径
 
 - **新接触引擎**：01 架构 → 02 核心模型 → [CoreAPI 运行时生命周期](../CoreAPI/01-runtime-lifecycle.md) → 04 输入 → 03 渲染。
