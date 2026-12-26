@@ -121,6 +121,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                     ImGuiNET.ImGui.TextDisabled(labelText);
                     if (!string.IsNullOrEmpty(descriptor.HoverTip) && ImGuiNET.ImGui.IsItemHovered())
                         ImGuiNET.ImGui.SetTooltip(descriptor.HoverTip);
+                    if (!string.IsNullOrEmpty(options.InlineHint))
+                        ImGuiNET.ImGui.TextDisabled(options.InlineHint);
                     break;
                 }
                 case FieldRowStyle.EngineSettingsRow:

@@ -245,5 +245,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>自检/取证用：强制展开容器折叠头（产品默认 false，保持旧“默认收起”行为）。</summary>
         public bool ForceOpen { get; init; }
+
+        /// <summary>Choice 当前值为空时的显示占位（默认「(未知)」；schema Enum 用 def.DefaultValue）。</summary>
+        public string? EmptyChoiceLabel { get; init; }
+
+        /// <summary>MutedStacked 标签后的额外灰字说明（如 GUI items 多行字段的提示）。</summary>
+        public string? InlineHint { get; init; }
     }
 }

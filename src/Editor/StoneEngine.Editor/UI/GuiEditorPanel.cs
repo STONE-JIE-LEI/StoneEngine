@@ -1651,6 +1651,76 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Spacing();
         }
 
+        private void DrawSchemaEnum(GuiNodeData node, GuiPropertyDef def)
+        {
+            var choices = new List<PropertyChoice>(def.Options.Count);
+            foreach (string option in def.Options)
+            {
+                // 光标枚举存名字，下拉显示中文（其它枚举原名即可）。
+                string optionLabel = string.Equals(def.Key, "defaultCursor", StringComparison.Ordinal)
+                    ? GuiCursors.Label(option)
+                    : option;
+                choices.Add(new PropertyChoice(option, optionLabel));
+            }
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice,
+                Choices = choices,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.GetValue(node, def, LiveGuiControl(node)),
+                v =>
+                {
+                    // 写回 + 方向相关的尺寸转置走同一个 Action，撤销/重做才不会只回滚一半。
+                    GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node));
+                    ApplyOrientationSizeSwap(node, def, v);
+                },
+                "修改 " + def.Label, commitPolicy: FieldCommitPolicy.ExecuteImmediate,
+                commitStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ExplicitControlWidth = -1f,
+                EmptyChoiceLabel = def.DefaultValue,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
+        private void DrawSchemaMultiLine(GuiNodeData node, GuiPropertyDef def)
+        {
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "schema." + def.Key,
+                Label = def.Label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.MultilineText,
+                MaxLength = 4096,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node),
+                () => GuiPropertySchema.GetValue(node, def, LiveGuiControl(node)),
+                v => GuiPropertySchema.SetValue(node, def, v),
+                "修改 " + def.Label, previewStatus: "修改 " + def.Label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                MultilineHeight = 68f,
+                MaxLengthOverride = 4096,
+                InlineHint = string.Equals(def.Key, "items", StringComparison.Ordinal)
+                    ? "每行一项；仅存文本（不支持图标/业务对象）"
+                    : null,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
+            ImGuiNET.ImGui.Spacing();
+        }
+
         private void DrawSchemaProperty(GuiNodeData node, GuiPropertyDef def)
         {
             // ★ 传活控件：缺键时显示控件当前真实值（不是表里手写的默认值，避免「显示 Left 实际 Center」）。
@@ -1684,58 +1754,12 @@ namespace StoneEngine.Editor.UI
                 }
                 case GuiPropertyKind.Enum:
                 {
-                    string beforeWidget = current;
-                    string buffer = current;
-                    FieldLabel(def.Label);
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.BeginCombo("##" + key, string.IsNullOrEmpty(buffer) ? def.DefaultValue : buffer))
-                    {
-                        foreach (string option in def.Options)
-                        {
-                            bool selected = string.Equals(option, buffer, StringComparison.OrdinalIgnoreCase);
-                            // 光标枚举存名字，下拉显示中文（其它枚举原名即可）。
-                            string optionLabel = string.Equals(def.Key, "defaultCursor", StringComparison.Ordinal)
-                                ? GuiCursors.Label(option)
-                                : option;
-                            if (ImGuiNET.ImGui.Selectable(optionLabel + "###opt_" + def.Key + "_" + option,
-                                    selected))
-                            {
-                                // ★ 立即写回控件：omitWhenDefault 的键选回默认会被删，
-                                //   ApplyAll 不会遍历被删的键（否则「选回默认没反应」）。
-                                // 写回 + 方向相关的尺寸转置走同一个 Action，撤销/重做才不会只回滚一半。
-                                void ApplyEnumValue(string v)
-                                {
-                                    GuiPropertySchema.SetValueAndApply(node, def, v, LiveGuiControl(node));
-                                    ApplyOrientationSizeSwap(node, def, v);
-                                }
-                                ApplyEnumValue(option);
-                                _session.Commands.Push(new GuiValueCommand<string>("修改 " + def.Label,
-                                    beforeWidget, option, ApplyEnumValue));
-                                _session.NotifyProperties($"修改 {def.Label}");
-                            }
-                        }
-                        ImGuiNET.ImGui.EndCombo();
-                    }
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaEnum(node, def);
                     break;
                 }
                 case GuiPropertyKind.MultiLine:
                 {
-                    string beforeWidget = current;
-                    string buffer = current;
-                    FieldLabel(def.Label);
-                    if (string.Equals(def.Key, "items", StringComparison.Ordinal))
-                        ImGuiNET.ImGui.TextDisabled("每行一项；仅存文本（不支持图标/业务对象）");
-                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
-                    if (ImGuiNET.ImGui.InputTextMultiline("##" + key, ref buffer, 4096u,
-                            new System.Numerics.Vector2(-1f, 68f)))
-                    {
-                        GuiPropertySchema.SetValue(node, def, buffer);
-                        _session.NotifyProperties($"修改 {def.Label}");
-                    }
-                    TrackEdit(key, beforeWidget, GuiPropertySchema.GetValue(node, def),
-                        v => GuiPropertySchema.SetValue(node, def, v), "修改 " + def.Label);
-                    ImGuiNET.ImGui.Spacing();
+                    DrawSchemaMultiLine(node, def);
                     break;
                 }
                 case GuiPropertyKind.Color:

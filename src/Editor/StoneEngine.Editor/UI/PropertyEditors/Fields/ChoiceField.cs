@@ -27,8 +27,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             IReadOnlyList<PropertyChoice>? choices = descriptor.Choices;
             string current = context.Value as string ?? context.Value?.ToString() ?? string.Empty;
 
-            // 默认预览：当前值不在候选时显示原值（旧 Graph 的下拉即按文本显示）；空值用未知占位。
-            string preview = string.IsNullOrEmpty(current) ? "(未知)" : current;
+            // 默认预览：当前值不在候选时显示原值（旧 Graph 的下拉即按文本显示）；空值用未知/调用方占位。
+            PropertyFieldOptions options = context.Options ?? new PropertyFieldOptions();
+            string preview = string.IsNullOrEmpty(current)
+                ? (string.IsNullOrEmpty(options.EmptyChoiceLabel) ? "(未知)" : options.EmptyChoiceLabel!)
+                : current;
             int currentIndex = -1;
             if (choices != null)
             {
