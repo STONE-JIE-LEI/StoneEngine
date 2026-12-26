@@ -57,7 +57,7 @@
 
 ### 变更
 
-- **编辑器通用属性编辑组件化（第一阶段）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用与引擎设置的通用属性行改走共享组件。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent` 或 `EngineSettingsApplier`。RenderLayer、容器/嵌套、Quaternion 及 GUI/粒子/PPEF/Canvas/Graph/Theme/Track/Anim 面板暂保留旧分支。
+- **编辑器通用属性编辑组件化（第一阶段）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings/ScriptField Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用/脚本字段（旧 6 类）与引擎设置的通用属性行改走共享组件。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent` 或 `EngineSettingsApplier`。RenderLayer、容器/嵌套、Quaternion 及 GUI/粒子/PPEF/Canvas/Graph/Theme/Track/Anim 面板暂保留旧分支。
 - 脚本采用 C# 可见性与真实引擎类型直连通路；旧 `SE` 包装门面与 `ScriptBehaviour.StateMachine` 属性移除，状态机通过 `Get<AnimationStateMachineComponent>()` 访问。
 - `VideoPlayer` 改为抽象基类且不再注册为可添加组件；场景统一使用 `[UniqueComponent]` 的 `MediaPlayer`。
 - `build-info.json` 记录 `enabledModules`、`excludedModules`、`moduleCatalogVersion`；模块清单版本升到 `4`，构建缓存签名随之更新。

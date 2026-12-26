@@ -38,7 +38,7 @@ Inspector 与引擎设置面板的通用属性行已从各自的面板大文件�
 
 落地状态（2026-12-26，分支 `feat/editor-property-fields`）：
 
-- **已迁移**：Inspector 与 EngineSettings 的 `float`/`double`/`int`/`long`/`bool`/`string`、普通枚举与 `[Flags]`、`Color`、`Vector2/3`、`Size2/Size2F`、`Rectangle`、只读文本、Nullable 清除、`EnabledWhen`、模板覆盖 `[覆盖]/还原`；Inspector 资产引用（纹理/音频/视频/TileMap/Json/Font/Script/回调等）走 `AssetReferenceField`。
+- **已迁移**：Inspector 与 EngineSettings 的 `float`/`double`/`int`/`long`/`bool`/`string`、普通枚举与 `[Flags]`、`Color`、`Vector2/3`、`Size2/Size2F`、`Rectangle`、只读文本、Nullable 清除、`EnabledWhen`、模板覆盖 `[覆盖]/还原`；Inspector 资产引用（纹理/音频/视频/TileMap/Json/Font/Script/回调等）走 `AssetReferenceField`；`[ScriptField]` 的旧 6 类（float/int/bool/string/enum 含 Flags/Vector2）走 `ScriptFieldBinding`，其余类型保持旧「暂不支持」提示。
 - **仍走旧分支**：RenderLayer、容器/嵌套、`Quaternion` 目前仍由 `InspectorPanel.DrawPropertyLegacy` 绘制（集合与嵌套仍可用）；GUI schema/Overrides、粒子曲线/渐变、PPEF、Canvas、Graph/Theme/Track/Anim 面板尚未迁移。
 - **共同约束**：纯控件不得引用 `EditorApp`/`Commands`/`SceneNodeData`；场景写入一律经 Binding；`BeginDisabled`/`BeginCombo`/`BeginChild` 等全部 `try/finally` 配对；撤销快照必须深拷贝；字段草稿按 `scope + 稳定目标 + 字段` 分桶。
 - **扩展方式**：新值类型实现 `IPropertyFieldDrawer` 并注册进 `PropertyDrawerRegistry`（或按 `ValueType` / `Descriptor.CustomDrawerKey`）；新存储实现 `IPropertyBinding`（可继承 `PropertyBindingBase` 或使用 `DelegatePropertyBinding<T>`）。面板差异放 `PropertyFieldOptions`，不要写进控件。

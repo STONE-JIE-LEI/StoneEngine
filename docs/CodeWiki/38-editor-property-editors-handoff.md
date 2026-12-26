@@ -783,27 +783,29 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 | `d2b9e53` `feat(editor): add basic property field components and drawer registry` | 提交 2 | Binding 接口/基类/委托 Binding、三种提交策略协调器、行外壳、Drawer 注册表、瞬态草稿分桶、字段草稿辅助；Bool/Numeric/Text/Enum/Flags/Choice/Vector/Color/Fallback Drawer；PF-COORD-01..13、PF-REG-01..10、PF-STATE-01..05 |
 | `7512077` `refactor(editor): route inspector and engine settings through property fields` | 提交 3 | `ScenePropertyBinding` / `EngineSettingsBinding` / `EditorPropertyEditorServices`；Inspector 标量、bool、文本、枚举/Flags、颜色、向量、尺寸、矩形、只读/Nullable/EnabledWhen/模板覆盖行切流；EngineSettings 全部通用行切流；删除 EngineSettings 旧 `DrawProperty` |
 | `10b1ba4` `refactor(editor): migrate asset reference rows to shared asset drawer` | 提交 4（仅资产部分） | `AssetReferenceField`；Inspector 资产/回调/脚本下拉改走服务与共享 Drawer；删除旧 `DrawAssetCombo` 与旧资产分支；PF-BIND-01..11 |
+| `bc7d6ba` `refactor(editor): migrate Inspector script fields to shared property binding` | 提交 4（脚本字段部分） | `ScriptFieldBinding`；`DrawScriptFields` 的 float/int/bool/string/enum+Flags/Vector2 改走 Host/Binding；其余脚本字段类型保留旧「暂不支持」提示；PF-SCRIPT-01..04 |
 | 文档提交（本提交） | 提交 9（部分） | 本记录、`15-editor.md`、`README.md`、`CHANGELOG.md` |
 
 ### 14.2 已落地
 
 - **通用框架完整可用**：字段模型、值转换、Binding 策略、协调器、注册表、行外壳、瞬态状态、异常隔离；后续面板迁移可以直接复用。
 - **Inspector 已迁移**：`float`/`double`/`int`/`long`/`bool`/`string`、普通枚举、`[Flags]`、`Color`、`Vector2/3`、`Size2/Size2F`、`Rectangle`、只读文本、Nullable 清除、`EnabledWhen`、模板 `[覆盖]`/「还原」，以及全部 `AssetType` 资产引用（纹理/音频/视频/TileMap/Json/Font/Script/事件回调/计时器回调等）。
+  - 脚本字段 `[ScriptField]` 的旧 6 类（float/int/bool/string/enum 含 Flags/Vector2）已改走 `ScriptFieldBinding`；Color/Vector3/Quaternion/Size 等旧面板本来就不支持的类型继续显示原「暂不支持」提示。
   - 动态数值范围仍走 `IScenePropertyRangeProvider`；double 仍为 InputDouble；Transform 的 Position.Z=0 / Scale.Z=1 仍以禁用分量呈现；组件标题、分类顺序、节点头部和专用材质/轨道/补间区块未改。
   - 提交时机仍为 `ExecuteImmediate`（每次变化一条 `SetProperty` 撤销），写入仍完整经过 `EditorApp.SetProperty` / `ApplyPropertySilent`。
 - **EngineSettings 已迁移**：全部原 `DrawProperty` 分支（bool/int/float/double/string/enum/Vector2/3/Color/Rectangle 及未知类型回退）改走 `EngineSettingsBinding` + `PropertyFieldHost`。
   - 实际源码是「编辑即写 `project.EngineSettings` 草稿；仅 `IsPlaying` 时 `ApplyEngineSettingLive`」，并非旧文档所说的“点应用才改草稿”；因此使用 `DraftOnly`，不产生撤销。`应用工程保存值`/`恢复引擎默认`/`刷新` 行为和分组外壳保持。
   - 修复 `(int)info.Max` 溢出：int 控件统一经 `PropertyValueConverter.ToIntBound`，用 `double.MaxValue`/`MinValue` 的上下界断言钉住。
 - **资产引用**：显示 `DisplayName`、存储 `AssetEntry.Name`；TileMap 无「（无）」；缺失值只显示占位、不自动改写；右侧「编辑/预览」按钮继续通过 `AssetEditorRegistry` 判定；回调缺失保留旧红字文案（Event：`未找到`，Timer：`未找到匹配方法`）。
-- **测试**：`EditorPropertyFieldTests` 共 58 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`。
+- **测试**：`EditorPropertyFieldTests` 共 62 条 PF 断言（转换 19、协调器 13、注册表 10、状态分桶 5、Binding 契约 11、脚本字段 4），聚合标记 `EDITOR_PROPERTY_FIELDS_ALL_PASS`。
 - **异常安全**：行外壳 `BeginDisabled` 全部 `try/finally`；Drawer 的 `BeginCombo`/`BeginDisabled`/`BeginPopup` 与 `PushStyleColor` 均配对；`Fields/` 中 `EditorApp|Commands|SetProperty|CommandStack|SceneNodeData` 命中数为 **0**。
 
 ### 14.3 与原计划的偏差 / 未完成项
 
-**接受范围的调整**：本次把提交 1–3 和提交 4 的资产部分做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
+**接受范围的调整**：本次把提交 1–3 以及提交 4 的资产引用与脚本字段部分做完整、验证到可交付，其余高耦合面板批次留作后续；没有为了“全部勾完”而把未验证的大改混进提交。
 
 - **未迁移（仍走旧实现，功能不回归）**：
-  - Inspector：`RenderLayer`、容器/嵌套（`Sequence`/`Nested`/`InlineEditable`）、`Quaternion`、`ScriptField`。因此 `InspectorPanel.DrawPropertyLegacy`、`DrawContainerProperty`、`EditValueInPlace`、`DrawEnumEditor` 等仍然保留；旧 `DrawProperty` 的 RenderLayer/Quaternion/容器分支仍生效。
+  - Inspector：`RenderLayer`、容器/嵌套（`Sequence`/`Nested`/`InlineEditable`）、`Quaternion`。因此 `InspectorPanel.DrawPropertyLegacy`、`DrawContainerProperty`、`EditValueInPlace`、`DrawEnumEditor` 等仍然保留；旧 `DrawProperty` 的 RenderLayer/Quaternion/容器分支仍生效（`DrawEnumEditor` 仍被容器元素/嵌套成员使用）。
   - 提交 5：GUI schema/Overrides 未改。
   - 提交 6：`CurveEditorField`/`GradientEditorField`/`NineSliceField`、Particle/PPEF/Canvas 未改。
   - 提交 7：Graph/Theme/Track/Anim/AI/TileMap 掩码/AI 工作台未改。
@@ -834,8 +836,8 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
   - `src/Editor/StoneEngine.Editor.sln`：exit 0，0 errors（含产品 Editor 与独立 SelfCheck）。
   - `tools/StoneEngine.ConsoleVerify`：exit 0，0 errors。
   - `tools/StoneEngine.Scaffold`：exit 0，0 errors。
-- **ConsoleVerify**：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2521（基线 2463 + 新增 58），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。
-- **保护栏有效性**：临时删除 `ToIntBound` 的上下界钳制并重建 ConsoleVerify，出现 `FAIL PF-CONV-01` 与 `FAIL PF-CONV-03`、`EDITOR_PROPERTY_FIELDS_FAILED=2`；恢复后重建并复跑为 58 PASS / 0 FAIL。破坏版本未提交。
+- **ConsoleVerify**（脚本字段提交后的最终复跑）：exit 0（工具即使有 FAIL 也可能返回 0）；`PASS` 总计 2525（基线 2463 + 新增 62），`FAIL` 总计 7，失败集合与基线**完全一致**：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`（均为仓库缺 `templates/`/外部工程夹具）；`PF_*` 0 FAIL，`EDITOR_PROPERTY_FIELDS_ALL_PASS`。
+- **保护栏有效性**：临时删除 `ToIntBound` 的上下界钳制并重建 ConsoleVerify，出现 `FAIL PF-CONV-01` 与 `FAIL PF-CONV-03`、`EDITOR_PROPERTY_FIELDS_FAILED=2`；恢复后重建并复跑（脚本字段提交前为 58 PASS / 0 FAIL，最终为 62 PASS / 0 FAIL）。破坏版本未提交。
 - **Scaffold**：`verify-save` exit 0 / PASS；`verify-sceneassets` exit 0 / PASS；`verify-scene-property-flags` exit 0 / PASS；`verify-scene-property-kinds` exit 1，3 条 `[FAIL]` 与基线逐条一致（见 14.3）。
 - **Editor SelfCheck**：`StoneEngine.Editor.SelfCheck/.../StoneEngine.Editor.exe --selfcheck --smoke=90`：exit 0，79 行，58 条含 PASS 行，0 FAIL / 0 Unhandled exception，与基线末尾阶段一致（差异仅为帧耗时、临时 GUID 等）。
 - **截图对比**（1439×818，`--ui-text-ss=1`，同一 `.smgproj` 副本）：
@@ -845,7 +847,7 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 
 ### 14.5 后续接手顺序（建议）
 
-1. 先做 `RenderLayerField` + `ScriptFieldBinding`（补齐 Inspector 旧分支中较小的两项）。
+1. 先做 `RenderLayerField`（补齐 Inspector 旧分支中剩余的小项）；`ScriptFieldBinding` 已完成，仅需补真实脚本节点的交互回归。
 2. 再设计 `ISequencePropertyBinding`/`INestedPropertyBinding`（或等价的宿主回调）把容器/嵌套、`ParticleEmitterData`「编辑」动作接进纯 Drawer；删除 `DrawPropertyLegacy`。
 3. 再做 GUI schema/Overrides、PPEF、Particle/Curve、Canvas；最后 Graph/Theme/Track/Anim。
 4. 最后单独提交 opt-in 的 `PreviewThenPush` 场景手势合并，并实测复杂场景 `ApplyPropertySilent` 的每帧开销。
