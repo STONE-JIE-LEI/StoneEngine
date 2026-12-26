@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using StoneEngine.Rendering;
 
@@ -8,7 +8,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
     /// 渲染图层字段（custom.renderlayer）：复刻 Inspector 旧 RenderLayer 分支。
     /// 只列出「能接受宿主类型」的图层（当前层保底保留，用于展示错配成因）；
     /// 当前层会过滤本对象时给出橙色警告，并提供一键「修复」到首个可接受图层。
-    /// 纯控件：宿主类型与当前值都来自 Context/Descriptor，不反查 EditorApp。
+    /// 纯控件：宿主类型与当前值都来自 Context/Descriptor，不反查宿主。
     /// </summary>
     public sealed class RenderLayerField : IPropertyFieldDrawer
     {
