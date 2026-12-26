@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using StoneEngine.Core;
 
 namespace StoneEngine.Editor.UI.PropertyEditors
@@ -17,6 +18,10 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         {
         }
 
+        /// <summary>带字段描述符的打开入口：可据 AssetType/AssetKindFilter 选择编辑或只读预览。</summary>
+        void OpenOrPreviewAsset(PropertyFieldDescriptor descriptor, string storedAssetValue)
+            => OpenOrPreviewAsset(storedAssetValue);
+
         bool TryGetAssetThumbnail(string storedAssetValue, out nint handle)
         {
             handle = 0;
@@ -27,7 +32,15 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         string? GetAssetActionLabel(PropertyFieldDescriptor descriptor, string? currentStoredValue) => null;
 
         IReadOnlyList<FlagPresetItem> GetFlagPresets(PropertyFieldDescriptor descriptor)
-            => Array.Empty<FlagPresetItem>();
+        {
+            Type? enumType = descriptor.EnumType ?? descriptor.ValueType;
+            if (enumType == null || !enumType.IsEnum) return Array.Empty<FlagPresetItem>();
+            IReadOnlyList<ScenePropertyFlags.CustomOption> custom = ScenePropertyFlags.GetCustomOptions(enumType);
+            if (custom.Count == 0) return Array.Empty<FlagPresetItem>();
+            return custom
+                .Select(o => new FlagPresetItem(o.Name, ScenePropertyFlags.ApplyCustomOption(enumType, o)))
+                .ToArray();
+        }
 
         string FormatReadOnly(object? value, Type type)
             => PropertyValueConverter.FormatReadOnly(value, type);

@@ -32,6 +32,8 @@ namespace StoneEngine.ConsoleVerify
             }
 
             RunConverters(C);
+            RunCoordinator(C);
+            RunRegistryAndState(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -138,6 +140,287 @@ namespace StoneEngine.ConsoleVerify
               && PropertyValueConverter.FormatReadOnlyEngineSettings(true, typeof(bool)) == "true"
               && PropertyValueConverter.FormatReadOnlyEngineSettings("", typeof(string)) == "",
                 "PF-CONV-19 readonly formatting keeps Inspector/EngineSettings legacy wording");
+        }
+
+        // ==================== Coordinator 状态机（假 Binding，不依赖 ImGui） ====================
+
+        private class FakeBinding : PropertyBindingBase
+        {
+            private object? _value;
+            public FakeBinding(FieldCommitPolicy policy, object? initial)
+            {
+                CommitPolicy = policy;
+                _value = initial;
+                Descriptor = new PropertyFieldDescriptor
+                {
+                    Key = "FakeField",
+                    Label = "Fake Field",
+                    ValueType = typeof(int),
+                    Kind = PropertyFieldKind.Int,
+                };
+            }
+
+            public override PropertyFieldDescriptor Descriptor { get; }
+            public override string StateTargetKey => "fake-target";
+            public long Revision;
+            public int PreviewCount, ExecuteCount, PushCount, NotifyCount;
+            public readonly List<object?> ExecutedBefore = new();
+            public readonly List<object?> ExecutedAfter = new();
+            public readonly List<object?> PushedBefore = new();
+            public readonly List<object?> PushedAfter = new();
+            public readonly List<string> Labels = new();
+
+            public override object? GetValue() => _value;
+            public override long GetRevision() => Revision;
+            public override void ApplyPreview(object? value) { _value = value; PreviewCount++; }
+
+            public override void ExecuteCommitted(object? before, object? after, string label)
+            {
+                ExecutedBefore.Add(before);
+                ExecutedAfter.Add(after);
+                Labels.Add(label);
+                _value = after;
+                ExecuteCount++;
+            }
+
+            public override void PushAppliedCommit(object? before, object? after, string label)
+            {
+                PushedBefore.Add(before);
+                PushedAfter.Add(after);
+                Labels.Add(label);
+                PushCount++;
+            }
+
+            public override void NotifyDirty() => NotifyCount++;
+        }
+
+        private sealed class BracketFakeBinding : FakeBinding, IGestureBracketBinding
+        {
+            public BracketFakeBinding(FieldCommitPolicy policy, object? initial) : base(policy, initial) { }
+            public int BeginCount, EndCount;
+            public bool LastEndCommit;
+            public void BeginGesture() => BeginCount++;
+            public void EndGesture(bool commit) { EndCount++; LastEndCommit = commit; }
+        }
+
+        private static PropertyFieldResult Preview(object? value) => PropertyFieldResult.Preview(value);
+        private static PropertyFieldResult Commit(object? value) => PropertyFieldResult.Commit(value);
+        private static PropertyFieldResult End() => PropertyFieldResult.EndGesture();
+
+        private static void RunCoordinator(CheckFn c)
+        {
+            // ExecuteImmediate：每次变化立即 Execute，不调用 Preview/Push。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.ExecuteImmediate, 0);
+                var coord = new PropertyEditCoordinator();
+                for (int i = 1; i <= 10; i++)
+                {
+                    object? before = binding.GetValue();
+                    coord.Apply("exec", binding, before, Preview(i));
+                }
+                c(binding.ExecuteCount == 10 && binding.PreviewCount == 0 && binding.PushCount == 0,
+                    "PF-COORD-01 ExecuteImmediate commits each change immediately (10 changes = 10 commands)",
+                    $"exec={binding.ExecuteCount} preview={binding.PreviewCount} push={binding.PushCount}");
+                c(binding.ExecutedBefore.Count == 10 && Equals(binding.ExecutedBefore[0], 0)
+                  && Equals(binding.ExecutedAfter[9], 10)
+                  && binding.Labels[0] == "Fake Field",
+                    "PF-COORD-02 ExecuteImmediate uses per-frame beforeFrame as old value");
+            }
+
+            // PreviewThenPush：连续 10 次 Preview + 松手帧（控件返回 false）→ 只补 1 条撤销，old=手势前值。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.PreviewThenPush, 0);
+                var coord = new PropertyEditCoordinator();
+                for (int i = 1; i <= 10; i++)
+                {
+                    object? before = binding.GetValue();
+                    coord.Apply("drag", binding, before, Preview(i));
+                }
+                object? endBefore = binding.GetValue();
+                coord.Apply("drag", binding, endBefore, End());
+                c(binding.PreviewCount == 10 && binding.PushCount == 1 && binding.ExecuteCount == 0,
+                    "PF-COORD-03 PreviewThenPush drag: 10 previews + release => 1 PushAppliedCommit, 0 Execute",
+                    $"preview={binding.PreviewCount} push={binding.PushCount} exec={binding.ExecuteCount}");
+                c(binding.PushedBefore.Count == 1 && Equals(binding.PushedBefore[0], 0)
+                  && Equals(binding.PushedAfter[0], 10),
+                    "PF-COORD-04 PreviewThenPush baseline is gesture-start value (old=0, after=10)");
+                c(coord.ActiveSessionCount == 0 && !coord.HasActiveSession("drag"),
+                    "PF-COORD-05 PreviewThenPush clears active session after release");
+            }
+
+            // 松手帧同时返回 ValueChanged + GestureEnded（文本失焦常见）也必须只补 1 条。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.PreviewThenPush, 0);
+                var coord = new PropertyEditCoordinator();
+                coord.Apply("text", binding, binding.GetValue(), Preview(5));
+                coord.Apply("text", binding, binding.GetValue(), new PropertyFieldResult(11, true, FieldEditPhase.Preview, true));
+                c(binding.PushCount == 1 && Equals(binding.PushedBefore[0], 0) && Equals(binding.PushedAfter[0], 11),
+                    "PF-COORD-06 value changed + GestureEnded same frame pushes once with final value",
+                    $"push={binding.PushCount} before={binding.PushedBefore.FirstOrDefault()} after={binding.PushedAfter.FirstOrDefault()}");
+            }
+
+            // 离散 Commit（Checkbox/下拉）：无 Preview 直接一次 Commit → Preview 一次 + Push 一次。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.PreviewThenPush, false);
+                var coord = new PropertyEditCoordinator();
+                coord.Apply("check", binding, binding.GetValue(), Commit(true));
+                c(binding.ExecuteCount == 0 && binding.PreviewCount == 1 && binding.PushCount == 1
+                  && Equals(binding.PushedBefore[0], false) && Equals(binding.PushedAfter[0], true),
+                    "PF-COORD-07 discrete Commit: ApplyPreview then one Push (old=false, after=true)",
+                    $"preview={binding.PreviewCount} push={binding.PushCount}");
+            }
+
+            // 拖回原值：不得生成空撤销。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.PreviewThenPush, 3);
+                var coord = new PropertyEditCoordinator();
+                coord.Apply("cancelback", binding, binding.GetValue(), Preview(7));
+                coord.Apply("cancelback", binding, binding.GetValue(), Preview(3));
+                coord.Apply("cancelback", binding, binding.GetValue(), End());
+                c(binding.PushCount == 0 && binding.PreviewCount == 2,
+                    "PF-COORD-08 gesture returning to baseline creates no empty undo", $"push={binding.PushCount}");
+            }
+
+            // DraftOnly：只 Preview + NotifyDirty，从不 Execute/Push。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.DraftOnly, 0);
+                var coord = new PropertyEditCoordinator();
+                for (int i = 1; i <= 10; i++)
+                    coord.Apply("draft", binding, binding.GetValue(), Preview(i));
+                c(binding.PreviewCount == 10 && binding.NotifyCount == 10
+                  && binding.ExecuteCount == 0 && binding.PushCount == 0,
+                    "PF-COORD-09 DraftOnly previews and notifies dirty without undo commands",
+                    $"preview={binding.PreviewCount} dirty={binding.NotifyCount}");
+            }
+
+            // 括号型 Binding：Begin/End 各一次，不额外 PushAppliedCommit。
+            {
+                var binding = new BracketFakeBinding(FieldCommitPolicy.PreviewThenPush, 0);
+                var coord = new PropertyEditCoordinator();
+                for (int i = 1; i <= 3; i++)
+                    coord.Apply("bracket", binding, binding.GetValue(), Preview(i));
+                coord.Apply("bracket", binding, binding.GetValue(), End());
+                c(binding.BeginCount == 1 && binding.EndCount == 1 && binding.LastEndCommit
+                  && binding.PushCount == 0 && binding.ExecuteCount == 0,
+                    "PF-COORD-10 IGestureBracketBinding uses Begin/EndGesture once and does not PushAppliedCommit",
+                    $"begin={binding.BeginCount} end={binding.EndCount} push={binding.PushCount}");
+            }
+
+            // Cancel：括号型 EndGesture(false)；普通 Binding 恢复基准；不产生撤销。
+            {
+                var bracket = new BracketFakeBinding(FieldCommitPolicy.PreviewThenPush, 0);
+                var coord = new PropertyEditCoordinator();
+                coord.Apply("brc", bracket, bracket.GetValue(), Preview(4));
+                coord.Apply("brc", bracket, bracket.GetValue(), new PropertyFieldResult(null, false, FieldEditPhase.Cancel, false));
+                c(bracket.EndCount == 1 && !bracket.LastEndCommit && bracket.PushCount == 0,
+                    "PF-COORD-11 Cancel ends bracket gesture with commit=false");
+
+                var plain = new FakeBinding(FieldCommitPolicy.PreviewThenPush, 0);
+                var coord2 = new PropertyEditCoordinator();
+                coord2.Apply("pc", plain, plain.GetValue(), Preview(4));
+                coord2.Apply("pc", plain, plain.GetValue(), new PropertyFieldResult(null, false, FieldEditPhase.Cancel, false));
+                c(plain.PushCount == 0 && plain.PreviewCount == 2 && Equals(plain.GetValue(), 0),
+                    "PF-COORD-12 Cancel restores baseline on plain PreviewThenPush binding without undo");
+            }
+
+            // 外部版本变化：丢弃旧手势基准，松手帧不会再 push 旧值。
+            {
+                var binding = new FakeBinding(FieldCommitPolicy.PreviewThenPush, 0);
+                var coord = new PropertyEditCoordinator();
+                coord.Apply("rev", binding, binding.GetValue(), Preview(5));
+                binding.Revision = 9;
+                coord.Prepare("rev", binding.GetRevision(), binding);
+                coord.Apply("rev", binding, binding.GetValue(), End());
+                c(binding.PushCount == 0 && coord.ActiveSessionCount == 0,
+                    "PF-COORD-13 revision change discards old preview session before commit", $"push={binding.PushCount}");
+            }
+        }
+
+        // ==================== Registry 优先级 / 兜底 / 状态分桶 ====================
+
+        private class DummyDrawer : IPropertyFieldDrawer
+        {
+            public DummyDrawer(string key) { Key = key; }
+            public string Key { get; }
+            public bool CanDraw(PropertyFieldDescriptor descriptor) => true;
+            public PropertyFieldResult Draw(in PropertyFieldContext context) => PropertyFieldResult.Unchanged;
+        }
+
+        private sealed class DummyValue
+        {
+            public int X;
+        }
+
+        private static PropertyFieldDescriptor Desc(
+            PropertyFieldKind kind, Type? valueType = null, string key = "F", string? customKey = null)
+            => new()
+            {
+                Key = key,
+                Label = key,
+                ValueType = valueType ?? typeof(float),
+                Kind = kind,
+                CustomDrawerKey = customKey,
+            };
+
+        private static void RunRegistryAndState(CheckFn c)
+        {
+            var registry = PropertyDrawerRegistry.CreateDefault();
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Float)) == "builtin.float"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Int)) == "builtin.int"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Bool)) == "builtin.bool"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Color, typeof(Microsoft.Xna.Framework.Color))) == "builtin.color"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Vector2, typeof(Microsoft.Xna.Framework.Vector2))) == "builtin.vector2",
+                "PF-REG-01 built-ins resolve by Kind");
+
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(DummyValue))) == "builtin.fallback",
+                "PF-REG-02 unregistered Custom falls back to ReadOnlyFallbackDrawer");
+
+            registry.RegisterForType(typeof(DummyValue), new DummyDrawer("type.dummy"));
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(DummyValue))) == "type.dummy",
+                "PF-REG-03 exact ValueType registration wins over fallback");
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Float, typeof(DummyValue))) == "type.dummy",
+                "PF-REG-04 exact ValueType beats Kind mapping (type priority)");
+            registry.Register(new DummyDrawer("custom.explicit"));
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Float, typeof(DummyValue), customKey: "custom.explicit")) == "custom.explicit",
+                "PF-REG-05 CustomDrawerKey wins over exact ValueType and Kind");
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Float)) == "builtin.float",
+                "PF-REG-06 missing CustomDrawerKey/type mapping continues to Kind mapping");
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Float, typeof(float), customKey: "missing.key")) == "builtin.float",
+                "PF-REG-07 unregistered CustomDrawerKey logs once and falls through to Kind");
+            c(registry.Unregister("type.dummy") && registry.Unregister("custom.explicit"),
+                "PF-REG-08 Unregister removes key and linked type registrations");
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(DummyValue))) == "builtin.fallback",
+                "PF-REG-09 after Unregister the type falls back");
+            registry.RegisterForType(typeof(DummyValue), new DummyDrawer("type.dummy2"));
+            registry.ResetToBuiltIns();
+            c(registry.ResolveKey(Desc(PropertyFieldKind.Custom, typeof(DummyValue))) == "builtin.fallback"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Float)) == "builtin.float",
+                "PF-REG-10 ResetToBuiltIns removes custom type/key registrations and restores built-ins");
+
+            var states = new FieldStateStore();
+            IFieldTransientState a1 = states.Get("Inspector", "node-A", "Speed", 0);
+            IFieldTransientState a2 = states.Get("Inspector", "node-A", "Speed", 0);
+            IFieldTransientState b = states.Get("Inspector", "node-B", "Speed", 0);
+            a1.Set("buffer", "1.5");
+            c(ReferenceEquals(a1, a2) && !ReferenceEquals(a1, b) && b.TryGet<string>("buffer", out _) == false,
+                "PF-STATE-01 transient state is bucketed by scope+target+field (no cross-target leak)");
+            IFieldTransientState aRev = states.Get("Inspector", "node-A", "Speed", 7);
+            c(!ReferenceEquals(a1, aRev) && !aRev.TryGet<string>("buffer", out _),
+                "PF-STATE-02 revision bump drops old text drafts for that target");
+            IFieldTransientState otherScope = states.Get("EngineSettings", "node-A", "Speed", 0);
+            c(!ReferenceEquals(aRev, otherScope) && states.TargetBucketCount == 3,
+                "PF-STATE-03 scope participates in bucketing");
+            states.ClearScope("Inspector");
+            c(states.TargetBucketCount == 1
+              && !ReferenceEquals(states.Get("Inspector", "node-A", "Speed", 0), aRev),
+                "PF-STATE-04 ClearScope drops only Inspector buckets");
+
+            c(PropertyValueConverter.ValuesEqual(new List<int> { 1, 2, 3 }, new List<int> { 1, 2, 3 })
+              && !PropertyValueConverter.ValuesEqual(new List<int> { 1, 2 }, new List<int> { 1, 3 })
+              && !PropertyValueConverter.ValuesEqual(new int[] { 1, 2 }, new List<int> { 1, 2, 3 })
+              && PropertyValueConverter.ValuesEqual(null, null)
+              && !PropertyValueConverter.ValuesEqual(null, 0),
+                "PF-STATE-05 ValuesEqual compares list/array content recursively, not references");
         }
     }
 }

@@ -221,5 +221,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>给 Vector 的隐式满宽（Inspector Old FieldLabel 使用 -1f；Stacked 普通字段不设宽度）。</summary>
         public bool FullWidthVectorComponents { get; init; } = true;
+
+        /// <summary>色块行的「复位」目标值（XnaColor 或 Vector4）；仅 SwatchPopupRow 使用。</summary>
+        public object? ResetValue { get; init; }
+
+        /// <summary>DialogInline 的固定标签列宽（0 = 仅 SameLine，由控件用 ExplicitControlWidth）。</summary>
+        public float LabelWidth { get; init; }
     }
 }
