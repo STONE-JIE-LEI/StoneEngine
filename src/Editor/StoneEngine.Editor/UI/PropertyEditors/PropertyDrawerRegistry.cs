@@ -43,6 +43,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             Register(new EnumField());
             Register(new FlagsEnumField());
             Register(new ChoiceField());
+            Register(new AssetReferenceField());
             Register(new VectorField("builtin.vector2"));
             Register(new VectorField("builtin.vector3"));
             Register(new VectorField("builtin.vector4"));

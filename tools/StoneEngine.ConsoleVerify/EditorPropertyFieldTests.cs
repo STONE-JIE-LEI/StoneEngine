@@ -369,6 +369,7 @@ namespace StoneEngine.ConsoleVerify
             c(registry.ResolveKey(Desc(PropertyFieldKind.Float)) == "builtin.float"
               && registry.ResolveKey(Desc(PropertyFieldKind.Int)) == "builtin.int"
               && registry.ResolveKey(Desc(PropertyFieldKind.Bool)) == "builtin.bool"
+              && registry.ResolveKey(Desc(PropertyFieldKind.Asset, typeof(string))) == "builtin.asset"
               && registry.ResolveKey(Desc(PropertyFieldKind.Color, typeof(Microsoft.Xna.Framework.Color))) == "builtin.color"
               && registry.ResolveKey(Desc(PropertyFieldKind.Vector2, typeof(Microsoft.Xna.Framework.Vector2))) == "builtin.vector2",
                 "PF-REG-01 built-ins resolve by Kind");
@@ -537,12 +538,12 @@ namespace StoneEngine.ConsoleVerify
               && ScenePropertyBinding.CanBind(props["Flags"], false)
               && ScenePropertyBinding.CanBind(props["Position"], false),
                 "PF-BIND-03 CanBind accepts scalar/enum/flags/color/vector/size/rectangle");
-            c(!ScenePropertyBinding.CanBind(props["Texture"], false)
-              && !ScenePropertyBinding.CanBind(props["TileMap"], false)
+            c(ScenePropertyBinding.CanBind(props["Texture"], false)
+              && ScenePropertyBinding.CanBind(props["TileMap"], false)
               && !ScenePropertyBinding.CanBind(props["Offsets"], false)
               && !ScenePropertyBinding.CanBind(props["Nested"], false)
               && !ScenePropertyBinding.CanBind(props["Rotation"], false),
-                "PF-BIND-04 un-migrated asset/sequence/nested/Quaternion stay on legacy path in stage 3");
+                "PF-BIND-04 assets are routed to AssetReferenceField while sequence/nested/Quaternion stay legacy");
             c(ScenePropertyBinding.CanBind(props["Texture"], true)
               && ScenePropertyBinding.CanBind(props["Offsets"], true)
               && ScenePropertyBinding.CanBind(props["Nested"], true),

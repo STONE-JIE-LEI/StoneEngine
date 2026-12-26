@@ -55,8 +55,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         public void RevertOverride() => _app.RevertTemplateOverride(_node, _comp.Type, _info.Name);
 
         /// <summary>
-        /// 阶段 3–4 的直通范围：标量/枚举/Flags/颜色/向量/尺寸/矩形，以及任意只读属性。
-        /// 资产、RenderLayer、容器/嵌套在后续提交接入；未接入时由 Inspector 旧分支接管，避免回归。
+        /// 直通范围：标量/枚举/Flags/颜色/向量/尺寸/矩形与资产引用，以及任意只读属性。
+        /// RenderLayer、容器/嵌套、Quaternion 仍由 Inspector 旧分支接管，避免在本阶段改变其交互。
         /// </summary>
         public static bool CanBind(ScenePropertyInfo info, bool locked)
         {
@@ -64,7 +64,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             if (!info.CanWriteEffective || locked) return true;
             if (t == typeof(bool) || t == typeof(int) || t == typeof(long) || t == typeof(float)
                 || t == typeof(double)) return true;
-            if (t == typeof(string)) return info.AssetType == ScenePropertyAssetType.None;
+            if (t == typeof(string)) return true;
             if (t.IsEnum) return true;
             if (t == typeof(XnaColor) || t == typeof(XnaVector2) || t == typeof(XnaVector3)
                 || t == typeof(Size2) || t == typeof(Size2F) || t == typeof(XnaRectangle)) return true;
