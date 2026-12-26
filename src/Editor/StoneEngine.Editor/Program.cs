@@ -185,6 +185,12 @@ namespace StoneEngine.Editor
         public string? Tonemap { get; set; }
 
         /// <summary>
+        /// Opt-in 场景属性手势合并（<c>--coalesce-property-edits</c>）：一次连续拖拽/文本输入手势
+        /// 只生成一条撤销；默认关闭以保持旧「每帧一条命令」行为。离散字段与容器子字段不受影响。
+        /// </summary>
+        public bool CoalescePropertyEdits { get; set; }
+
+        /// <summary>
         /// 「新建瓦片地图」对话框取证（<c>--tilemap-create-shot</c>）：
         /// 启动时创建一个无数据 TileMap 探针并打开对话框，配合 <c>--shot</c> 抓真实帧核对排版。
         /// 仅用于 UI 取证，不写场景、不绑定资产。
@@ -466,6 +472,8 @@ namespace StoneEngine.Editor
                     options.ShotPath = args[++i];
                 if (arg.Equals("--linear", StringComparison.OrdinalIgnoreCase))
                     options.LinearColorSpace = true;
+                if (arg.Equals("--coalesce-property-edits", StringComparison.OrdinalIgnoreCase))
+                    options.CoalescePropertyEdits = true;
                 if (arg.StartsWith("--exposure=", StringComparison.OrdinalIgnoreCase)
                     && float.TryParse(arg["--exposure=".Length..],
                         System.Globalization.NumberStyles.Float,

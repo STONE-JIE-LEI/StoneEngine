@@ -22,6 +22,13 @@ namespace StoneEngine.Editor.UI.PropertyEditors
     public sealed class ScenePropertyBinding : PropertyBindingBase, ITemplateRevertibleBinding,
         ISequencePropertyBinding, INestedPropertyBinding
     {
+        /// <summary>
+        /// Opt-in（默认关闭）：开启后场景连续字段改走 PreviewThenPush，一次完整拖拽/输入手势只补一条
+        /// ChangePropertyCommand；离散字段仍是一次变化一条命令。由 EditorApp 的
+        /// --coalesce-property-edits 启动选项写入；容器子字段保持 ExecuteImmediate。
+        /// </summary>
+        public static bool EnableGestureCoalescing { get; set; }
+
         private readonly EditorApp _app;
         private readonly SceneNodeData _node;
         private readonly SceneComponentData _comp;
@@ -43,7 +50,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             _comp = comp ?? throw new ArgumentNullException(nameof(comp));
             _info = info ?? throw new ArgumentNullException(nameof(info));
             _locked = locked;
-            CommitPolicy = commitPolicy;
+            CommitPolicy = commitPolicy == FieldCommitPolicy.ExecuteImmediate && EnableGestureCoalescing
+                ? FieldCommitPolicy.PreviewThenPush
+                : commitPolicy;
             _hostComponentType = app.ResolvePropertyHostType(node.Guid, comp.Type);
             _descriptor = BuildDescriptor(app, node, comp, info, locked);
         }

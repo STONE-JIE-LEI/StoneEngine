@@ -780,6 +780,8 @@ public sealed partial class EditorApp : EngineGame
 		: base(options?.Config ?? new GameStartConfig())
 	{
 		_options = options;
+		StoneEngine.Editor.UI.PropertyEditors.ScenePropertyBinding.EnableGestureCoalescing =
+			options?.CoalescePropertyEdits ?? false;
 		// 2026-12-22：全局异常捕获（主循环/ImGui/线程异常 → 弹窗 + 控制台 + 视口预览安全停播）。
 		InstallGlobalExceptionGuard();
 		// 全量编辑器宿主：在引擎构造资源管理器/解析 assets.json 之前显式触发 Video 模块初始化，

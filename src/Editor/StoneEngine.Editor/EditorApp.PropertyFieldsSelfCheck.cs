@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -138,6 +138,47 @@ namespace StoneEngine.Editor
             Commands.Redo();
             if (sequence.Count != 2) throw new Exception("[SelfCheck] 属性字段探针：RemoveElement Redo 后数量 != 2");
             Console.WriteLine("[SelfCheck] 属性字段序列增删 PASS：Add/Remove 各 1 条顶层撤销，Undo/Redo 后类型/数量一致");
+            // Opt-in 场景手势合并（--coalesce-property-edits）：两次 Preview 不入栈，EndGesture 只补一条顶层命令。
+            ScenePropertyInfo offsetInfo = ScenePropertyReflection.GetProperties(typeof(RigidBody2D))
+                .First(p => p.Name == "PolygonOffset");
+            bool previousCoalesce = ScenePropertyBinding.EnableGestureCoalescing;
+            try
+            {
+                ScenePropertyBinding.EnableGestureCoalescing = true;
+                var offsetBinding = new ScenePropertyBinding(this, probe, rbComp, offsetInfo);
+                if (offsetBinding.CommitPolicy != FieldCommitPolicy.PreviewThenPush)
+                    throw new Exception("[SelfCheck] 属性字段手势合并：开启后 Binding 未切到 PreviewThenPush");
+                var offsetCoordinator = new PropertyEditCoordinator();
+                int undoBeforeOffset = Commands.UndoLabels.Count;
+                object? offsetBefore = offsetBinding.GetValue();
+                offsetCoordinator.Apply("coalesce-offset", offsetBinding, offsetBefore,
+                    PropertyFieldResult.Preview(new Vector2(3f, 4f)));
+                offsetCoordinator.Apply("coalesce-offset", offsetBinding, offsetBinding.GetValue(),
+                    PropertyFieldResult.Preview(new Vector2(5f, 6f)));
+                if (Commands.UndoLabels.Count != undoBeforeOffset)
+                    throw new Exception("[SelfCheck] 属性字段手势合并：Preview 期间不应入栈");
+                offsetCoordinator.Apply("coalesce-offset", offsetBinding, offsetBinding.GetValue(),
+                    PropertyFieldResult.EndGesture());
+                if (Commands.UndoLabels.Count != undoBeforeOffset + 1)
+                    throw new Exception($"[SelfCheck] 属性字段手势合并：一次手势应只补 1 条命令（+{Commands.UndoLabels.Count - undoBeforeOffset}）");
+                var offsetAfter = GetProperty(probe.Guid, rbKey, "PolygonOffset");
+                if (offsetAfter is not Vector2 vecAfter || vecAfter != new Vector2(5f, 6f))
+                    throw new Exception($"[SelfCheck] 属性字段手势合并：预览结果未落盘（{offsetAfter}）");
+                Commands.Undo();
+                var offsetUndo = GetProperty(probe.Guid, rbKey, "PolygonOffset");
+                if (offsetUndo is not Vector2 vecUndo || vecUndo != (Vector2)offsetBefore!)
+                    throw new Exception($"[SelfCheck] 属性字段手势合并：Undo 未回退到基线（{offsetUndo}）");
+                Commands.Redo();
+                var offsetRedo = GetProperty(probe.Guid, rbKey, "PolygonOffset");
+                if (offsetRedo is not Vector2 vecRedo || vecRedo != new Vector2(5f, 6f))
+                    throw new Exception("[SelfCheck] 属性字段手势合并：Redo 未恢复结果");
+                Console.WriteLine("[SelfCheck] 属性字段手势合并 PASS：PolygonOffset 两次 Preview 入栈 0 条，EndGesture 补 1 条，Undo/Redo 正确");
+            }
+            finally
+            {
+                ScenePropertyBinding.EnableGestureCoalescing = previousCoalesce;
+            }
+
             // Canvas 手势括号 + CanvasPropertyBinding：模拟一次拖动（两帧 Preview + EndGesture），
             // 验证整份资产快照仅 +1、预览期间不压栈、Undo/Redo 正确。
             AddNode(null, typeof(StoneEngine.Rendering.Canvas.CanvasNode).FullName!, "CanvasFieldProbe");
