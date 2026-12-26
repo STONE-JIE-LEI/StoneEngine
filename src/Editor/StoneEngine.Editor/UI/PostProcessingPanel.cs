@@ -5,6 +5,7 @@ using System.Numerics;
 using ImGuiNET;
 using StoneEngine.Core;
 using StoneEngine.Editor.Data;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Rendering.PostProcessing;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaVector2 = Microsoft.Xna.Framework.Vector2;
@@ -29,6 +30,7 @@ namespace StoneEngine.Editor.UI
         private const float PropertyValueWidth = 126f;
 
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
         private bool _open;
         private bool _defaultSizeApplied;
 
@@ -59,6 +61,10 @@ namespace StoneEngine.Editor.UI
         public PostProcessingPanel(EditorApp app)
         {
             _app = app;
+            _propertyFields = new PropertyFieldHost(
+                "PostProcessing",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
         }
 
         /// <summary>窗口是否仍打开（供 EditorUi 同步菜单勾选）。</summary>
@@ -458,84 +464,15 @@ namespace StoneEngine.Editor.UI
 
         private void DrawPpefProperty(PpefEffect effect, PpefParameter parameter)
         {
-            effect.Values.TryGetValue(parameter.Name, out object? current);
-            current ??= parameter.DefaultValue;
-
             ImGuiNET.ImGui.TableNextRow();
             ImGuiNET.ImGui.TableNextColumn();
             ImGuiNET.ImGui.TextDisabled(parameter.Name);
             ImGuiNET.ImGui.TableNextColumn();
 
-            bool changed = false;
-            switch (parameter.Type)
-            {
-                case PpefParameterType.Float:
-                {
-                    float value = current is float f ? f : 0f;
-                    ImGuiNET.ImGui.SetNextItemWidth(_propertyValueWidth);
-                    changed = ImGuiNET.ImGui.DragFloat("##v", ref value, 0.01f);
-                    if (changed) effect.SetParameter(parameter.Name, value);
-                    break;
-                }
-                case PpefParameterType.Int:
-                {
-                    int value = current is int i ? i : 0;
-                    ImGuiNET.ImGui.SetNextItemWidth(_propertyValueWidth);
-                    changed = ImGuiNET.ImGui.DragInt("##v", ref value, 1f);
-                    if (changed) effect.SetParameter(parameter.Name, value);
-                    break;
-                }
-                case PpefParameterType.Bool:
-                {
-                    bool value = current is bool b && b;
-                    changed = ImGuiNET.ImGui.Checkbox("##v", ref value);
-                    if (changed) effect.SetParameter(parameter.Name, value);
-                    break;
-                }
-                case PpefParameterType.Vector2:
-                {
-                    var value = current is XnaVector2 v ? new Vector2(v.X, v.Y) : Vector2.Zero;
-                    ImGuiNET.ImGui.SetNextItemWidth(ComplexValueWidth());
-                    changed = ImGuiNET.ImGui.DragFloat2("##v", ref value, 0.01f);
-                    if (changed) effect.SetParameter(parameter.Name, new XnaVector2(value.X, value.Y));
-                    break;
-                }
-                case PpefParameterType.Vector3:
-                {
-                    var value = current is XnaVector3 v ? new Vector3(v.X, v.Y, v.Z) : Vector3.Zero;
-                    ImGuiNET.ImGui.SetNextItemWidth(ComplexValueWidth());
-                    changed = ImGuiNET.ImGui.DragFloat3("##v", ref value, 0.01f);
-                    if (changed) effect.SetParameter(parameter.Name, new XnaVector3(value.X, value.Y, value.Z));
-                    break;
-                }
-                case PpefParameterType.Vector4:
-                {
-                    var value = current is XnaVector4 v ? new Vector4(v.X, v.Y, v.Z, v.W) : Vector4.Zero;
-                    ImGuiNET.ImGui.SetNextItemWidth(ComplexValueWidth());
-                    changed = ImGuiNET.ImGui.DragFloat4("##v", ref value, 0.01f);
-                    if (changed) effect.SetParameter(parameter.Name, new XnaVector4(value.X, value.Y, value.Z, value.W));
-                    break;
-                }
-                case PpefParameterType.Color:
-                {
-                    var value = current is XnaColor c
-                        ? new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f)
-                        : Vector4.One;
-                    ImGuiNET.ImGui.SetNextItemWidth(ComplexValueWidth());
-                    changed = ImGuiNET.ImGui.ColorEdit4("##v", ref value);
-                    if (changed) effect.SetParameter(parameter.Name, new XnaColor(value.X, value.Y, value.Z, value.W));
-                    break;
-                }
-                case PpefParameterType.Texture:
-                {
-                    string text = current as string ?? string.Empty;
-                    ImGuiNET.ImGui.SetNextItemWidth(ComplexValueWidth());
-                    changed = ImGuiNET.ImGui.InputText("##v", ref text, 256);
-                    if (changed) effect.SetParameter(parameter.Name, text);
-                    break;
-                }
-            }
-            if (changed) Dirty = true;
+            // 值列由共享字段绘制；TableRowValueOnly 不重复画标签，宽度/步进按旧 PPEF 分支逐项传入。
+            var binding = new PpefParameterBinding(effect, parameter, () => Dirty = true);
+            _propertyFields.DrawValueOnly(binding,
+                PpefParameterBinding.BuildOptions(parameter, _propertyValueWidth, ComplexValueWidth()));
         }
 
         private static bool IsCompactLayout()
@@ -770,8 +707,28 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TableNextColumn();
             ImGuiNET.ImGui.TextDisabled(label);
             ImGuiNET.ImGui.TableNextColumn();
-            ImGuiNET.ImGui.SetNextItemWidth(_propertyValueWidth);
-            if (ImGuiNET.ImGui.DragFloat(id, ref value, step, min, max)) apply(value);
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "post." + id.TrimStart('#'),
+                Label = label,
+                ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float,
+                Min = min,
+                Max = max,
+                Step = step,
+            };
+            var binding = new DelegatePropertyBinding<float>(
+                descriptor, () => value, v => apply(v),
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: "Post/" + id.TrimStart('#'));
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = _propertyValueWidth,
+                NumericStepOverride = step,
+                FormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         private void DrawComboProperty(string label, string id, int index, string[] items, Action<int> apply)
@@ -790,10 +747,26 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TableNextColumn();
             ImGuiNET.ImGui.TextDisabled(label);
             ImGuiNET.ImGui.TableNextColumn();
-            var value = new Vector4(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
-            ImGuiNET.ImGui.SetNextItemWidth(ComplexValueWidth());
-            if (ImGuiNET.ImGui.ColorEdit4(id, ref value))
-                apply(new XnaColor(value.X, value.Y, value.Z, value.W));
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "post." + id.TrimStart('#'),
+                Label = label,
+                ValueType = typeof(XnaColor),
+                Kind = PropertyFieldKind.Color,
+            };
+            var binding = new DelegatePropertyBinding<XnaColor>(
+                descriptor, () => color, c => apply(c),
+                commitPolicy: FieldCommitPolicy.DraftOnly, stateTargetKey: "Post/" + id.TrimStart('#'));
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = ComplexValueWidth(),
+                ColorLayout = ColorRowLayout.DirectColorEdit,
+                ColorFlags = 0,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
+
     }
 }

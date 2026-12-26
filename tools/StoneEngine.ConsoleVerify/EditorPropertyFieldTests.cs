@@ -2,11 +2,13 @@ using System.Globalization;
 using StoneEngine.Core;
 using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.Rendering;
+using StoneEngine.Rendering.PostProcessing;
 using StoneEngine.Script;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaRectangle = Microsoft.Xna.Framework.Rectangle;
 using XnaVector2 = Microsoft.Xna.Framework.Vector2;
 using XnaVector3 = Microsoft.Xna.Framework.Vector3;
+using XnaVector4 = Microsoft.Xna.Framework.Vector4;
 
 namespace StoneEngine.ConsoleVerify
 {
@@ -38,6 +40,7 @@ namespace StoneEngine.ConsoleVerify
             RunRegistryAndState(C);
             RunBindingContracts(C);
             RunScriptBinding(C);
+            RunPpefBinding(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -647,6 +650,68 @@ namespace StoneEngine.ConsoleVerify
               && vectorOpts.VectorStepOverride == 0.01
               && vectorOpts.VectorFormatOverride == "%.2f",
                 "PF-SCRIPT-04 Vector2 keeps half-width pair layout and %.2f format");
+        }
+
+        private static void RunPpefBinding(CheckFn c)
+        {
+            var asset = new PpefAsset
+            {
+                Name = "Probe",
+                Parameters = new[]
+                {
+                    new PpefParameter { Name = "Intensity", Type = PpefParameterType.Float, DefaultValue = 0.5f },
+                    new PpefParameter { Name = "Count", Type = PpefParameterType.Int, DefaultValue = 2 },
+                    new PpefParameter { Name = "Center", Type = PpefParameterType.Vector2, DefaultValue = new XnaVector2(0.25f, 0.75f) },
+                    new PpefParameter { Name = "Tint", Type = PpefParameterType.Color, DefaultValue = new XnaColor(10, 20, 30, 40) },
+                    new PpefParameter { Name = "Mask", Type = PpefParameterType.Texture, DefaultValue = "Textures/mask" },
+                },
+            };
+            var effect = new PpefEffect(asset, "Effects/Probe");
+            int dirty = 0;
+            PpefParameter[] pars = asset.Parameters.ToArray();
+
+            var floatBinding = new PpefParameterBinding(effect, pars[0], () => dirty++);
+            PropertyFieldOptions floatOpts = PpefParameterBinding.BuildOptions(pars[0], 126f, 180f);
+            c(floatBinding.CommitPolicy == FieldCommitPolicy.DraftOnly
+              && floatBinding.Descriptor.Kind == PropertyFieldKind.Float
+              && floatBinding.StateTargetKey == "Ppef/Effects/Probe"
+              && floatOpts.RowStyle == FieldRowStyle.TableRowValueOnly
+              && floatOpts.ExplicitControlWidth == 126f
+              && floatOpts.NumericStepOverride == 0.01
+              && Math.Abs((float)(floatBinding.GetValue() ?? -1f) - 0.5f) < 1e-6,
+                "PF-PPEF-01 float parameter is DraftOnly, table value-only, width 126, step 0.01, and reads default");
+            floatBinding.ApplyPreview(0.75f);
+            c(dirty == 1 && Math.Abs((float)(effect.Values["Intensity"] ?? -1f) - 0.75f) < 1e-6,
+                "PF-PPEF-02 ApplyPreview writes PpefEffect.SetParameter and marks Dirty via callback");
+
+            PropertyFieldOptions vecOpts = PpefParameterBinding.BuildOptions(pars[2], 126f, 180f);
+            c(vecOpts.VectorLayout == VectorRowLayout.NativeDragN
+              && vecOpts.ExplicitControlWidth == 180f
+              && vecOpts.VectorStepOverride == 0.01
+              && vecOpts.VectorFormatOverride == "%.3f",
+                "PF-PPEF-03 vectors keep single-row NativeDragN at complex width, step 0.01, %.3f");
+
+            var colorBinding = new PpefParameterBinding(effect, pars[3], () => dirty++);
+            var newColor = new XnaColor(1, 2, 3, 4);
+            colorBinding.ApplyPreview(newColor);
+            c(effect.Values["Tint"] is XnaColor stored && stored == newColor && dirty == 2,
+                "PF-PPEF-04 color parameter writes coerced XnaColor and marks Dirty");
+
+            PropertyFieldOptions texOpts = PpefParameterBinding.BuildOptions(pars[4], 126f, 180f);
+            var texBinding = new PpefParameterBinding(effect, pars[4], () => dirty++);
+            texBinding.ApplyPreview("Textures/other");
+            c(texOpts.MaxLengthOverride == 256 && texOpts.ExplicitControlWidth == 180f
+              && texOpts.RowStyle == FieldRowStyle.TableRowValueOnly
+              && (effect.Values["Mask"] as string) == "Textures/other",
+                "PF-PPEF-05 texture parameter keeps InputText width/max length and writes string");
+
+            var intBinding = new PpefParameterBinding(effect, pars[1], () => dirty++);
+            PropertyFieldOptions intOpts = PpefParameterBinding.BuildOptions(pars[1], 126f, 180f);
+            c(intOpts.ExplicitControlWidth == null && intOpts.RowStyle == FieldRowStyle.TableRowValueOnly,
+                "PF-PPEF-06 int parameter keeps legacy unspecified width in the value-only table");
+            intBinding.ApplyPreview(7);
+            c(Equals(effect.Values["Count"], 7) && dirty == 4,
+                "PF-PPEF-07 int parameter writes through SetParameter");
         }
     }
 }
