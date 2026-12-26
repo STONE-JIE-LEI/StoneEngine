@@ -1,6 +1,8 @@
 using System.Globalization;
 using StoneEngine.Core;
+using StoneEngine.Editor.Gui;
 using StoneEngine.Editor.UI.PropertyEditors;
+using StoneEngine.GUI;
 using StoneEngine.Rendering;
 using StoneEngine.Rendering.PostProcessing;
 using StoneEngine.Script;
@@ -41,6 +43,7 @@ namespace StoneEngine.ConsoleVerify
             RunBindingContracts(C);
             RunScriptBinding(C);
             RunPpefBinding(C);
+            RunGuiNodeBinding(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -712,6 +715,61 @@ namespace StoneEngine.ConsoleVerify
             intBinding.ApplyPreview(7);
             c(Equals(effect.Values["Count"], 7) && dirty == 4,
                 "PF-PPEF-07 int parameter writes through SetParameter");
+        }
+
+        private static void RunGuiNodeBinding(CheckFn c)
+        {
+            var session = new GuiEditSession();
+            session.CreateNew(new GuiTreeAsset { Name = "PropertyFieldProbe" });
+            GuiNodeData node = session.Root!;
+            node.Text = "before";
+
+            var textDesc = new PropertyFieldDescriptor
+            {
+                Key = "gui.text",
+                Label = "文本",
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.String,
+                MaxLength = 512,
+            };
+            var text = new GuiNodePropertyBinding<string>(
+                session, textDesc, "Gui/probe/" + node.GetHashCode(),
+                () => node.Text, v => node.Text = v, "修改 文本");
+            var coord = new PropertyEditCoordinator();
+            coord.Apply("gui-text", text, text.GetValue(), PropertyFieldResult.Preview("a"));
+            coord.Apply("gui-text", text, text.GetValue(), PropertyFieldResult.Preview("ab"));
+            c(node.Text == "ab" && session.Commands.UndoLabels.Count == 0,
+                "PF-GUI-01 Preview writes the node live and does not push a command yet",
+                $"text={node.Text} undo={session.Commands.UndoLabels.Count}");
+            coord.Apply("gui-text", text, text.GetValue(), PropertyFieldResult.EndGesture());
+            c(session.Commands.UndoLabels.Count == 1 && session.Commands.UndoLabels[0] == "修改 文本"
+              && node.Text == "ab",
+                "PF-GUI-02 GestureEnded pushes exactly one GuiValueCommand with the requested name");
+            session.Commands.Undo();
+            c(node.Text == "before", "PF-GUI-03 Undo restores the baseline text");
+            session.Commands.Redo();
+            c(node.Text == "ab", "PF-GUI-04 Redo reapplies the gesture result");
+
+            bool flag = false;
+            var boolDesc = new PropertyFieldDescriptor
+            {
+                Key = "gui.flag",
+                Label = "启用",
+                ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var boolBinding = new GuiNodePropertyBinding<bool>(
+                session, boolDesc, "Gui/probe/" + node.GetHashCode(),
+                () => flag, v => flag = v, "修改 启用",
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate);
+            int beforeBool = session.Commands.UndoLabels.Count;
+            coord.Apply("gui-flag", boolBinding, boolBinding.GetValue(), PropertyFieldResult.Commit(true));
+            c(flag && session.Commands.UndoLabels.Count == beforeBool + 1,
+                "PF-GUI-05 bool helper commits immediately via Commands.Execute (old BoolField semantics)");
+            session.Commands.Undo();
+            c(!flag, "PF-GUI-06 bool Undo restores false");
+            session.Commands.Redo();
+            c(flag, "PF-GUI-07 bool Redo restores true");
         }
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -6,6 +6,7 @@ using ImGuiNET;
 using StoneEngine.Editor.Commands;
 using StoneEngine.Editor.Data;
 using StoneEngine.Editor.Gui;
+using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.GUI;
 using AnchorStyles = StoneEngine.GUI.AnchorStyles;
 
@@ -22,6 +23,7 @@ namespace StoneEngine.Editor.UI
     public sealed partial class GuiEditorPanel
     {
         private readonly EditorApp _app;
+        private readonly PropertyFieldHost _propertyFields;
         /// <summary>当前绑定的会话；由 <see cref="SwitchSession"/> 在 .gui/.comc 编辑之间切换。</summary>
         private GuiEditSession _session;
         /// <summary>组合控件预览（null = 用 EditorApp.GuiPreview 的场景活预览）。</summary>
@@ -48,6 +50,10 @@ namespace StoneEngine.Editor.UI
             _session = session;
             _previewOverride = previewOverride;
             _compositeMode = compositeMode;
+            _propertyFields = new PropertyFieldHost(
+                "GuiEditor",
+                PropertyDrawerRegistry.CreateDefault(),
+                new EditorPropertyEditorServices(app));
         }
 
         /// <summary>
@@ -1275,87 +1281,126 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.SetTooltip(tooltip);
         }
 
+        private string GuiFieldTarget(GuiNodeData node)
+            => "Gui/" + (_session.Uri ?? (_compositeMode ? "composite" : "graph")) + "/" + node.GetHashCode();
+
         private void TextField(string label, string key, GuiNodeData node,
             Func<string> get, Action<string> set, string commandName, int maxLength)
         {
-            string beforeWidget = get();
-            string buffer = beforeWidget ?? string.Empty;
-            FieldLabel(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            string id = "##" + key + "_" + node.GetHashCode();
-            if (ImGuiNET.ImGui.InputText(id, ref buffer, (uint)maxLength))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(buffer);
-                _session.NotifyProperties();
-            }
-            TrackEdit(key + ":" + node.GetHashCode(), beforeWidget, get(), set, commandName);
+                Key = "gui." + key,
+                Label = label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.String,
+                MaxLength = maxLength,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node), get, set, commandName);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
         private void MultilineTextField(string label, string key, GuiNodeData node,
             Func<string> get, Action<string> set, string commandName)
         {
-            string beforeWidget = get() ?? string.Empty;
-            string buffer = beforeWidget;
-            FieldLabel(label);
-            string id = "##" + key + "_" + node.GetHashCode();
-            if (ImGuiNET.ImGui.InputTextMultiline(id, ref buffer, 16384u,
-                    new System.Numerics.Vector2(-1f, 96f)))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(buffer);
-                _session.NotifyProperties();
-            }
-            TrackEdit(key + ":" + node.GetHashCode(), beforeWidget, get() ?? string.Empty, set, commandName);
+                Key = "gui." + key,
+                Label = label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.MultilineText,
+                MaxLength = 16384,
+            };
+            var binding = new GuiNodePropertyBinding<string>(
+                _session, descriptor, GuiFieldTarget(node), get, set, commandName);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                MultilineHeight = 96f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
         private void IntField(string label, string key, GuiNodeData node,
             Func<int> get, Action<int> set, int min = int.MinValue, int max = int.MaxValue)
         {
-            int beforeWidget = get();
-            int value = beforeWidget;
-            FieldLabel(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            string id = "##" + key + "_" + node.GetHashCode();
-            if (ImGuiNET.ImGui.DragInt(id, ref value, 1f, min, max))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(value);
-                _session.NotifyProperties();
-            }
-            TrackEdit(key + ":" + node.GetHashCode(), beforeWidget, get(), set, "修改 " + label);
+                Key = "gui." + key,
+                Label = label,
+                ValueType = typeof(int),
+                Kind = PropertyFieldKind.Int,
+                Min = min,
+                Max = max,
+                Step = 1,
+            };
+            var binding = new GuiNodePropertyBinding<int>(
+                _session, descriptor, GuiFieldTarget(node), get, set, "修改 " + label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 1,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
         private void FloatField(string label, string key, GuiNodeData node,
             Func<float> get, Action<float> set)
         {
-            float beforeWidget = get();
-            float value = beforeWidget;
-            FieldLabel(label);
-            ImGuiNET.ImGui.SetNextItemWidth(-1f);
-            string id = "##" + key + "_" + node.GetHashCode();
-            if (ImGuiNET.ImGui.DragFloat(id, ref value, 0.1f, 0f, 400f))
+            var descriptor = new PropertyFieldDescriptor
             {
-                set(value);
-                _session.NotifyProperties();
-            }
-            TrackEdit(key + ":" + node.GetHashCode(), beforeWidget, get(), set, "修改 " + label);
+                Key = "gui." + key,
+                Label = label,
+                ValueType = typeof(float),
+                Kind = PropertyFieldKind.Float,
+                Min = 0,
+                Max = 400,
+                Step = 0.1,
+            };
+            var binding = new GuiNodePropertyBinding<float>(
+                _session, descriptor, GuiFieldTarget(node), get, set, "修改 " + label);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                NumericMode = NumericFieldMode.Drag,
+                NumericStepOverride = 0.1,
+                FormatOverride = "%.3f",
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
         private void BoolField(string label, string key, GuiNodeData node, Func<bool> get, Action<bool> set)
         {
-            bool value = get();
-            FieldLabel(label);
-            string id = "##" + key + "_" + node.GetHashCode();
-            if (ImGuiNET.ImGui.Checkbox(id, ref value))
+            var descriptor = new PropertyFieldDescriptor
             {
-                bool before = get();
-                _session.Commands.Execute(new GuiValueCommand<bool>("修改 " + label, before, value, set));
-                _session.NotifyProperties();
-            }
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled(value ? "是" : "否");
+                Key = "gui." + key,
+                Label = label,
+                ValueType = typeof(bool),
+                Kind = PropertyFieldKind.Bool,
+            };
+            var binding = new GuiNodePropertyBinding<bool>(
+                _session, descriptor, GuiFieldTarget(node), get, set, "修改 " + label,
+                commitPolicy: FieldCommitPolicy.ExecuteImmediate);
+            _propertyFields.Draw(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.MutedStacked,
+                ShowBoolYesNoSuffix = true,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGuiNET.ImGui.Spacing();
         }
 
