@@ -57,7 +57,7 @@
 
 ### 变更
 
-- **编辑器通用属性编辑组件化（Inspector/EngineSettings/PPEF 完成）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings/ScriptField/PPEF Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用/脚本字段（旧 6 类）/RenderLayer/Quaternion/容器/嵌套、引擎设置通用属性行与后处理/PPEF 参数值列全部改走共享组件，旧 Inspector 属性分支与 PPEF 类型 switch 已删除；容器增删/元素/Nested 成员仍各生成一条顶层撤销。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent`、`EngineSettingsApplier` 或 `PpefEffect.SetParameter`。GUI/粒子/Canvas/Graph/Theme/Track/Anim 面板暂保留旧分支。
+- **编辑器通用属性编辑组件化（Inspector/EngineSettings/PPEF/Canvas 字段完成）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings/ScriptField/PPEF/Canvas Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用/脚本字段（旧 6 类）/RenderLayer/Quaternion/容器/嵌套、引擎设置通用属性行、后处理/PPEF 参数值列与 Canvas 标量/向量/矩形全部改走共享组件，旧 Inspector 属性分支与 PPEF 类型 switch 已删除；容器增删/元素/Nested 成员仍各生成一条顶层撤销，Canvas 连续拖拽一次手势一份资产快照。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent`、`EngineSettingsApplier`、`PpefEffect.SetParameter` 或 `CanvasEditSession`。GUI/粒子/Canvas 其余专用行/Graph/Theme/Track/Anim 面板暂保留旧分支。
 - 脚本采用 C# 可见性与真实引擎类型直连通路；旧 `SE` 包装门面与 `ScriptBehaviour.StateMachine` 属性移除，状态机通过 `Get<AnimationStateMachineComponent>()` 访问。
 - `VideoPlayer` 改为抽象基类且不再注册为可添加组件；场景统一使用 `[UniqueComponent]` 的 `MediaPlayer`。
 - `build-info.json` 记录 `enabledModules`、`excludedModules`、`moduleCatalogVersion`；模块清单版本升到 `4`，构建缓存签名随之更新。
