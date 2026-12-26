@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -737,8 +737,40 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TableNextColumn();
             ImGuiNET.ImGui.TextDisabled(label);
             ImGuiNET.ImGui.TableNextColumn();
-            ImGuiNET.ImGui.SetNextItemWidth(_propertyValueWidth);
-            if (ImGuiNET.ImGui.Combo(id, ref index, items, items.Length)) apply(index);
+            var choices = new List<PropertyChoice>(items.Length);
+            for (int i = 0; i < items.Length; i++)
+                choices.Add(new PropertyChoice(
+                    i.ToString(System.Globalization.CultureInfo.InvariantCulture), items[i]));
+            int current = Math.Clamp(index, 0, Math.Max(0, items.Length - 1));
+            var descriptor = new PropertyFieldDescriptor
+            {
+                Key = "post." + id.TrimStart('#'),
+                Label = label,
+                ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice,
+                Choices = choices,
+            };
+            var binding = new DelegatePropertyBinding<string>(
+                descriptor,
+                () => current.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                v =>
+                {
+                    if (!int.TryParse(v, System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture, out int selected)
+                        || selected < 0 || selected >= items.Length)
+                        return;
+                    current = selected;
+                    apply(selected);
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Post/" + id.TrimStart('#'));
+            _propertyFields.DrawValueOnly(binding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = _propertyValueWidth,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
         }
 
         private void DrawColorProperty(string label, string id, XnaColor color, Action<XnaColor> apply)

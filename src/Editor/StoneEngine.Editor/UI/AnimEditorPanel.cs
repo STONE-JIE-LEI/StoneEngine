@@ -386,14 +386,37 @@ namespace StoneEngine.Editor.UI
             ImGui.TextDisabled($"帧 {(_clip?.FrameCount == 0 ? "-" : (_player.FrameIndex + 1).ToString())}/{_clip?.FrameCount ?? 0}");
 
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(120f);
-            int loopSel = (int)_def.LoopMode;
             var loopNames = Enum.GetNames(typeof(AnimationLoopMode));
-            if (ImGui.Combo("##anim_loop", ref loopSel, loopNames, loopNames.Length))
+            var loopChoices = new List<PropertyChoice>(loopNames.Length);
+            for (int i = 0; i < loopNames.Length; i++)
+                loopChoices.Add(new PropertyChoice(
+                    i.ToString(System.Globalization.CultureInfo.InvariantCulture), loopNames[i]));
+            var loopDesc = new PropertyFieldDescriptor
             {
-                _def.LoopMode = (AnimationLoopMode)loopSel;
-                MarkDirty();
-            }
+                Key = "anim.loop", Label = "循环", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = loopChoices,
+            };
+            var loopBinding = new DelegatePropertyBinding<string>(
+                loopDesc,
+                () => ((int)_def.LoopMode).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                v =>
+                {
+                    if (!int.TryParse(v, System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture, out int selected)
+                        || selected < 0 || selected >= loopNames.Length)
+                        return;
+                    _def.LoopMode = (AnimationLoopMode)selected;
+                    MarkDirty();
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: "Anim/loop");
+            _propertyFields.Draw(loopBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 120f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
 
             ImGui.SameLine();
             var speedDesc = new PropertyFieldDescriptor
@@ -632,14 +655,37 @@ namespace StoneEngine.Editor.UI
                                  $"轨道时长：{track.Duration:0.###}s\n回绕：{track.WrapMode}");
             }
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(90f);
-            int wrapSel = (int)track.WrapMode;
             var wrapNames = Enum.GetNames(typeof(TrackWrapMode));
-            if (ImGui.Combo("##wrap", ref wrapSel, wrapNames, wrapNames.Length))
+            var wrapChoices = new List<PropertyChoice>(wrapNames.Length);
+            for (int i = 0; i < wrapNames.Length; i++)
+                wrapChoices.Add(new PropertyChoice(
+                    i.ToString(System.Globalization.CultureInfo.InvariantCulture), wrapNames[i]));
+            var wrapDesc = new PropertyFieldDescriptor
             {
-                track.WrapMode = (TrackWrapMode)wrapSel;
-                MarkDirty();
-            }
+                Key = "anim.wrap", Label = "回绕", ValueType = typeof(string),
+                Kind = PropertyFieldKind.Choice, Choices = wrapChoices,
+            };
+            var wrapBinding = new DelegatePropertyBinding<string>(
+                wrapDesc,
+                () => ((int)track.WrapMode).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                v =>
+                {
+                    if (!int.TryParse(v, System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture, out int selected)
+                        || selected < 0 || selected >= wrapNames.Length)
+                        return;
+                    track.WrapMode = (TrackWrapMode)selected;
+                    MarkDirty();
+                },
+                commitPolicy: FieldCommitPolicy.DraftOnly,
+                stateTargetKey: $"Anim/track/{index}/wrap");
+            _propertyFields.Draw(wrapBinding, new PropertyFieldOptions
+            {
+                RowStyle = FieldRowStyle.TableRowValueOnly,
+                ExplicitControlWidth = 90f,
+                ShowClearButton = false,
+                ShowRevertOverrideButton = false,
+            });
             ImGui.SameLine();
             if (ImGui.Button("删除轨道", new Vector2(80f, 0f)))
             {
