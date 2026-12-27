@@ -205,3 +205,6 @@ $env:STONE_PICK_AUTOCLICK_ROW='3'      # 点第 4 行（用户截图里的 table
 - 自动点击覆盖的是真实 ImGui 输入队列、真实 `Selectable` 命中/ActiveId、真实 `ChooseSelectionPickerHit → SelectNode`；
   唯一替代的是物理鼠标（取证环境系统输入授权不可用）；
 - 点面板外第一下只收起列表、不穿透选场景节点（`pickerOpen` 期间视口拾取抑制）；这是有意的防穿透行为。
+
+> 后续（2026-12-27）：节点包围盒改为随节点旋转变化（选中框/拾取 AABB）；见
+> [41-editor-rotated-node-aabb.md](41-editor-rotated-node-aabb.md)。

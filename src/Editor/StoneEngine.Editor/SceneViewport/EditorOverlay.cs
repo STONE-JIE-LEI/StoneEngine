@@ -388,17 +388,18 @@ namespace StoneEngine.Editor.SceneViewport
             var transform = selected.Transform;
             if (transform == null) return;
 
-            Vector2 center = transform.GetWorldPosition2D();
-            Vector2 half = new Vector2(24f, 24f);
+            // 默认标记方框也走节点世界矩阵（含旋转）→ 无 Sprite/无本地包围盒的节点旋转 45° 时 AABB 同样变化。
+            WorldAabb marker = NodeWorldBounds.FallbackMarker(selected);
+            Vector2 center = marker.Center;
+            Vector2 half = marker.Half;
             var sprite = selected.Components.Get<Sprite>();
-            if (sprite != null)
+            if (sprite != null && NodeWorldBounds.TryGetSpriteAabb(selected, sprite, out WorldAabb spriteAabb))
             {
-                center += sprite.Position;
-                // 用逻辑绘制尺寸（SizeMode/SizeAbsolute），不能用贴图 SourceSize：
-                // 几何节点贴图是 8× 高分辨率，SourceSize 会让选中框比实际大 8 倍。
-                var size = sprite.LocalDrawSize;
-                var worldScale = sprite.WorldScale;   // 含 Transform 缩放与 Sprite.Scale，与渲染一致
-                half = new Vector2(Math.Max(8f, size.Width * Math.Abs(worldScale.X) * 0.5f), Math.Max(8f, size.Height * Math.Abs(worldScale.Y) * 0.5f));
+                // ★ 旋转纳入包围盒：逻辑绘制矩形按 Pivot/Sprite.Position/Sprite.Rotation/Sprite.Scale 与
+                //   节点世界旋转/缩放变换四角后取 AABB；不能用未旋转的 half（旋转后四角变化，AABB 随之变化）。
+                //   仍用 LocalDrawSize（SizeMode/SizeAbsolute），不能用贴图 SourceSize（8× 贴图会放大 8 倍）。
+                center = spriteAabb.Center;
+                half = spriteAabb.Half;
             }
             // ★ 碰撞体调试轮廓：TileMapCollision2D 的产物是**运行期节点**（不进文档层级面板），
             //   所以在这里直接把它生成的所有碰撞体画出来 —— 这是"单独调试碰撞"的入口。
@@ -497,11 +498,10 @@ namespace StoneEngine.Editor.SceneViewport
                 // ★ 与拾取同源、但用**内容轮廓**：TileMap 是功能性特殊节点，选中框必须贴合"实际有瓦片的区域"，
                 //   否则整张网格里成片空白会让框看起来比内容大得多（用户明确要求）。
                 //   （否则选中框只有原点周围 48×48，看不出"整张地图被选中了"）
-                var nodeScale = transform.GetWorldScale2D();
-                float sx = Math.Abs(nodeScale.X), sy = Math.Abs(nodeScale.Y);
-                center = new Vector2(transform.GetWorldPosition2D().X + (bounds.X + bounds.Width * 0.5f) * sx,
-                                     transform.GetWorldPosition2D().Y + (bounds.Y + bounds.Height * 0.5f) * sy);
-                half = new Vector2(Math.Max(8f, bounds.Width * sx * 0.5f), Math.Max(8f, bounds.Height * sy * 0.5f));
+                // 本地内容包围盒 → 节点世界矩阵（含旋转/缩放/父级）四角的世界 AABB。
+                WorldAabb contentAabb = NodeWorldBounds.TransformLocalBounds(transform, bounds);
+                center = contentAabb.Center;
+                half = contentAabb.Half;
             }
             else if (selected.GetComponent<StoneEngine.Skeletal.SkeletonRenderer>() is { } skeletonSel
                      && skeletonSel.TryGetWorldPickBounds(out Vector2 skMin, out Vector2 skMax))
@@ -510,6 +510,8 @@ namespace StoneEngine.Editor.SceneViewport
                 center = (skMin + skMax) * 0.5f;
                 half = new Vector2(Math.Max(8f, (skMax.X - skMin.X) * 0.5f), Math.Max(8f, (skMax.Y - skMin.Y) * 0.5f));
             }
+            half = new Vector2(Math.Max(NodeWorldBounds.SelectionMinHalf, half.X),
+                               Math.Max(NodeWorldBounds.SelectionMinHalf, half.Y));
 
             using var g = DebugDraw.World(sb, cam);
             var min = center - half;

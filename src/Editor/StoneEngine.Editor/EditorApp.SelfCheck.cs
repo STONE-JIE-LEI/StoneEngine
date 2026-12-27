@@ -8326,6 +8326,8 @@ public sealed partial class EditorApp : EngineGame
 			// 4.6AN：选择顺序（图层 → 对象 Order，与层级无关）+ 选择穿透状态机（真实节点/相机/拾取器）。
 			// ★ 放在给 TrackEditorProbe 配纹理/缩放之前：本测试会触发场景重建，避免把后面刚配好的预览纹理状态冲掉。
 			SelfCheckSelectionPick();
+			// 4.6AO：旋转纳入节点包围盒 —— 真实 Sprite 的 0°/90°/45° AABB 变化 + 旋转后 AABB 内/外拾取。
+			SelfCheckRotatedNodeBounds();
 
 			// 给实况 Sprite 一个 1×1 白纹理：预览相机/批次绘制走真实纹理路径
 			Node? liveProbe = Scene.EnumerateAllNodesRecursive(EditScene)

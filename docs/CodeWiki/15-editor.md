@@ -575,6 +575,9 @@ ImGui.EndChild();
 - 选中框与拾取统一用 `Sprite.LocalDrawSize`（Absolute/Relative 取逻辑尺寸，None 取源尺寸）再乘
   `Sprite.WorldScale`（含 Transform 与 Sprite.Scale），不再用 `SourceSize`（贴图原始尺寸）——
   否则 8× 贴图会把选中框/拾取范围放大 8 倍，与画面不匹配。
+  **2026-12-27 起**：`LocalDrawSize × WorldScale` 的矩形再按 `Pivot`/`Sprite.Position`/`Sprite.Rotation` 与
+  节点世界旋转/缩放变换四角，取世界 **AABB**（`NodeWorldBounds`）；节点旋转时选中框/拾取范围随之变化，详见
+  [41-editor-rotated-node-aabb.md](41-editor-rotated-node-aabb.md)。
 - **旧几何节点迁移**：早期 1× 贴图 + `SizeMode=None` + 默认 PointClamp 放大到数倍会出现大块阶梯。
   `ReloadScene` 装配前会识别 `TextureName=EngineContent/Shapes/<preset>` 的 Sprite：缺失时补
   `TextureFilter=Linear`；`SizeMode=None` 时改为 `Absolute` + 原逻辑尺寸（显式其他模式不覆盖），
@@ -1496,3 +1499,18 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   A(Background/500)、B(Default/2)、C=子节点(Default/9999) 的倒序 `C<B<A` / 正序 `A<B<C`、父子层级无关，
   以及选择穿透关/开/点行选中状态机）；`--panel=selection-picker` + `STONE_SELECTION_PROBE_ORDER=asc`
   实帧截图见 [40-editor-selection-order-penetration.md](40-editor-selection-order-penetration.md)。
+
+### 节点包围盒纳入旋转（AABB，2026-12-27）
+
+- **统一算法**：新增 `SceneViewport/NodeWorldBounds.cs`（`WorldAabb` / `TransformLocalRect` / `TransformLocalBounds` /
+  `TryGetSpriteAabb` / `ComputeRotatedRectAabb` / `FallbackMarker`）。本地矩形按节点世界矩阵（位置+旋转+缩放+父级）或
+  Sprite 的 `Pivot`/`WorldPosition`/`WorldRotation`/`WorldScale` 变换四角后取世界 AABB。
+- **选中框**：`EditorOverlay.DrawSelection` 的 Sprite、`IWorldBoundsProvider`、无包围盒 48×48 回退标记全部走 AABB
+  （TileMap 保留已旋转的非空瓦片阶梯轮廓；其拾取 AABB 已更新；Skeleton 原本已按世界矩阵取 AABB）。
+- **拾取**：`ScenePicker` 的 Sprite 命中改用旋转后 AABB；`IWorldBoundsProvider` 用旋转后世界 AABB + `World2DToLocal2D`
+  精筛；Screen 画布用节点世界矩阵变换内容四角；旋转后 AABB 外的点不会命中，旋转后 AABB 内的点即使旧未旋转矩形不含它也命中。
+- **内容作用域轮廓**：`GizmoController.DrawContentScopeOutline` 的本地包围盒 → 世界 AABB。
+- **典型数值**：100×40 Sprite @0°=100×40、@90°=40×100、@45°≈98.995×98.995（面积 4000→9800）；非中心 Pivot 随旋转。
+- **验证**：SelfCheck 新增 `4.6AO`（真实 100×40 Sprite 的 AABB 与旋转后拾取；`--smoke=90` → 89 行 / 68 PASS / 0 FAIL）；
+  ConsoleVerify `PF-AABB-01..04`（`PF_*` 94/0）；`ball`（Transform 旋转 45°）修复前后实帧截图见
+  [41-editor-rotated-node-aabb.md](41-editor-rotated-node-aabb.md)。

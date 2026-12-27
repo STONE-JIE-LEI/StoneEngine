@@ -145,16 +145,10 @@ namespace StoneEngine.Editor.SceneViewport
                 if (transform == null) continue;
 
                 Vector2 center = transform.GetWorldPosition2D();
-                Vector2 half = Vector2.Zero;
                 var sprite = node.Components.Get<Sprite>();
-                if (sprite != null)
-                {
-                    center += sprite.Position;
-                    // 与选中框/实际渲染同源：逻辑绘制尺寸 + WorldScale（含 Sprite.Scale）。
-                    var size = sprite.LocalDrawSize;
-                    Vector2 worldScale = sprite.WorldScale;
-                    half = new Vector2(size.Width * Math.Abs(worldScale.X) * 0.5f, size.Height * Math.Abs(worldScale.Y) * 0.5f);
-                }
+                WorldAabb spriteAabb = default;
+                bool spriteHasBounds = sprite != null
+                    && NodeWorldBounds.TryGetSpriteAabb(node, sprite, out spriteAabb);
 
                 bool hit = false;
 
@@ -165,19 +159,19 @@ namespace StoneEngine.Editor.SceneViewport
                     && screenCanvas.Mode == StoneEngine.Rendering.Canvas.CanvasSpaceMode.Screen
                     && screenCanvas.TryGetContentBounds(out var screenLocal))
                 {
-                    Vector2 nodeScreenPos = transform.GetWorldPosition2D();
-                    var screenBounds = new StoneEngine.Core.RectangleF(
-                        nodeScreenPos.X + screenLocal.X, nodeScreenPos.Y + screenLocal.Y,
-                        screenLocal.Width, screenLocal.Height);
+                    // 屏幕模式画布同样按节点世界矩阵（含 Transform 旋转/缩放/父级）变换本地内容四角后取 AABB；
+                    // 旧实现只加节点屏幕位置，旋转/缩放后的画布内容会漏点。
+                    WorldAabb screenAabb = NodeWorldBounds.TransformLocalBounds(transform, screenLocal);
                     // 只判包围盒、不再做"图元级"二次过滤：
                     // 画布是一整块内容区，点图元之间的空白也应该能选中节点
                     // （World 模式对 TileMap 做精确过滤是为了"置空格子不吃点击"，画布不适用）。
-                    hit = screenBounds.Contains(screenPos.X, screenPos.Y);
+                    hit = screenAabb.Contains(screenPos);
                 }
-                else if (half != Vector2.Zero)
+                else if (spriteHasBounds)
                 {
-                    hit = world.X >= center.X - half.X && world.X <= center.X + half.X &&
-                          world.Y >= center.Y - half.Y && world.Y <= center.Y + half.Y;
+                    // Sprite 世界 AABB：已含 Pivot / Sprite.Position / Sprite.Rotation / Sprite.Scale 与节点旋转缩放；
+                    // 节点旋转时四角随旋转变化，AABB 随之膨胀/收缩（不再用未旋转的 axis-aligned half）。
+                    hit = spriteAabb.Contains(world);
                 }
                 // ★ 没有 Sprite 但"视觉上占一大片"的节点（TileMap 等）：用节点自己报的世界包围盒。
                 //   否则只剩"到 Transform 原点的距离 ≤ 10px"这条判据 —— 用户必须精确点中原点才能选中整张地图
@@ -185,19 +179,14 @@ namespace StoneEngine.Editor.SceneViewport
                 else if (node is StoneEngine.Core.IWorldBoundsProvider boundsProvider
                          && boundsProvider.GetLocalContentBounds() is { IsEmpty: false } bounds)
                 {
-                    var nodeScale = transform.GetWorldScale2D();
-                    float sx = Math.Abs(nodeScale.X), sy = Math.Abs(nodeScale.Y);
-                    float x0 = center.X + bounds.X * sx;
-                    float y0 = center.Y + bounds.Y * sy;
-                    float x1 = x0 + bounds.Width * sx;
-                    float y1 = y0 + bounds.Height * sy;
-                    hit = world.X >= x0 && world.X <= x1 && world.Y >= y0 && world.Y <= y1;
+                    // 本地内容包围盒 → 经节点世界矩阵（旋转/缩放/父级）四角取世界 AABB；再逆变换到本地点做 TileMap 格子精筛。
+                    WorldAabb contentAabb = NodeWorldBounds.TransformLocalBounds(transform, bounds);
+                    hit = contentAabb.Contains(world);
                     if (hit)
                     {
                         // ★ 精确判据：TileMap 这类节点按"该格是否真的有瓦片"再筛一次
                         //   （包围盒内的置空区域不该吃点击 —— 用户实测反馈）
-                        var localPoint = new Vector2((world.X - center.X) / (sx == 0f ? 1f : sx),
-                                                     (world.Y - center.Y) / (sy == 0f ? 1f : sy));
+                        Vector2 localPoint = transform.World2DToLocal2D(world);
                         hit = boundsProvider.ContainsLocalPoint(localPoint);
                     }
                 }

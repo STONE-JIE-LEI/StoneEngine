@@ -354,10 +354,9 @@ namespace StoneEngine.Rendering.Canvas
         /// <summary>
         /// 节点本地空间的拾取包围盒 = 资产内容包围盒。
         /// <para>
-        /// ⚠ <b>Screen 模式返回空</b>：编辑器拾取链（<c>ScenePicker</c>）按轴对齐的世界坐标换算，
-        /// 不理解 <see cref="CanvasSpaceMode.Screen"/> 的"钉在设计空间"语义，硬算会得到错位包围盒。
-        /// Screen 模式下请用层级面板/检查器选中节点，或进入画布编辑模式后按图元精确拾取
-        /// （<c>CanvasEditController</c> 会用 <c>CanvasViewTransform</c> 正确处理两种模式）。
+        /// ⚠ <b>Screen 模式返回空</b>：通用 <see cref="IWorldBoundsProvider"/> 链路按"本地包围盒 × 节点世界矩阵"
+        /// 计算世界 AABB；Screen 模式的"钉在屏幕空间（不乘相机）"由编辑器 <c>ScenePicker</c> 单独用
+        /// <see cref="TryGetContentBounds"/> + 节点世界矩阵（含旋转/缩放）处理，不经过本方法的通用分支。
         /// </para>
         /// </summary>
         public RectangleF GetLocalPickBounds()

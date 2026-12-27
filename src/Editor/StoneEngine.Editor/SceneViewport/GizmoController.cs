@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -84,15 +84,16 @@ namespace StoneEngine.Editor.SceneViewport
             using var g = DebugDraw.World(sb, cam);
             var color = new Microsoft.Xna.Framework.Color(80, 190, 255, 90);
             Vector2 pos = node.Transform?.GetWorldPosition2D() ?? Vector2.Zero;
-            Vector2 scale = node.Transform?.GetWorldScale2D() ?? Vector2.One;
 
             if (node is StoneEngine.Core.IWorldBoundsProvider provider
                 && provider.GetLocalContentBounds() is { IsEmpty: false } bounds)
             {
-                float w = bounds.Width * Math.Abs(scale.X);
-                float h = bounds.Height * Math.Abs(scale.Y);
+                // 与选中框/拾取同源：本地内容包围盒经节点世界矩阵（含旋转/缩放）取 AABB。
+                WorldAabb aabb = node.Transform != null
+                    ? NodeWorldBounds.TransformLocalBounds(node.Transform, bounds)
+                    : new WorldAabb(new Vector2(bounds.X, bounds.Y), new Vector2(bounds.X + bounds.Width, bounds.Y + bounds.Height));
                 g.DrawRectangle(new StoneEngine.Core.RectangleF(
-                    pos.X + bounds.X * scale.X, pos.Y + bounds.Y * scale.Y, w, h), color, 1f);
+                    aabb.Min.X, aabb.Min.Y, aabb.Size.X, aabb.Size.Y), color, 1f);
                 return;
             }
 

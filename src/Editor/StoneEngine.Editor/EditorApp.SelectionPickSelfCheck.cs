@@ -279,5 +279,115 @@ namespace StoneEngine.Editor
                     break;
             }
         }
+
+        /// <summary>
+        /// 4.6AO 节点旋转进入包围盒计算：真实 Sprite 节点（100×40）在 0°/90°/45° 的世界 AABB 变化；
+        /// 并用真实 ScenePicker 验证「旋转后 AABB 内、未旋转旧包围盒外」的点可命中，AABB 外的点不命中。
+        /// 探针与选中在 finally 还原，不写工程。
+        /// </summary>
+        private void SelfCheckRotatedNodeBounds()
+        {
+            Texture2D? pixel = Sprite.GetPixel();
+            if (pixel == null)
+                throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: Sprite.GetPixel() is null");
+            Guid? savedSelection = SelectedNodeGuid;
+            string name = "RotAabbProbe_" + Guid.NewGuid().ToString("N")[..6];
+            Guid? guid = null;
+            string spriteKey = typeof(Sprite).FullName!;
+            string nodeKey = typeof(Node).FullName!;
+            try
+            {
+                AddNode(null, nodeKey, name);
+                SceneNodeData doc = Document.Root.Children.Last(n => n.Name == name);
+                guid = doc.Guid;
+                if (!AddComponent(doc.Guid, spriteKey))
+                    throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: AddComponent(Sprite) failed");
+                Node live = Scene.EnumerateAllNodesRecursive(EditScene).First(n => n.Guid == doc.Guid);
+                Sprite sprite = live.GetComponent<Sprite>()
+                    ?? throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: Sprite missing");
+                sprite.Texture = pixel;
+                sprite.Scale = new Vector2(100f, 40f);   // 1×1 白像素 → 逻辑绘制 100×40
+                sprite.Position = Vector2.Zero;
+                sprite.Rotation = 0f;
+                sprite.Pivot = new Vector2(0.5f, 0.5f);
+                sprite.Visible = true;
+                sprite.Layer = RenderLayer.Default;
+                sprite.Order = 50000;
+                Vector2 world = new(400f, 300f);
+                live.Transform.Position = new Vector3(world.X, world.Y, 0f);
+
+                void Expect(string label, WorldAabb aabb, float w, float h)
+                {
+                    if (MathF.Abs(aabb.Size.X - w) > 0.05f || MathF.Abs(aabb.Size.Y - h) > 0.05f
+                        || MathF.Abs(aabb.Center.X - world.X) > 0.05f || MathF.Abs(aabb.Center.Y - world.Y) > 0.05f)
+                        throw new InvalidOperationException(
+                            $"[SelfCheck] 4.6AO rotated AABB {label}: got {aabb.Size.X:0.###}×{aabb.Size.Y:0.###} " +
+                            $"center=({aabb.Center.X:0.###},{aabb.Center.Y:0.###}) want {w:0.###}×{h:0.###} center=({world.X},{world.Y})");
+                }
+
+                live.Transform.SetRotation2D(0f);
+                if (!NodeWorldBounds.TryGetSpriteAabb(live, sprite, out WorldAabb aabb0))
+                    throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: no bounds at rotation 0");
+                Expect("0deg", aabb0, 100f, 40f);
+
+                live.Transform.SetRotation2D(MathF.PI / 2f);
+                if (!NodeWorldBounds.TryGetSpriteAabb(live, sprite, out WorldAabb aabb90))
+                    throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: no bounds at rotation 90");
+                Expect("90deg", aabb90, 40f, 100f);
+
+                live.Transform.SetRotation2D(MathF.PI / 4f);
+                if (!NodeWorldBounds.TryGetSpriteAabb(live, sprite, out WorldAabb aabb45))
+                    throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: no bounds at rotation 45");
+                float diag = (100f + 40f) * MathF.Sqrt(2f) * 0.5f;   // ≈98.995
+                Expect("45deg", aabb45, diag, diag);
+                float area0 = aabb0.Size.X * aabb0.Size.Y, area45 = aabb45.Size.X * aabb45.Size.Y,
+                      area90 = aabb90.Size.X * aabb90.Size.Y;
+                if (!(area45 > area0 && area45 > area90 && aabb45.Size.Y > aabb0.Size.Y))
+                    throw new InvalidOperationException(
+                        $"[SelfCheck] 4.6AO rotated AABB area did not grow at 45deg: 0={aabb0.Size} 90={aabb90.Size} 45={aabb45.Size}");
+
+                // --- 真实拾取：转 90° 后，点 (center+19, center+45) 在旋转后 AABB 内（x±20, y±50），
+                //     但在未旋转旧 AABB（x±50, y±20）外。旧逻辑点不中，新逻辑必须命中。
+                Camera2D cam = EditScene!.EditorCamera
+                    ?? throw new InvalidOperationException("[SelfCheck] 4.6AO rotated AABB: no editor camera");
+                Vector2 probeWorld = world + new Vector2(19f, 45f);
+                Vector2 probeScreen = cam.WorldToScreen(probeWorld);
+                Vector2 outsideWorld = world + new Vector2(21f, 45f);   // 旋转后 AABB x half=20 → 外侧
+                Vector2 outsideScreen = cam.WorldToScreen(outsideWorld);
+
+                bool ContainsGuid(IReadOnlyList<ScenePickerHit> hits, Guid g)
+                {
+                    for (int i = 0; i < hits.Count; i++) if (hits[i].Node.Guid == g) return true;
+                    return false;
+                }
+
+                live.Transform.SetRotation2D(MathF.PI / 2f);
+                bool hitRotated = ContainsGuid(ScenePicker.PickAll(EditScene, cam, probeScreen,
+                    SelectionOrderDirection.Descending), doc.Guid);
+                bool hitOutside = ContainsGuid(ScenePicker.PickAll(EditScene, cam, outsideScreen,
+                    SelectionOrderDirection.Descending), doc.Guid);
+                live.Transform.SetRotation2D(0f);
+                bool hitUnrotated = ContainsGuid(ScenePicker.PickAll(EditScene, cam, probeScreen,
+                    SelectionOrderDirection.Descending), doc.Guid);
+                if (!hitRotated || hitOutside || hitUnrotated)
+                    throw new InvalidOperationException(
+                        "[SelfCheck] 4.6AO rotated AABB pick mismatch: " +
+                        $"hitRotated={hitRotated}(want true) hitOutside={hitOutside}(want false) hitUnrotated={hitUnrotated}(want false) " +
+                        $"probe={probeWorld} outside={outsideWorld}");
+
+                Console.WriteLine(
+                    $"[SelfCheck] 4.6AO rotated node AABB PASS: 100x40 @0→100x40, @90→40x100, @45→{aabb45.Size.X:0.##}x{aabb45.Size.Y:0.##}; " +
+                    "pick at (center+19,+45) hits only after rotating AABB (inside rotated AABB, outside old unrotated box)");
+            }
+            finally
+            {
+                if (guid is Guid g && Document?.Root != null
+                    && Scene.EnumerateAllNodesRecursive(EditScene).Any(n => n.Guid == g))
+                {
+                    try { RemoveNode(g); } catch { /* 清理失败不掩盖原始断言 */ }
+                }
+                if (SelectedNodeGuid != savedSelection) SelectNode(savedSelection);
+            }
+        }
     }
 }

@@ -51,6 +51,7 @@ namespace StoneEngine.ConsoleVerify
             RunGuiNodeBinding(C);
             RunInspectorEnhancements(C);
             RunSelectionOrdering(C);
+            RunRotatedNodeBounds(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -895,6 +896,54 @@ namespace StoneEngine.ConsoleVerify
             c(tieAB != 0 && tieBA == -tieAB && tieSameName != 0 && tieSameNameSwapped == -tieSameName,
                 "PF-PICK-03 equal layer/Order falls back deterministically to node name then Guid (no hierarchy key)",
                 $"tieAB={tieAB} tieBA={tieBA} guid={tieSameName}/{tieSameNameSwapped}");
+        }
+
+        /// <summary>
+        /// 2026-12-27：节点旋转纳入包围盒 —— 本地矩形按 Pivot/scale/rotation 变换四角后取世界 AABB。
+        /// 纯数学断言；真实 Sprite + ScenePicker 在 SelfCheck 4.6AO。
+        /// </summary>
+        private static void RunRotatedNodeBounds(CheckFn c)
+        {
+            XnaVector2 center = new(10f, 20f);
+            XnaVector2 pivot = new(0.5f, 0.5f);
+            XnaVector2 scale = XnaVector2.One;
+            var b0 = NodeWorldBounds.ComputeRotatedRectAabb(center, 100f, 40f, pivot, 0f, scale);
+            var b90 = NodeWorldBounds.ComputeRotatedRectAabb(center, 100f, 40f, pivot, MathF.PI / 2f, scale);
+            var b45 = NodeWorldBounds.ComputeRotatedRectAabb(center, 100f, 40f, pivot, MathF.PI / 4f, scale);
+            bool sizes0 = MathF.Abs(b0.Size.X - 100f) < 0.01f && MathF.Abs(b0.Size.Y - 40f) < 0.01f;
+            bool sizes90 = MathF.Abs(b90.Size.X - 40f) < 0.01f && MathF.Abs(b90.Size.Y - 100f) < 0.01f;
+            float diag = (100f + 40f) * MathF.Sqrt(2f) * 0.5f;
+            bool sizes45 = MathF.Abs(b45.Size.X - diag) < 0.01f && MathF.Abs(b45.Size.Y - diag) < 0.01f;
+            bool sameCenter = (b0.Center - center).Length() < 0.01f
+                              && (b90.Center - center).Length() < 0.01f
+                              && (b45.Center - center).Length() < 0.01f;
+            c(sizes0 && sizes90 && sizes45 && sameCenter,
+                "PF-AABB-01 rotation changes AABB: 100x40 @0=100x40, @90=40x100, @45=99x99 with same center",
+                $"0={b0.Size} 90={b90.Size} 45={b45.Size} center={b45.Center}");
+
+            // 非中心 Pivot：锚点位于左上，90° 后矩形绕锚点转到左下 → AABB min=(-30,20) max=(10,120)
+            var tp = NodeWorldBounds.ComputeRotatedRectAabb(new XnaVector2(10f, 20f), 100f, 40f,
+                XnaVector2.Zero, MathF.PI / 2f, scale);
+            bool pivotOk = MathF.Abs(tp.Min.X + 30f) < 0.01f && MathF.Abs(tp.Min.Y - 20f) < 0.01f
+                           && MathF.Abs(tp.Max.X - 10f) < 0.01f && MathF.Abs(tp.Max.Y - 120f) < 0.01f;
+            c(pivotOk, "PF-AABB-02 pivot offset is rotated with the rect (top-left pivot, 90deg)",
+                $"min={tp.Min} max={tp.Max}");
+
+            // 节点世界矩阵版本（含平移+旋转+缩放）：本地 (-50,-20,100,40) 缩放 0.5、旋转 90°、平移到 (5,7) → 世界 AABB 20×50（中心 5,7）
+            Microsoft.Xna.Framework.Matrix world = Microsoft.Xna.Framework.Matrix.CreateScale(0.5f, 0.5f, 1f)
+                           * Microsoft.Xna.Framework.Matrix.CreateRotationZ(MathF.PI / 2f)
+                           * Microsoft.Xna.Framework.Matrix.CreateTranslation(5f, 7f, 0f);
+            var tm = NodeWorldBounds.TransformLocalRect(world, -50f, -20f, 100f, 40f);
+            bool matrixOk = MathF.Abs(tm.Size.X - 20f) < 0.01f && MathF.Abs(tm.Size.Y - 50f) < 0.01f
+                            && MathF.Abs(tm.Center.X - 5f) < 0.01f && MathF.Abs(tm.Center.Y - 7f) < 0.01f;
+            c(matrixOk, "PF-AABB-03 TransformLocalRect applies scale+rotation+translation to local bounds",
+                $"size={tm.Size} center={tm.Center}");
+
+            // 45° AABB 面积必须严格大于 0° 与 90° 的 AABB（旋转后能包住真实四角）；宽高不再等于未旋转尺寸。
+            float area0 = b0.Size.X * b0.Size.Y, area90 = b90.Size.X * b90.Size.Y, area45 = b45.Size.X * b45.Size.Y;
+            c(area45 > area0 && area45 > area90 && MathF.Abs(b45.Size.X - b0.Size.X) > 0.5f,
+                "PF-AABB-04 45deg AABB grows beyond both 0deg and 90deg boxes",
+                $"0={b0.Size} 90={b90.Size} 45={b45.Size} areas={area0}/{area90}/{area45}");
         }
     }
 }
