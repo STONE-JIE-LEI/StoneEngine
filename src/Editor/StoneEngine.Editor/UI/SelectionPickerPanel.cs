@@ -16,9 +16,23 @@ namespace StoneEngine.Editor.UI
         private const float PanelWidth = 330f;
         private const float RowHeight = 29f;
         private const int MaxVisibleRows = 8;
+        private static readonly List<Vector2> SelfCheckRowCenters = new();
+
+        /// <summary>[自检/取证] 最近一帧绘制出的候选行中心（屏幕坐标）；用于模拟真实鼠标点选。</summary>
+        internal static bool TryGetSelfCheckRowCenter(int index, out Vector2 center)
+        {
+            if (index >= 0 && index < SelfCheckRowCenters.Count)
+            {
+                center = SelfCheckRowCenters[index];
+                return true;
+            }
+            center = default;
+            return false;
+        }
 
         public static void Draw(EditorApp app)
         {
+            SelfCheckRowCenters.Clear();
             if (!app.SelectionPickerOpen) return;
             if (app.GuiEditMode || app.IsPlaying)
             {
@@ -74,6 +88,10 @@ namespace StoneEngine.Editor.UI
             posX = Math.Clamp(posX, vp.WorkPos.X + 8f, MathF.Max(vp.WorkPos.X + 8f, vp.WorkPos.X + vp.WorkSize.X - width - 8f));
             posY = Math.Clamp(posY, vp.WorkPos.Y + 8f, MathF.Max(vp.WorkPos.Y + 8f, vp.WorkPos.Y + vp.WorkSize.Y - height - 8f));
 
+            // 打开的这一帧主动获取焦点/置顶：保证候选窗口在真实点击路径里位于最前并接收鼠标，
+            // 而不是只"画在上面"却仍被视口/控制台窗口抢先命中。
+            if (app.SelectionPickerJustOpened)
+                ImGuiNET.ImGui.SetNextWindowFocus();
             ImGuiNET.ImGui.SetNextWindowPos(new Vector2(posX, posY), ImGuiCond.Always);
             ImGuiNET.ImGui.SetNextWindowSize(new Vector2(width, height), ImGuiCond.Always);
 
@@ -90,8 +108,7 @@ namespace StoneEngine.Editor.UI
 
             const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize
                 | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings
-                | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoFocusOnAppearing
-                | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+                | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
             if (ImGuiNET.ImGui.Begin("##selection_picker", ref open, flags))
             {
@@ -188,6 +205,7 @@ namespace StoneEngine.Editor.UI
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Text), nodeName);
                     dl.AddText(new Vector2(rowMax.X - 10f * s - metaW, textY),
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(selected ? EditorUiTheme.AccentHover : EditorUiTheme.TextMuted), meta);
+                    SelfCheckRowCenters.Add(new Vector2(rowMin.X + rowW * 0.5f, rowMin.Y + rowH * 0.5f));
                 }
                 ImGuiNET.ImGui.EndChild();
                 ImGuiNET.ImGui.PopStyleColor();
@@ -197,9 +215,16 @@ namespace StoneEngine.Editor.UI
                 bool justOpened = app.SelectionPickerJustOpened;
                 app.ConsumeSelectionPickerJustOpened();
                 app.NotifySelectionPickerMouseState(ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left));
+                // ★ 不能用 IsWindowHovered(ChildWindows) 判断"点外面"：真实点击候选行时，按下帧
+                //   ImGui 会暂时把 HoveredWindow 吃掉（IsItemHovered=true 但 IsWindowHovered=false），
+                //   旧逻辑就在按下帧把列表关掉，选中永远等不到松开帧 → 表现为"点选项没反应/选不到节点"。
+                //   改为直接以面板外矩形判定：鼠标在面板矩形内（标题/候选行/关闭）就绝不当作点外面。
+                Vector2 outsideMouse = ImGuiNET.ImGui.GetIO().MousePos;
+                bool mouseInsidePanel = outsideMouse.X >= winPos.X && outsideMouse.X < winPos.X + width
+                    && outsideMouse.Y >= winPos.Y && outsideMouse.Y < winPos.Y + height;
                 if (!chooseRequested && !justOpened && !app.SelectionPickerAwaitingRelease
                     && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)
-                    && !ImGuiNET.ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows))
+                    && !mouseInsidePanel)
                 {
                     closeRequested = true;
                 }

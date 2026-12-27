@@ -51,13 +51,14 @@
 | 文件 | 变化 |
 |---|---|
 | `SceneViewport/ScenePicker.cs` | 新增 `SelectionOrderDirection`、`ScenePickerHit`、`PickAll`（单场景/跨场景）与纯比较器 `CompareSelectionKeys`；`Pick` 改为取 `PickAll` 首项；旧重载保留（新增可选 `direction` 参数）。移除 `OrderPathOf` / `NodeOrdering.ComparePaths` 的拾取路径。 |
-| `SceneViewport/EditorViewportController.cs` | `PickRequested` 从 `Action<Vector2>` 扩为 `Action<Vector2, Vector2>`（视口局部拾取坐标 + 窗口屏幕坐标，用于弹窗锚点）。 |
+| `SceneViewport/EditorViewportController.cs` | `PickRequested` 从 `Action<Vector2>` 扩为 `Action<Vector2, Vector2>`（视口局部拾取坐标 + 窗口屏幕坐标，用于弹窗锚点）；`SelectionPickerOpen` 期间跳过视口左键拾取，避免点候选行时底层视口再抢一次拾取。 |
 | `EditorApp.SelectionPick.cs`（新） | 原匿名拾取 lambda 的具名 `HandleViewportPick`；选择穿透状态机：`SelectionPickerOpen/Hits/Anchor/ContextScene/SelectionAtOpen`、`ChooseSelectionPickerHit`、`CloseSelectionPicker`、`ShowSelectionPickerForProbe`；`SelectNode` 开头先收起列表。 |
-| `UI/SelectionPickerPanel.cs`（新） | 鼠标旁候选列表面板：主题化窗体、标题/命中数/排序方向徽标/无边框关闭、行悬停与选中高亮、名称截断、图层+Order 元信息、点行选中、Esc/×/点外/切换场景/外部改选时收起。 |
+| `UI/SelectionPickerPanel.cs`（新） | 鼠标旁候选列表面板：主题化窗体、标题/命中数/排序方向徽标/无边框关闭、行悬停与选中高亮、名称截断、图层+Order 元信息、点行选中、Esc/×/点外/切换场景/外部改选时收起；打开帧 `SetNextWindowFocus` 置前；点外用**面板外矩形**判定（不再依赖 `IsWindowHovered`，见 §40.7）。 |
 | `UI/EditorUi.cs` | `UiFlags.SelectionPenetrate`（默认关）、`UiFlags.SelectionOrder`（默认 `Descending`）；「视图」菜单加「选择穿透」「选择顺序」；`Draw()` 末尾置顶绘制候选面板。 |
 | `Data/EditorProject.cs` + `EditorApp.ProjectOps.cs` | 新字段 `SelectionPenetrate` / `SelectionOrderDirection`，随 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返；旧工程缺省 = false/0。 |
-| `EditorApp.SelfCheck.cs` + `EditorApp.SelectionPickSelfCheck.cs`（新） | 4.6AN 真实节点 + 真实相机回归；4.6AL 旧断言同步为新排序语义。 |
+| `EditorApp.SelfCheck.cs` + `EditorApp.SelectionPickSelfCheck.cs`（新） | 4.6AN 真实节点 + 真实相机回归；4.6AL 旧断言同步为新排序语义；`STONE_PICK_AUTOCLICK` 真实 ImGui 点击链路取证（见 §40.7）。 |
 | `tools/StoneEngine.ConsoleVerify/EditorPropertyFieldTests.cs` | `PF-PICK-01..03` 纯键比较测试。 |
+| `Engine/StoneEngine.ImGui/ImGuiSystem.cs` | 仅新增 `[自检/取证] SelfCheckMouseOverride` 静态覆盖（null = 真实 `Mouse.GetState()`）；用于无真实鼠标环境下走通 ImGui 悬停/按下/松开。 |
 
 ## 40.5 验证
 
@@ -112,8 +113,9 @@ $env:STONE_SELECTION_PROBE_ORDER='asc'
 
 ### 未做
 
-- 未用真实鼠标点选候选行 / Esc / 点外（本会话 Editor 的 CUA 不稳定）；行点击状态机由 SelfCheck
-  `ChooseSelectionPickerHit` 覆盖，弹窗布局/排序由 `--panel=selection-picker --shot` 真实启动截帧覆盖；
+- 未用物理鼠标点选候选行（系统级输入授权超时）；改为用 `ImGuiSystem.SelfCheckMouseOverride` 覆盖鼠标状态，
+  走完整 `ImGui.Selectable` 悬停/按下/松开 → `ChooseSelectionPickerHit` 真实 UI 点击链路（见 §40.7），
+  悬停/按下/松开分别跨至少 2 次真实 ImGui 出帧；
 - 未做节点多选 / 框选——本轮只改变「单次左键的选择顺序」和「重叠区域候选列表」；
 - 命中集合仍沿用旧拾取判据（因此原点 10px 兜底的 Root / MainCameraNode 等也会进入候选，如果它们在该区域）；
   是否需要只保留「可见可渲染节点」可在后续按产品反馈再收窄。
@@ -128,3 +130,78 @@ $env:STONE_SELECTION_PROBE_ORDER='asc'
   去掉方形描边，只在悬停时出现淡底；标题行底部加细分隔线；
 - 选中行（蓝色底 + 左侧 2px 强调条）与悬停行高亮保持；截图已替换为修正后的无遮挡版本
   （`assets/editor-selection/selection-picker-{desc,asc}.png`）。
+
+## 40.7 第二次反馈：点候选项选不到节点（真实点击链路根因与修复）
+
+用户反馈「点列表里的选项选不到具体节点」。为定位，给 `ImGuiSystem` 加了仅取证用的
+`SelfCheckMouseOverride`，并加了 `STONE_PICK_AUTOCLICK=1` + `STONE_PICK_AUTOCLICK_ROW`：
+在真实候选面板上依次喂鼠标（悬停行 → 按下 → 松开，均按真实出帧推进，兼容失焦 10fps 的 `InactiveRepaint`）。
+
+### 根因
+
+旧「点外面关闭」逻辑：
+
+```csharp
+if (!chooseRequested && !justOpened && !awaitingRelease
+    && ImGui.IsMouseClicked(Left)
+    && !ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows))   // ← 错
+    closeRequested = true;
+```
+
+自动点击的按下帧日志：
+
+```text
+[picker-dbg] row=1 hover=True clicked=False itemClicked=True mouse=<890, 508> down=True
+[picker-dbg] outside ... mouseClicked=True mouseDown=True winHovered=False choose=False
+```
+
+即：行的 `IsItemHovered/IsItemClicked` 都是 true，但**按下帧 `IsWindowHovered(ChildWindows)` 为 false**
+（ImGui 在鼠标按下时不会把该窗口当作普通 hover 窗口）。于是旧逻辑在**按下帧**就设置了 `closeRequested`，
+把面板关掉了；而 `ImGui.Selectable` 的点击是在**松开帧**才返回 true，`ChooseSelectionPickerHit` 永远没机会执行。
+表现就是：点选项 → 面板关了/闪烁 → 选中还是旧节点，甚至被底层视口又拾取一次成别的节点。
+
+### 修复
+
+1. **点外判定改为面板外矩形**（`UI/SelectionPickerPanel.cs`）：
+   `mouseInsidePanel = io.MousePos ∈ [winPos, winPos + (width, height))`；
+   鼠标在面板内（标题、徽标、候选行、关闭按钮）时绝不当作「点外面」；只有面板矩形外的左键才关闭。
+2. **选择穿透打开期间禁止视口左键拾取**（`SceneViewport/EditorViewportController.cs`）：
+   `pickerOpen = app.SelectionPickerOpen`，拾取条件追加 `&& !pickerOpen`；避免点候选行时底层视口
+   因上一帧 hover 状态滞后而再发一次 `PickRequested`，重写候选/改选别的节点。点面板外第一下只负责收起列表。
+3. **打开帧置前**：`SelectionPickerJustOpened` 时 `ImGui.SetNextWindowFocus()` 并去掉 `NoFocusOnAppearing`，
+   真实点击路径下候选窗口明确位于最前并接收输入。
+4. 保留 `SelectionPickerAwaitingRelease`：打开列表的那次左键未松开前不判定点外。
+
+### 自动点击验证（修复后）
+
+```powershell
+$env:STONE_PICK_AUTOCLICK='1'          # 走真实 ImGui 悬停/按下/松开；默认点第 2 行（Root）
+$env:STONE_PICK_AUTOCLICK_ROW='3'      # 点第 4 行（用户截图里的 tabletop）
+& $exe "--project=$proj" --select=dir_light --panel=selection-picker --smoke=150
+```
+
+结果（`.temp/property-fields/picker-autoclick-fixed-row1.log` / `-row3.log`）：
+
+```text
+# 行 1：Root（Default / 0）
+[取证] picker-autoclick: hover row1 center=(890,509) expected=Root[Default/0]
+[取证] picker-autoclick: mouse down
+[取证] picker-autoclick: mouse up
+[取证] picker-autoclick PASS: open=False selected=ca31ff9b-... expected=ca31ff9b-...
+# 行 3：tabletop（Background / 1）——用户截图里的目标行
+[取证] picker-autoclick: hover row3 center=(890,567) expected=tabletop[Background/1]
+[取证] picker-autoclick: mouse down
+[取证] picker-autoclick: mouse up
+[取证] picker-autoclick PASS: open=False selected=1f28506c-... expected=1f28506c-...
+```
+
+修复前同一流程为 `FAIL: open=True/False selected=旧节点`；修复后 `open=False` 且
+`selected == expected`。带 `--shot` 的自动点击后截图（picker 已收起，层级/检查器显示 `tabletop` 已选中）：
+
+![自动点击 tabletop 后：选中与检查器同步](assets/editor-selection/selection-picker-after-click.png)
+
+### 备注
+
+- 自动点击覆盖的是真实 ImGui 输入队列、真实 `Selectable` 命中/ActiveId、真实 `ChooseSelectionPickerHit → SelectNode`；
+  唯一替代的是物理鼠标（取证环境系统输入授权不可用）；
+- 点面板外第一下只收起列表、不穿透选场景节点（`pickerOpen` 期间视口拾取抑制）；这是有意的防穿透行为。

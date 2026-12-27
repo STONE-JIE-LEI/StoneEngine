@@ -79,6 +79,12 @@ namespace StoneEngine.ImGui
         /// <summary>进程启动时的默认 UI 缩放（编辑器按 Windows DPI 设置，CLI 可覆盖）。</summary>
         public static float DefaultUiScale { get; set; } = 1f;
 
+        /// <summary>
+        /// <b>[自检/取证]</b> 组帧时临时覆盖鼠标状态（null = 读真实 <c>Mouse.GetState()</c>）。
+        /// 仅由 Editor 自检/取证显式设置并在结束后清空；用于在无法使用真实鼠标的环境里验证 ImGui 点击链路。
+        /// </summary>
+        public static Microsoft.Xna.Framework.Input.MouseState? SelfCheckMouseOverride { get; set; }
+
         private float _uiScale = Math.Clamp(DefaultUiScale, 0.75f, 3f);
         private float _appliedUiScale = Math.Clamp(DefaultUiScale, 0.75f, 3f);
         private float _styleScaleApplied = 1f;
@@ -744,8 +750,9 @@ namespace StoneEngine.ImGui
 
             // ★ 输入焦点门控：窗口失焦 / 被上层窗口遮挡时把按键类量置零上报（消除输入穿透）。
             //   位置仍喂（避免 ImGui 悬停跳变）；"全部松开"的边沿会让 ImGui 结束拖拽（避免 ActiveId 粘住）。
-            bool inputFocused = _engine.IsInputFocused;
-            var rawMouse = Mouse.GetState();
+            // 自检/取证可临时覆盖鼠标（模拟悬停/按下/松开，验证 ImGui 真实点击链路）；默认读真实输入。
+            bool inputFocused = _engine.IsInputFocused || SelfCheckMouseOverride.HasValue;
+            var rawMouse = SelfCheckMouseOverride ?? Mouse.GetState();
             var mouse = inputFocused ? rawMouse : InputNeutralizer.Neutralize(rawMouse);
             // ★ 位置哨兵化：失效时喂「鼠标离开」位置 ⇒ ImGui 全部 hover/active 失效（消除悬停外观穿透）。
             //   按钮/滚轮逻辑不受影响（AddMouseButtonEvent 只读 _prevMouse 的按键位）。

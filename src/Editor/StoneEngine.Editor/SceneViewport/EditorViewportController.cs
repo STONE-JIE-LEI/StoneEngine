@@ -118,8 +118,11 @@ namespace StoneEngine.Editor.SceneViewport
             bool tileMode = (_app as EditorApp)?.TileEditMode ?? false;
             // 画布内容编辑作用域：左键全归画布（图元/手柄），节点拾取不参与
             bool canvasMode = (_app as EditorApp)?.Scope.IsCanvasContent ?? false;
+            // 选择穿透候选列表打开期间，左键属于该列表：即使鼠标位于视口上方，也不允许底层视口再发起一次拾取
+            // （否则点在候选行上会同时被视口当成"点场景"，重写候选列表/改选成别的节点）。
+            bool pickerOpen = (_app as EditorApp)?.SelectionPickerOpen ?? false;
             bool left = mouse.LeftButton == ButtonState.Pressed;
-            if (allowPick && !wantMouse && left && !_leftPrev && !tileMode && !canvasMode)
+            if (allowPick && !wantMouse && left && !_leftPrev && !tileMode && !canvasMode && !pickerOpen)
             {
                 if (!_leftDragged)
                 {

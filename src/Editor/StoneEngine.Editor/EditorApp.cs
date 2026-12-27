@@ -1192,6 +1192,10 @@ public sealed partial class EditorApp : EngineGame
 			// 图层管理面板取证（--layers-shot）：面板常开，配合 --shot 抓真实帧核对表格列排版
 			// （2026-12-12 新增「Y排序」列后用于视觉回归；正式交互时不生效）。
 			if (_options.LayersShot) Flags.ShowLayerManager = true;
+			// 取证：用覆盖鼠标状态走一遍 ImGui 真实点击链路（悬停候选行 → 按下 → 松开 → 选中）。
+			if (_options.PanelShot == "selection-picker"
+				&& Environment.GetEnvironmentVariable("STONE_PICK_AUTOCLICK") == "1")
+				StepSelectionPickerAutoClick();
 			_frameCount++;
 			if (_options.SmokeFrames > 0 && _frameCount >= _options.SmokeFrames)
 			{

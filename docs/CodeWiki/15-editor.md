@@ -1483,6 +1483,10 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   `SelectionPickerPanel`（标题 + 命中数 + 排序方向 + 关闭；行 = 节点名 + 图层名 + 对象 Order；当前节点高亮；
   行悬停高亮；命中 >8 滚动；靠边翻转）。点行才选中并收起；`Esc`、`×`、点击面板外、
   切换标签/场景、Undo/Redo 等外部改选均收起；单命中仍直接选中。`EditorUi.Draw` 末尾置顶绘制。
+- **真实点击修正（2026-12-27）**：点外判定不再用按下帧不可靠的 `IsWindowHovered(ChildWindows)`，改为「鼠标是否在面板外矩形」；
+  `SelectionPickerOpen` 期间跳过视口左键拾取（避免点候选行时底层视口再抢一次）；打开帧 `SetNextWindowFocus` 置前。
+  新增 `ImGuiSystem.SelfCheckMouseOverride` + `STONE_PICK_AUTOCLICK=1/ROW` 自动点击取证：真实 `Selectable` 悬停/按下/松开
+  路径下，点 `Root` 行与 `tabletop` 行均 `PASS: open=False selected==expected`（修复前会关掉列表但选中不变）。
 - **持久化**：`.smgproj` 新增 `SelectionPenetrate`、`SelectionOrderDirection`（旧工程缺省 = 关 / 倒序），
   经 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返。
 - **事件与坐标**：`EditorViewportController.PickRequested` 现为 `Action<Vector2, Vector2>`（视口局部拾取坐标 +

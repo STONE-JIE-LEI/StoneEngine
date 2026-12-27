@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using StoneEngine.Editor.SceneViewport;
 using StoneEngine.Editor.Scenes;
+using StoneEngine.ImGui;
 using StoneEngine.Nodes;
 using StoneEngine.Rendering;
 using StoneEngine.Rendering.Sprites;
@@ -206,6 +208,75 @@ namespace StoneEngine.Editor
                     }
                 }
                 SelectNode(savedSelection);
+            }
+        }
+
+        private int _pickerAutoClickPhase;
+        private int _pickerAutoClickDrawMark;
+        private Vector2 _pickerAutoClickPoint;
+        private Guid _pickerAutoClickExpected;
+
+        private static MouseState PickerAutoMouse(Vector2 point, bool down)
+            => new MouseState((int)MathF.Round(point.X), (int)MathF.Round(point.Y), 0,
+                down ? Microsoft.Xna.Framework.Input.ButtonState.Pressed : Microsoft.Xna.Framework.Input.ButtonState.Released,
+                Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released,
+                Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released);
+
+        /// <summary>
+        /// 取证（<c>STONE_PICK_AUTOCLICK=1</c>，配合 <c>--panel=selection-picker</c>）：
+        /// 用 <see cref="ImGuiSystem.SelfCheckMouseOverride"/> 依次喂「悬停第 2 行 → 按下 → 松开」，
+        /// 走完整的 ImGui <c>Selectable → ChooseSelectionPickerHit</c> 真实点击链路，验证候选行能选中节点。
+        /// </summary>
+        private void StepSelectionPickerAutoClick()
+        {
+            bool TwoDrawsSinceMark() => RenderedFrameCount >= _pickerAutoClickDrawMark + 2;
+            switch (_pickerAutoClickPhase)
+            {
+                case 0:
+                    if (!SelectionPickerOpen) return;
+                    int row = 1;
+                    if (int.TryParse(Environment.GetEnvironmentVariable("STONE_PICK_AUTOCLICK_ROW"), out int requestedRow))
+                        row = Math.Clamp(requestedRow, 0, Math.Max(0, SelectionPickerHits.Count - 1));
+                    if (SelectionPickerHits.Count < 2)
+                    {
+                        Console.WriteLine("[取证] picker-autoclick: fewer than 2 hits, skip");
+                        _pickerAutoClickPhase = 99;
+                        return;
+                    }
+                    if (!UI.SelectionPickerPanel.TryGetSelfCheckRowCenter(row, out System.Numerics.Vector2 center)) return;
+                    _pickerAutoClickPoint = new Vector2(center.X, center.Y);
+                    _pickerAutoClickExpected = SelectionPickerHits[row].Node.Guid;
+                    ImGuiSystem.SelfCheckMouseOverride = PickerAutoMouse(center, false);
+                    _pickerAutoClickPhase = 1;
+                    _pickerAutoClickDrawMark = RenderedFrameCount;
+                    Console.WriteLine($"[取证] picker-autoclick: hover row{row} center=({center.X:0},{center.Y:0}) " +
+                                      $"expected={SelectionPickerHits[row].Node.Name}[{SelectionPickerHits[row].Layer.Name}/{SelectionPickerHits[row].ObjectOrder}]");
+                    break;
+                case 1:
+                    // 失焦窗口的 Draw 走 InactiveRepaint（约 10fps）：必须按“已出帧数”推进，
+                    // 不能按 Update 帧数，否则覆盖状态会在两次 Draw 之间就被清掉。
+                    if (!TwoDrawsSinceMark()) return;
+                    ImGuiSystem.SelfCheckMouseOverride = PickerAutoMouse(_pickerAutoClickPoint, true);
+                    _pickerAutoClickPhase = 2;
+                    _pickerAutoClickDrawMark = RenderedFrameCount;
+                    Console.WriteLine("[取证] picker-autoclick: mouse down");
+                    break;
+                case 2:
+                    if (!TwoDrawsSinceMark()) return;
+                    ImGuiSystem.SelfCheckMouseOverride = PickerAutoMouse(_pickerAutoClickPoint, false);
+                    _pickerAutoClickPhase = 3;
+                    _pickerAutoClickDrawMark = RenderedFrameCount;
+                    Console.WriteLine("[取证] picker-autoclick: mouse up");
+                    break;
+                case 3:
+                    if (!TwoDrawsSinceMark()) return;
+                    ImGuiSystem.SelfCheckMouseOverride = null;
+                    _pickerAutoClickPhase = 4;
+                    bool ok = !SelectionPickerOpen && SelectedNodeGuid == _pickerAutoClickExpected;
+                    Console.WriteLine($"[取证] picker-autoclick {(ok ? "PASS" : "FAIL")}: open={SelectionPickerOpen} " +
+                                      $"selected={SelectedNodeGuid} expected={_pickerAutoClickExpected}");
+                    if (!ok) Environment.ExitCode = 7;
+                    break;
             }
         }
     }
