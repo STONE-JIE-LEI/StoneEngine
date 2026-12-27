@@ -1,4 +1,4 @@
-using ImGuiNET;
+﻿using ImGuiNET;
 using Microsoft.Xna.Framework;
 using StoneEngine.Editor.UI;
 using StoneEngine.Editor.UI.PropertyEditors;
@@ -139,7 +139,7 @@ namespace StoneEngine.Editor.CanvasEdit
             bool editing = app.Scope.MatchesNode(canvas.Guid);
             if (editing)
             {
-                if (EditorUiKit.FullWidthButton("退出内容编辑（Esc）"))
+                if (EditorUiKit.FullWidthButton("退出内容编辑"))
                     app.ExitCanvasContent(SceneViewport.CanvasScopeExitReason.Api);
             }
             else
@@ -396,7 +396,7 @@ namespace StoneEngine.Editor.CanvasEdit
                         session.CommitEdit("切换图层锁定", () => asset.Layers[target].Locked = next);
                     }
 
-                    if (layer.Shapes.Count == 0) ImGuiNET.ImGui.TextDisabled("（空图层）");
+                    if (layer.Shapes.Count == 0) ImGuiNET.ImGui.TextDisabled("空图层");
 
                     // ★ 编组聚合：按"首个成员出现的位置"把整组作为一棵子树输出，
                     //   组内成员不再在平铺列表里重复出现（否则同一个图元会显示两次）。
@@ -605,11 +605,11 @@ namespace StoneEngine.Editor.CanvasEdit
 
             if (undo.Count == 0 && redo.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（无可撤销操作）");
+                ImGuiNET.ImGui.TextDisabled("无撤销记录");
                 return;
             }
 
-            ImGuiNET.ImGui.TextDisabled($"可撤销 {undo.Count} 条（点条目 = 连续撤销）");
+            ImGuiNET.ImGui.TextDisabled($"可撤销 {undo.Count}");
             const int maxRows = 8;
             int shown = Math.Min(maxRows, undo.Count);
             for (int i = 0; i < shown; i++)
@@ -635,7 +635,7 @@ namespace StoneEngine.Editor.CanvasEdit
             var shape = session.SelectedShape;
             if (shape == null)
             {
-                ImGuiNET.ImGui.TextDisabled("在「图层与图元」里选一个图元，或用上方按钮添加。");
+                ImGuiNET.ImGui.TextDisabled("未选择图元");
                 return;
             }
 
@@ -759,20 +759,20 @@ namespace StoneEngine.Editor.CanvasEdit
                     break;
 
                 case CanvasCurveCommand curve:
-                    ImGuiNET.ImGui.TextDisabled($"途经点 {curve.Points.Length} 个（视口内拖顶点）");
+                    ImGuiNET.ImGui.TextDisabled($"途经点 {curve.Points.Length}");
                     DrawFloat(session, "张力", () => curve.Tension, v => curve.Tension = v, 0.01f, 1f);
                     break;
 
                 case CanvasPolylineCommand polyline:
-                    ImGuiNET.ImGui.TextDisabled($"顶点 {polyline.Points.Length} 个（视口内拖顶点）");
+                    ImGuiNET.ImGui.TextDisabled($"顶点 {polyline.Points.Length}");
                     break;
 
                 case CanvasPolygonCommand polygon:
-                    ImGuiNET.ImGui.TextDisabled($"顶点 {polygon.Points.Length} 个（视口内拖顶点）");
+                    ImGuiNET.ImGui.TextDisabled($"顶点 {polygon.Points.Length}");
                     break;
 
                 case CanvasBezierCommand bezier:
-                    ImGuiNET.ImGui.TextDisabled($"控制点 {bezier.ControlPoints?.Length ?? 0} 个（视口内拖控制点）");
+                    ImGuiNET.ImGui.TextDisabled($"控制点 {bezier.ControlPoints?.Length ?? 0}");
                     break;
 
                 case CanvasSectorCommand sector:
@@ -913,7 +913,7 @@ namespace StoneEngine.Editor.CanvasEdit
                     DrawFloat(session, "线宽", () => polygon.Thickness, v => polygon.Thickness = v, 0.1f, 64f);
                     break;
                 default:
-                    ImGuiNET.ImGui.TextDisabled("（该图元无样式项）");
+                    ImGuiNET.ImGui.TextDisabled("无样式项");
                     break;
             }
         }
@@ -1095,12 +1095,12 @@ namespace StoneEngine.Editor.CanvasEdit
             ImGuiNET.ImGui.SeparatorText("九宫格切分");
             if (ImGuiNET.ImGui.Button("关闭切分面板##nine_close")) _nineSliceOpen = false;
             ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled(string.IsNullOrEmpty(image.TextureName) ? "（无纹理）" : image.TextureName!);
+            ImGuiNET.ImGui.TextDisabled(string.IsNullOrEmpty(image.TextureName) ? "无纹理" : image.TextureName!);
 
             var nine = image.NineSlice;
             int texW = image.Texture?.Width ?? Math.Max(1, (int)MathF.Round(image.Destination.Width));
             int texH = image.Texture?.Height ?? Math.Max(1, (int)MathF.Round(image.Destination.Height));
-            ImGuiNET.ImGui.TextDisabled($"源纹理 {texW}×{texH} px（分割线宽以源像素计）");
+            ImGuiNET.ImGui.TextDisabled($"源纹理 {texW}×{texH}");
 
             // —— 预览 + 拖线 ——
             float maxW = MathF.Max(120f, ImGuiNET.ImGui.GetContentRegionAvail().X);
@@ -1210,7 +1210,7 @@ namespace StoneEngine.Editor.CanvasEdit
         private void DrawNineSliceRule(EditorApp app, CanvasEditSession session, CanvasImageCommand image)
         {
             ImGuiNET.ImGui.SeparatorText("九宫格");
-            ImGuiNET.ImGui.TextDisabled("四边宽度（源纹理像素，0 = 该边不保留）");
+            ImGuiNET.ImGui.TextDisabled("四边宽度");
 
             void DrawEdge(string key)
             {
@@ -1275,7 +1275,7 @@ namespace StoneEngine.Editor.CanvasEdit
             });
 
             var b = image.NineSlice;
-            ImGuiNET.ImGui.TextDisabled($"水平 {b.Horizontal}px · 垂直 {b.Vertical}px（目标 {image.Destination.Width:0}×{image.Destination.Height:0}）");
+            ImGuiNET.ImGui.TextDisabled($"水平 {b.Horizontal}  垂直 {b.Vertical}  目标 {image.Destination.Width:0}×{image.Destination.Height:0}");
 
             float openWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
             if (ImGuiNET.ImGui.Button("自定义切分…", new System.Numerics.Vector2(openWidth, 0f)))
@@ -1340,7 +1340,7 @@ namespace StoneEngine.Editor.CanvasEdit
 
         private void DrawTexturePicker(EditorApp app, CanvasEditSession session, CanvasImageCommand image)
         {
-            var choices = new List<PropertyChoice> { new(string.Empty, "（无纹理）") };
+            var choices = new List<PropertyChoice> { new(string.Empty, "无纹理") };
             var textures = app.Catalog?.Textures;
             if (textures != null)
             {
@@ -1369,7 +1369,7 @@ namespace StoneEngine.Editor.CanvasEdit
             {
                 RowStyle = FieldRowStyle.MutedStacked,
                 ExplicitControlWidth = -1f,
-                EmptyChoiceLabel = "（无纹理）",
+                EmptyChoiceLabel = "无纹理",
                 ShowClearButton = false,
                 ShowRevertOverrideButton = false,
             });
@@ -1433,7 +1433,7 @@ namespace StoneEngine.Editor.CanvasEdit
             CanvasCircleCommand circle => $"r={circle.Radius:0}",
             CanvasEllipseCommand ellipse => $"{ellipse.RadiusX:0}×{ellipse.RadiusY:0}",
             CanvasTextCommand text => text.Text ?? string.Empty,
-            CanvasImageCommand image => image.TextureName ?? "（无纹理）",
+            CanvasImageCommand image => image.TextureName ?? "无纹理",
             CanvasSectorCommand sector => $"r={sector.Radius:0} {sector.SweepAngle:0}°",
             _ => string.Empty,
         };

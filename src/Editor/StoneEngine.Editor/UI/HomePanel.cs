@@ -20,12 +20,12 @@ namespace StoneEngine.Editor.UI
     {
         private readonly EditorApp _app;
 
-        private static readonly NumVec4 HeaderBg = new(0.095f, 0.105f, 0.125f, 1f);
-        private static readonly NumVec4 PanelBg = new(0.085f, 0.095f, 0.115f, 1f);
-        private static readonly NumVec4 TitleText = new(0.96f, 0.97f, 0.99f, 1f);
-        private static readonly NumVec4 MutedText = new(0.60f, 0.65f, 0.74f, 1f);
-        private static readonly NumVec4 AccentText = new(0.45f, 0.72f, 1.0f, 1f);
-        private static readonly NumVec4 ErrorText = new(0.95f, 0.45f, 0.40f, 1f);
+        private static readonly NumVec4 HeaderBg = EditorUiTheme.Surface;
+        private static readonly NumVec4 PanelBg = EditorUiTheme.SurfaceRaised;
+        private static readonly NumVec4 TitleText = EditorUiTheme.Text;
+        private static readonly NumVec4 MutedText = EditorUiTheme.TextMuted;
+        private static readonly NumVec4 AccentText = EditorUiTheme.Accent;
+        private static readonly NumVec4 ErrorText = EditorUiTheme.Danger;
 
         private const float HeaderHeight = 112f;
         private const float FooterHeight = 34f;
@@ -67,7 +67,7 @@ namespace StoneEngine.Editor.UI
 
             ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new NumVec2(0f, 0f));
             ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0f);
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.WindowBg, new NumVec4(0.072f, 0.080f, 0.098f, 1f));
+            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorUiTheme.Surface);
             ImGuiNET.ImGui.SetNextWindowPos(new NumVec2(0f, 0f), ImGuiCond.Always);
             ImGuiNET.ImGui.SetNextWindowSize(display, ImGuiCond.Always);
 
@@ -92,24 +92,16 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.BeginChild("##home_actions", new NumVec2(leftWidth, bodyHeight),
                     ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar);
                 ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, AccentText);
-                ImGuiNET.ImGui.TextUnformatted("快速开始");
+                ImGuiNET.ImGui.TextUnformatted("工程");
                 ImGuiNET.ImGui.PopStyleColor();
                 ImGuiNET.ImGui.Spacing();
                 if (EditorUiKit.PrimaryButton("新建项目"))
                     newRequested = true;
+                EditorUiKit.TopTip("Ctrl+Shift+N");
                 ImGuiNET.ImGui.Spacing();
                 if (EditorUiKit.FullWidthButton("打开项目…"))
                     openRequested = true;
-                ImGuiNET.ImGui.Spacing();
-                ImGuiNET.ImGui.Separator();
-                ImGuiNET.ImGui.Spacing();
-                MutedWrapped("新建项目：三步设置（项目信息、引擎功能模块、确认创建）");
-                MutedWrapped("根目录：选择空文件夹，或输入一个尚不存在的新目录");
-                MutedWrapped("打开项目：选择 .smgproj 工程文件");
-                ImGuiNET.ImGui.Spacing();
-                MutedWrapped("快捷键");
-                MutedWrapped("Ctrl+Shift+N  新建项目");
-                MutedWrapped("Ctrl+O  打开项目");
+                EditorUiKit.TopTip("Ctrl+O");
                 ImGuiNET.ImGui.EndChild();
                 ImGuiNET.ImGui.PopStyleVar();
                 ImGuiNET.ImGui.PopStyleColor();
@@ -157,11 +149,6 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.PopStyleColor();
             ImGuiNET.ImGui.SetWindowFontScale(1.0f);
 
-            ImGuiNET.ImGui.SetCursorPos(new NumVec2(margin, 64f));
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, MutedText);
-            ImGuiNET.ImGui.TextUnformatted("2D 游戏引擎编辑器");
-            ImGuiNET.ImGui.PopStyleColor();
-
             ImGuiNET.ImGui.EndChild();
             ImGuiNET.ImGui.PopStyleColor();
 
@@ -182,7 +169,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TextUnformatted("最近的项目");
             ImGuiNET.ImGui.PopStyleColor();
             ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled($"（{recents.Count}）");
+            ImGuiNET.ImGui.TextDisabled(recents.Count.ToString());
             if (recents.Count > 0)
             {
                 ImGuiNET.ImGui.SameLine();
@@ -194,7 +181,7 @@ namespace StoneEngine.Editor.UI
 
             if (recents.Count == 0)
             {
-                MutedWrapped("还没有最近打开的项目。点击左侧的「新建项目」或「打开项目…」开始。");
+                MutedWrapped("暂无最近项目");
                 return;
             }
 
@@ -227,7 +214,7 @@ namespace StoneEngine.Editor.UI
                 if (missing)
                 {
                     ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ErrorText);
-                    ImGuiNET.ImGui.TextWrapped("文件不存在：" + Ellipsize(filePath, 90));
+                    ImGuiNET.ImGui.TextWrapped(Ellipsize(filePath, 90));
                     ImGuiNET.ImGui.PopStyleColor();
                 }
                 else
@@ -237,9 +224,8 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.PopStyleColor();
                 }
 
-                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, MutedText);
-                ImGuiNET.ImGui.TextUnformatted("上次打开：" + FormatTime(entry.LastOpenedUtc));
-                ImGuiNET.ImGui.PopStyleColor();
+                ImGuiNET.ImGui.TextColored(MutedText, FormatTime(entry.LastOpenedUtc));
+                EditorUiKit.TopTip("上次打开");
                 ImGuiNET.ImGui.SameLine();
                 if (ImGuiNET.ImGui.SmallButton("移除"))
                     removeRecent = filePath;

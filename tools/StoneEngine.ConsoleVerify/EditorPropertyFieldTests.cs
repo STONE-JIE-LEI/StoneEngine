@@ -842,6 +842,18 @@ namespace StoneEngine.ConsoleVerify
               && AssetReferenceField.MatchesSearchFilter(searchCandidate, "界面")
               && !AssetReferenceField.MatchesSearchFilter(searchCandidate, "missing"),
                 "PF-INSP-09 asset picker search matches display/stored/tooltip text");
+
+            string cleanedLabel = ScenePropertyLabel.Clean("质量（千克）");
+            string cleanedTooltip = ScenePropertyLabel.Tooltip("质量（千克）", "已有说明") ?? string.Empty;
+            c(cleanedLabel == "质量" && cleanedTooltip.Contains("千克")
+              && cleanedTooltip.Contains("已有说明"),
+                "PF-INSP-10 inspector labels drop parenthetical descriptions and keep them in tooltip",
+                $"{cleanedLabel} / {cleanedTooltip}");
+            string dashLabel = ScenePropertyLabel.Clean("速度——越高越快");
+            string dashTip = ScenePropertyLabel.Tooltip("速度——越高越快", null) ?? string.Empty;
+            c(dashLabel == "速度" && dashTip.Contains("越高越快"),
+                "PF-INSP-11 em-dash explanations move out of visible labels into tooltip",
+                $"{dashLabel} / {dashTip}");
         }
     }
 }

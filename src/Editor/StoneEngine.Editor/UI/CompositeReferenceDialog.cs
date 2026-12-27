@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using StoneEngine.Editor.Gui;
@@ -167,7 +167,7 @@ namespace StoneEngine.Editor.UI
         private static void DrawStaleGroup(EditorApp app, string template, List<CompositeReferenceIssue> items)
         {
             ImGuiNET.ImGui.TextUnformatted($"覆盖目标失效（模板《{template}》）：{items.Count} 处");
-            ImGuiNET.ImGui.TextDisabled("模板里已没有该控件名：请到实例检查器的「实例覆盖」里改目标或移除。");
+            ImGuiNET.ImGui.TextDisabled("模板中找不到该控件名");
             foreach (CompositeReferenceIssue issue in items.Take(8))
             {
                 ImGuiNET.ImGui.PushID("stale_" + issue.AssetUri + "_" + issue.NodePath + "_" + issue.OverrideTarget);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -247,7 +247,7 @@ namespace StoneEngine.Editor.AI
             {
                 ImGui.Spacing();
                 ImGui.TextDisabled("（还没有打开的 .aifsm 状态机资产）");
-                ImGui.TextWrapped("点上方「新建」创建带 Idle/Chase 示例的状态机，或在「内容」面板双击 .aifsm / 检查器资源下拉的「编辑」按钮打开。");
+                ImGui.TextWrapped("暂无状态机");
                 if (!string.IsNullOrEmpty(_fsmMessage))
                 {
                     ImGui.Spacing();
@@ -409,7 +409,7 @@ namespace StoneEngine.Editor.AI
             }
             if (shownParams == 0)
             {
-                ImGui.TextDisabled("（无参数：可在图侧栏「参数（参数表）」新建）");
+                ImGui.TextDisabled("无参数");
                 usedW = 120f;
             }
             // 非参数黑板键（脚本写入的额外键）：紧凑摘要，最多 6 个

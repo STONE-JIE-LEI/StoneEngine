@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using ImGuiNET;
@@ -77,7 +77,7 @@ namespace StoneEngine.Editor.UI
                 {
                     ImGuiNET.ImGui.TextDisabled("（当前工程没有可编辑的 [Flags] 枚举）");
                     ImGuiNET.ImGui.Spacing();
-                    ImGuiNET.ImGui.TextDisabled("枚举类型来自「组件上标注 [SceneProperty] 的属性」；");
+                    ImGuiNET.ImGui.TextDisabled("枚举类型来自 [SceneProperty]");
                     ImGuiNET.ImGui.TextDisabled("先给场景节点添加带位掩码枚举属性的组件，这里就会出现对应类型。");
                     return;
                 }
@@ -202,7 +202,7 @@ namespace StoneEngine.Editor.UI
 
         private void DrawForm(IReadOnlyList<ScenePropertyFlags.CustomOption> options)
         {
-            ImGuiNET.ImGui.TextDisabled(_editingOriginal == null ? "新建预设" : $"编辑预设「{_editingOriginal}」");
+            ImGuiNET.ImGui.TextDisabled(_editingOriginal == null ? "新建预设" : $"编辑预设 {_editingOriginal}");
             ImGuiNET.ImGui.Spacing();
 
             ImGuiNET.ImGui.SetNextItemWidth(-1f);

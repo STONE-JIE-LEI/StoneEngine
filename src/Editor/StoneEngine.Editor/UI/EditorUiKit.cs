@@ -32,7 +32,7 @@ namespace StoneEngine.Editor.UI
         /// <returns>正文是否展开。</returns>
         public static bool SectionHeader(string label, int count = -1, bool defaultOpen = true)
         {
-            string text = count >= 0 ? $"{label}（{count}）" : label;
+            string text = count >= 0 ? $"{label}  {count}" : label;
             bool open = ImGuiNET.ImGui.CollapsingHeader(text,
                 defaultOpen ? ImGuiNET.ImGuiTreeNodeFlags.DefaultOpen : ImGuiNET.ImGuiTreeNodeFlags.None);
             if (open) ImGuiNET.ImGui.Indent(6f);
@@ -51,9 +51,9 @@ namespace StoneEngine.Editor.UI
         /// <summary>主操作按钮（强调色；一个面板里只应有一个）。</summary>
         public static bool PrimaryButton(string label)
         {
-            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button, new System.Numerics.Vector4(0.24f, 0.47f, 0.78f, 1f));
-            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonHovered, new System.Numerics.Vector4(0.30f, 0.55f, 0.88f, 1f));
-            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonActive, new System.Numerics.Vector4(0.20f, 0.40f, 0.70f, 1f));
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button, EditorUiTheme.Accent);
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonHovered, EditorUiTheme.AccentHover);
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonActive, EditorUiTheme.AccentActive);
             bool clicked = ImGuiNET.ImGui.Button(label, new System.Numerics.Vector2(ImGuiNET.ImGui.GetContentRegionAvail().X, 0f));
             ImGuiNET.ImGui.PopStyleColor(3);
             return clicked;
@@ -62,9 +62,12 @@ namespace StoneEngine.Editor.UI
         /// <summary>危险操作按钮（红；默认尺寸，调用方自行决定位置与二次确认）。</summary>
         public static bool DangerButton(string label)
         {
-            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button, new System.Numerics.Vector4(0.52f, 0.20f, 0.20f, 1f));
-            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonHovered, new System.Numerics.Vector4(0.66f, 0.25f, 0.25f, 1f));
-            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonActive, new System.Numerics.Vector4(0.44f, 0.16f, 0.16f, 1f));
+            var baseColor = new System.Numerics.Vector4(0.42f, 0.20f, 0.23f, 1f);
+            var hoverColor = new System.Numerics.Vector4(0.56f, 0.25f, 0.29f, 1f);
+            var activeColor = new System.Numerics.Vector4(0.34f, 0.15f, 0.18f, 1f);
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button, baseColor);
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonHovered, hoverColor);
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.ButtonActive, activeColor);
             bool clicked = ImGuiNET.ImGui.Button(label);
             ImGuiNET.ImGui.PopStyleColor(3);
             return clicked;
@@ -133,7 +136,9 @@ namespace StoneEngine.Editor.UI
                     int index = start + k;
                     bool highlight = index == selected;
                     if (highlight)
-                        ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button, new System.Numerics.Vector4(0.27f, 0.5f, 0.82f, 0.9f));
+                        ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button,
+                            new System.Numerics.Vector4(EditorUiTheme.Accent.X, EditorUiTheme.Accent.Y,
+                                EditorUiTheme.Accent.Z, 0.9f));
                     if (ImGuiNET.ImGui.Button(labels[index], new System.Numerics.Vector2(width, 0f))) clicked = index;
                     if (highlight) ImGuiNET.ImGui.PopStyleColor();
                 }
@@ -273,9 +278,46 @@ namespace StoneEngine.Editor.UI
                 return;
             }
             var color = ok
-                ? new System.Numerics.Vector4(0.45f, 0.85f, 0.5f, 1f)
-                : new System.Numerics.Vector4(0.95f, 0.72f, 0.35f, 1f);
+                ? EditorUiTheme.Success
+                : EditorUiTheme.Warning;
             ImGuiNET.ImGui.TextColored(color, message);
+        }
+
+        /// <summary>当前控件悬停提示（统一入口；必要说明只放 Tooltip，不占界面正文）。</summary>
+        public static void TopTip(string? text)
+        {
+            if (!string.IsNullOrEmpty(text) && ImGuiNET.ImGui.IsItemHovered())
+                ImGuiNET.ImGui.SetTooltip(text);
+        }
+
+        /// <summary>控件旁的「(?)」悬停说明（HoverTip）。</summary>
+        public static void HoverTip(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            ImGuiNET.ImGui.SameLine();
+            ImGuiNET.ImGui.TextDisabled("(?)");
+            if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetTooltip(text);
+        }
+
+        /// <summary>紧凑工具栏按钮：normal/hover/active 走主题色，选中态使用强调色描边。</summary>
+        public static bool ToolbarButton(string label, bool selected = false, string? tooltip = null)
+        {
+            if (selected) ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.Button, EditorUiTheme.AccentActive);
+            bool clicked = ImGuiNET.ImGui.Button(label);
+            if (selected) ImGuiNET.ImGui.PopStyleColor();
+            TopTip(tooltip);
+            return clicked;
+        }
+
+        /// <summary>统一搜索框（左侧放大镜由占位符代替，避免额外说明文本）。</summary>
+        public static bool SearchBox(string id, ref string query, string hint = "搜索", float width = -1f)
+        {
+            ImGuiNET.ImGui.SetNextItemWidth(width);
+            string edited = query ?? string.Empty;
+            bool changed = ImGuiNET.ImGui.InputTextWithHint(id, hint, ref edited, 128,
+                ImGuiNET.ImGuiInputTextFlags.None);
+            if (changed) query = edited;
+            return changed;
         }
 
         /// <summary>单色底（替代 4 处复制粘贴的棋盘格背景）。</summary>

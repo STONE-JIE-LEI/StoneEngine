@@ -19,6 +19,7 @@ namespace StoneEngine.Editor.UI
         private bool _showInfo = true;
         private bool _showWarning = true;
         private bool _showError = true;
+        private string _filter = string.Empty;
         private int _prevCount;
         /// <summary>当前选中日志条目的序号（0=无选中；选中后可「复制选中」）。</summary>
         private int _selectedSeq;
@@ -57,7 +58,7 @@ namespace StoneEngine.Editor.UI
                     snap.Where(e => Matches(e.Level)).Select(e => $"[{e.NowTime:HH:mm:ss.f}] {e.Message}")));
             }
             ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.Button($"复制选中{( _selectedSeq != 0 ? "" : "（未选中）")}") && _selectedSeq != 0)
+            if (ImGuiNET.ImGui.Button("复制选中") && _selectedSeq != 0)
                 ImGuiNET.ImGui.SetClipboardText(_selectedCopy);
             if (ImGuiNET.ImGui.IsItemHovered())
                 ImGuiNET.ImGui.SetTooltip("右键单击日志条目可快速复制该条；或先单击选中再点此按钮");
@@ -71,6 +72,8 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.Checkbox("警告", ref _showWarning);
             ImGuiNET.ImGui.SameLine();
             ImGuiNET.ImGui.Checkbox("错误", ref _showError);
+            ImGuiNET.ImGui.SameLine(0f, 14f);
+            EditorUiKit.SearchBox("##console_search", ref _filter, "搜索日志", 180f);
             ImGuiNET.ImGui.Separator();
 
             // —— 日志区（子窗口异常安全：BeginChild 必定配对 EndChild）——
@@ -81,6 +84,10 @@ namespace StoneEngine.Editor.UI
                 foreach (var entry in snapshot)
                 {
                     if (!Matches(entry.Level)) continue;
+                    if (!string.IsNullOrWhiteSpace(_filter)
+                        && (entry.Message == null
+                            || entry.Message.IndexOf(_filter.Trim(), StringComparison.OrdinalIgnoreCase) < 0))
+                        continue;
                     var col = ColorOf(entry.Level);
                     ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, col);
                     // 复杂日志（长行/多行/堆栈）自动折行显示

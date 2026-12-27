@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using ImGuiNET;
 
@@ -170,7 +170,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(0.6f, 0.85f, 0.6f, 1f));
                     ImGuiNET.ImGui.TextWrapped(path);
                     ImGuiNET.ImGui.PopStyleColor();
-                    ImGuiNET.ImGui.TextDisabled("提示：点「保存」后才真正生成文件；未保存关闭不会留下空资产");
+                    ImGuiNET.ImGui.TextDisabled("保存后生成文件");
                 }
                 else
                 {

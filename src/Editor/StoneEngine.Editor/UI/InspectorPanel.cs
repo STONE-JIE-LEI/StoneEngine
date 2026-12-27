@@ -82,13 +82,15 @@ namespace StoneEngine.Editor.UI
             if (node == null)
             {
                 // 未选中节点：直接返回（窗口的 End 由方法尾部 finally 兜底，保证异常/正常路径都配对）
-                ImGuiNET.ImGui.TextDisabled("（未选中节点）");
+                ImGuiNET.ImGui.TextDisabled("未选择节点");
                 return;
             }
 
             // —— 节点名 / 启用 ——
             string name = _app.RenameBuffer;
-            bool nameEnter = ImGuiNET.ImGui.InputText("名称", ref name, 128, ImGuiInputTextFlags.EnterReturnsTrue);
+            bool nameEnter = ImGuiNET.ImGui.InputTextWithHint("##node_name", "名称", ref name, 128,
+                ImGuiInputTextFlags.EnterReturnsTrue);
+            EditorUiKit.TopTip("节点名称");
             // 2026-12-22：节点重命名不再只认回车——失焦（点别处/切面板）时也要提交；
             // Enter 与失焦可能同帧都成立，RenameNode 内部 oldName==name 幂等，不会产生双撤销。
             bool nameDeactivated = ImGuiNET.ImGui.IsItemDeactivatedAfterEdit();
@@ -100,25 +102,33 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.Checkbox("启用", ref enabled) && enabled != node.Enabled)
                 _app.SetNodeEnabled(enabled);
 
-            // —— 时间缩放 ——
-            var tsMode = node.TimeScaleMode;
-            var tsModeNames = System.Enum.GetNames(typeof(TimeScaleMode));
-            int tsSel = (int)tsMode;
-            if (ImGuiNET.ImGui.Combo("时间缩放模式", ref tsSel, tsModeNames, tsModeNames.Length))
-                _app.SetNodeTimeScaleMode((TimeScaleMode)tsSel);
-
-            float tsVal = node.TimeScale;
-            if (ImGuiNET.ImGui.DragFloat("时间缩放", ref tsVal, 0.05f, 0f, 10f, "%.2f"))
-                _app.SetNodeTimeScale(tsVal);
-
-            // —— 只读标识（普通节点不可修改，仅展示） ——
+            // 只读标识（普通节点不可修改，仅展示）：与启用同一行，标签不占右侧说明位。
+            ImGuiNET.ImGui.SameLine(0f, 14f);
             ImGuiNET.ImGui.BeginDisabled();
             bool readOnly = node.IsReadOnly;
             ImGuiNET.ImGui.Checkbox("只读", ref readOnly);
             ImGuiNET.ImGui.EndDisabled();
+            EditorUiKit.TopTip("只读节点");
+
+            // —— 时间缩放 ——
+            var tsMode = node.TimeScaleMode;
+            var tsModeNames = System.Enum.GetNames(typeof(TimeScaleMode));
+            int tsSel = (int)tsMode;
+            ImGuiNET.ImGui.TextDisabled("时间缩放");
+            float tsAvail = ImGuiNET.ImGui.GetContentRegionAvail().X;
+            ImGuiNET.ImGui.SetNextItemWidth(MathF.Max(96f, tsAvail * 0.42f));
+            if (ImGuiNET.ImGui.Combo("##ts_mode", ref tsSel, tsModeNames, tsModeNames.Length))
+                _app.SetNodeTimeScaleMode((TimeScaleMode)tsSel);
+            EditorUiKit.TopTip("时间缩放模式");
+            ImGuiNET.ImGui.SameLine(0f, 6f);
+
+            float tsVal = node.TimeScale;
+            ImGuiNET.ImGui.SetNextItemWidth(-1f);
+            if (ImGuiNET.ImGui.DragFloat("##ts_val", ref tsVal, 0.05f, 0f, 10f, "%.2f"))
+                _app.SetNodeTimeScale(tsVal);
+            EditorUiKit.TopTip("时间缩放");
 
             // —— 身份信息（只读） ——
-            ImGuiNET.ImGui.Separator();
             ImGuiNET.ImGui.Separator();
 
             // —— 节点自身的可检查属性 / 操作 / 方法（与组件检查器同一套渲染）——
@@ -132,7 +142,7 @@ namespace StoneEngine.Editor.UI
             //    由模块自查注册（NodeInspectorSections.Register），检查器不硬编码任何节点类型。
             NodeInspectorSections.DrawAll(_app, _app.LiveNodeOf(node.Guid));
 
-            ImGuiNET.ImGui.Text("组件");
+            ImGuiNET.ImGui.SeparatorText("组件");
 
             foreach (var comp in node.Components.ToList())
                 DrawComponent(node, comp);
@@ -199,8 +209,8 @@ namespace StoneEngine.Editor.UI
             if (candidates.Count == 0)
             {
                 ImGuiNET.ImGui.TextDisabled(string.IsNullOrEmpty(_addComponentFilter)
-                    ? "（没有可添加的组件）"
-                    : $"（没有匹配「{_addComponentFilter}」的组件）");
+                    ? "无可用组件"
+                    : $"无匹配组件：{_addComponentFilter}");
                 return;
             }
 
@@ -313,7 +323,9 @@ namespace StoneEngine.Editor.UI
             // 组件头部 Tab：占当前剩余全部宽度；点击整行 → 设为视口编辑焦点（只调度该组件的 Provider）
             ImGuiNET.ImGui.SetNextItemWidth(ImGuiNET.ImGui.GetContentRegionAvail().X);
             // ★ 有实例覆盖的组件默认展开：否则 [覆盖] 标记藏在折叠头里，用户根本发现不了
-            ImGuiTreeNodeFlags compFlags = ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.NoTreePushOnOpen;
+            // 与 Unity / Godot 一致：选中节点后组件默认展开，属性立即可见；可手动折叠。
+            ImGuiTreeNodeFlags compFlags = ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.NoTreePushOnOpen
+                                          | ImGuiTreeNodeFlags.DefaultOpen;
             if (_app.IsSelfCheck) compFlags |= ImGuiTreeNodeFlags.DefaultOpen;
             if (_app.HasTemplateOverrideForHost(node, comp.Type)) compFlags |= ImGuiTreeNodeFlags.DefaultOpen;
             bool open = ImGuiNET.ImGui.TreeNodeEx(displayName, compFlags);
@@ -545,7 +557,7 @@ namespace StoneEngine.Editor.UI
             var live = _app.FindLiveNode(node.Guid);
             if (live == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（场景未装载，无法调用）");
+                ImGuiNET.ImGui.TextDisabled("场景未装载");
                 return;
             }
 
@@ -592,14 +604,14 @@ namespace StoneEngine.Editor.UI
             var behType = StoneEngine.Script.Scripts.BehaviourTypes.FirstOrDefault(t => t.FullName == scriptName);
             if (behType == null)
             {
-                ImGuiNET.ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "（所选脚本未编译/不存在）");
+                ImGuiNET.ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "脚本未编译或不存在");
                 return;
             }
 
             var fields = StoneEngine.Script.ScriptFieldReflection.GetFields(behType);
             if (fields.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（该脚本没有 [ScriptField] 字段）");
+                ImGuiNET.ImGui.TextDisabled("无脚本字段");
                 return;
             }
 
@@ -611,7 +623,7 @@ namespace StoneEngine.Editor.UI
                 if (!ScriptFieldBinding.IsSupported(field))
                 {
                     RowLabel(field.Name);
-                    ImGuiNET.ImGui.TextDisabled($"（暂不支持的字段类型：{field.FieldType.Name}）");
+                    ImGuiNET.ImGui.TextDisabled($"不支持的类型  {field.FieldType.Name}");
                     continue;
                 }
                 var binding = new ScriptFieldBinding(_app, node, scriptName, field);
@@ -851,14 +863,14 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.TextDisabled(string.IsNullOrEmpty(shaderRef)
                     ? "未指定着色器"
-                    : $"着色器 {shaderRef} 未加载（编译产物缺失）");
+                    : $"着色器 {shaderRef} 未加载");
                 return;
             }
 
             var editable = ShaderParameterReflection.Describe(shader).Where(p => p.IsEditable).ToList();
             if (editable.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（该着色器没有可在此编辑的参数）");
+                ImGuiNET.ImGui.TextDisabled("无可编辑参数");
                 return;
             }
 
@@ -883,8 +895,8 @@ namespace StoneEngine.Editor.UI
                         : ReadEffectParamValue(shader, p);
                     object effValue = val ?? DefaultParamValueFor(kind, components);
 
-                    string title = isSet ? p.Name : p.Name + "（未设置）";
-                    if (declRejected) title += $"（声明「{decl}」不相容，已忽略）";
+                    string title = isSet ? p.Name : p.Name + "未设置";
+                    if (declRejected) title += $"已忽略声明  {decl}";
 
                     // ★ 响应式布局：**先算宽度再画**，永不裁剪。
                     //   以前给向量分量设了 `Max(50f, …)` 下限 ⇒ 窄面板里 4 个分量撑爆预留宽度，
@@ -1092,7 +1104,7 @@ namespace StoneEngine.Editor.UI
                     }
                     else
                     {
-                        ImGuiNET.ImGui.TextDisabled("（该参数形态暂不支持在此编辑）");
+                        ImGuiNET.ImGui.TextDisabled("不支持的类型");
                     }
                     break;
                 }
@@ -1158,7 +1170,7 @@ namespace StoneEngine.Editor.UI
         public static string TimerCallbackPreview(string? current,
             IReadOnlyList<StoneEngine.SceneAssets.EventMethodOption> options)
         {
-            if (string.IsNullOrEmpty(current)) return "（选择方法）";
+            if (string.IsNullOrEmpty(current)) return "选择方法";
             foreach (var o in options)
             {
                 if (o == null) continue;
@@ -1589,7 +1601,7 @@ namespace StoneEngine.Editor.UI
             // —— 目标节点（优先 Guid 绑定，路径作可读回退；空 = 自身）——
             var options = new List<(string Path, string Guid, string Label)>
             {
-                (string.Empty, string.Empty, "（自身）"),
+                (string.Empty, string.Empty, "自身"),
             };
             CollectTrackNodePaths(_app.Document?.Root, string.Empty, options);
             string currentGuid = track.TargetNodeGuid ?? string.Empty;
@@ -1613,7 +1625,7 @@ namespace StoneEngine.Editor.UI
             }
             if (!found && (currentPath.Length > 0 || currentGuid.Length > 0))
             {
-                options.Add((currentPath, currentGuid, $"{currentPath}（缺失）"));
+                options.Add((currentPath, currentGuid, $"{currentPath}  缺失"));
                 nodeIndex = options.Count - 1;
             }
             string[] nodeLabels = options.Select(o => o.Label).ToArray();
@@ -1663,7 +1675,7 @@ namespace StoneEngine.Editor.UI
         {
             var keys = track.Keyframes ?? new List<TrackKeyframeSpec>();
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.Text($"关键帧（{keys.Count}）");
+            ImGuiNET.ImGui.Text($"关键帧  {keys.Count}");
 
             if (ImGuiNET.ImGui.Button("+ 关键帧", new Vector2(90f, 0f)))
             {
@@ -1694,7 +1706,7 @@ namespace StoneEngine.Editor.UI
                 {
                     ImGuiNET.ImGui.Separator();
                     RowLabel($"关键帧 {i}");
-                    RowLabel("时间（秒）");
+                    RowLabel("时间");
                     ImGuiNET.ImGui.SetNextItemWidth(90f);
                     float time = kf.Time;
                     if (ImGuiNET.ImGui.DragFloat("##time", ref time, 0.02f, 0f, 600f, "%.3f"))
@@ -1704,7 +1716,7 @@ namespace StoneEngine.Editor.UI
                     {
                         case TrackValueType.Float:
                         {
-                            RowLabel("值（float）");
+                            RowLabel("值");
                             ImGuiNET.ImGui.SetNextItemWidth(140f);
                             float x = kf.X;
                             if (ImGuiNET.ImGui.DragFloat("##value", ref x, 0.01f))
@@ -1713,7 +1725,7 @@ namespace StoneEngine.Editor.UI
                         }
                         case TrackValueType.Vector2:
                         {
-                            RowLabel("值（Vector2）");
+                            RowLabel("值");
                             var v = new Vector2(kf.X, kf.Y);
                             ImGuiNET.ImGui.SetNextItemWidth(220f);
                             if (ImGuiNET.ImGui.DragFloat2("##value2", ref v, 0.01f))
@@ -1722,7 +1734,7 @@ namespace StoneEngine.Editor.UI
                         }
                         case TrackValueType.Vector3:
                         {
-                            RowLabel("值（Vector3）");
+                            RowLabel("值");
                             var v = new Vector3(kf.X, kf.Y, kf.Z);
                             ImGuiNET.ImGui.SetNextItemWidth(270f);
                             if (ImGuiNET.ImGui.DragFloat3("##value3", ref v, 0.01f))
@@ -1731,7 +1743,7 @@ namespace StoneEngine.Editor.UI
                         }
                         case TrackValueType.Vector4:
                         {
-                            RowLabel("值（Vector4）");
+                            RowLabel("值");
                             var v = new Vector4(kf.X, kf.Y, kf.Z, kf.W);
                             ImGuiNET.ImGui.SetNextItemWidth(-1f);
                             if (ImGuiNET.ImGui.DragFloat4("##value4", ref v, 0.01f))
@@ -1740,7 +1752,7 @@ namespace StoneEngine.Editor.UI
                         }
                         default: // Color
                         {
-                            RowLabel("值（Color）");
+                            RowLabel("值");
                             var col = new Vector4(
                                 Math.Clamp(kf.X, 0f, 1f), Math.Clamp(kf.Y, 0f, 1f),
                                 Math.Clamp(kf.Z, 0f, 1f), Math.Clamp(kf.W, 0f, 1f));

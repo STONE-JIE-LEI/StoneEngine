@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -60,7 +60,7 @@ namespace StoneEngine.Editor.AI
             {
                 ImGui.Spacing();
                 ImGui.TextDisabled("（还没有打开的 .ainav 导航网格资产）");
-                ImGui.TextWrapped("点上方「新建」创建空白导航网格（20x12 全可走），或「从场景 TileMap 生成」；也可以在「内容」面板双击 .ainav / 检查器资源下拉的「编辑」按钮打开。");
+                ImGui.TextWrapped("暂无导航网格");
                 if (!string.IsNullOrEmpty(_navMessage))
                 {
                     ImGui.Spacing();
@@ -259,7 +259,7 @@ namespace StoneEngine.Editor.AI
             }
             else
             {
-                ImGui.TextDisabled("A*: 尚未计算（点「计算路径」；默认起点 = 首个可走格中心，终点 = 最后一个可走格中心）");
+                ImGui.TextDisabled("A*: 未计算");
             }
             // 状态行 2：消息 / 网格摘要
             if (!string.IsNullOrEmpty(_navMessage))

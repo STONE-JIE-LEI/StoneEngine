@@ -25,6 +25,7 @@ namespace StoneEngine.Editor.UI
         private static readonly nint _dragPayloadPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(sizeof(int));
 
         private readonly EditorApp _app;
+        private string _search = string.Empty;
 
         public HierarchyPanel(EditorApp app)
         {
@@ -56,9 +57,23 @@ namespace StoneEngine.Editor.UI
                 var workspace = _app.Workspace;
                 if (workspace == null)
                 {
-                    ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.8f, 0.8f, 0.8f, 1f), "（打开或新建工程/场景工作）");
+                    ImGuiNET.ImGui.TextDisabled("未打开场景");
                     return;
                 }
+
+                // 顶部工具行：搜索 + 新建节点；对齐 Unity / Godot 层级面板的常见布局。
+                float toolbarWidth = ImGuiNET.ImGui.GetContentRegionAvail().X;
+                EditorUiKit.SearchBox("##hier_search", ref _search, "搜索节点", MathF.Max(60f, toolbarWidth - 38f));
+                ImGuiNET.ImGui.SameLine(0f, 6f);
+                if (ImGuiNET.ImGui.Button("+", new NumVec2(28f, 0f)))
+                    ImGuiNET.ImGui.OpenPopup("##hier_add_root");
+                EditorUiKit.TopTip("新建节点");
+                if (ImGuiNET.ImGui.BeginPopup("##hier_add_root"))
+                {
+                    NodeAddMenu.DrawItems(_app, null, "Root");
+                    ImGuiNET.ImGui.EndPopup();
+                }
+                ImGuiNET.ImGui.Spacing();
 
                 DrawSceneTree(workspace);
                 ImGuiNET.ImGui.Separator();
@@ -85,17 +100,26 @@ namespace StoneEngine.Editor.UI
             bool disabledView = _app.IsViewRootDisabled;
             if (!focusedView && _app.EditorPreviewLevelScene is { } previewLevel)
             {
-                ImGuiNET.ImGui.TextDisabled($"预览关卡：{previewLevel.Name}");
+                ImGuiNET.ImGui.TextColored(EditorUiTheme.Info, previewLevel.Name);
+                EditorUiKit.TopTip("预览关卡");
+                ImGuiNET.ImGui.SameLine(0f, 8f);
             }
-            ImGuiNET.ImGui.TextDisabled(focusedView
-                ? (disabledView
-                    ? $"场景（当前子场景 · 已禁用装配，共 {sceneCount} 个）"
-                    : $"场景（当前子场景，共 {sceneCount} 个）")
-                : (sceneCount > 1 ? $"场景（组合场景，共 {sceneCount} 个）" : "场景"));
+            ImGuiNET.ImGui.TextDisabled("场景");
+            EditorUiKit.TopTip(focusedView ? "当前子场景" : (sceneCount > 1 ? "组合场景" : "场景"));
+            ImGuiNET.ImGui.SameLine(0f, 5f);
+            ImGuiNET.ImGui.TextColored(EditorUiTheme.TextMuted, sceneCount.ToString());
+            EditorUiKit.TopTip("场景数量");
             if (disabledView)
             {
-                ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.95f, 0.62f, 0.22f, 1f),
-                    "该子场景已被父组合禁用");
+                ImGuiNET.ImGui.SameLine(0f, 8f);
+                ImGuiNET.ImGui.TextColored(EditorUiTheme.Warning, "已禁用");
+                EditorUiKit.TopTip("该子场景已被父组合禁用");
+            }
+            if (workspace.HasUnsavedChanges)
+            {
+                ImGuiNET.ImGui.SameLine(0f, 8f);
+                ImGuiNET.ImGui.TextColored(EditorUiTheme.Warning, $"{workspace.DirtyCount} 未保存");
+                EditorUiKit.TopTip("未保存改动的场景数");
             }
 
             int baseDepth = _app.ViewRoot?.Depth ?? 0;
@@ -139,13 +163,12 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.PopID();
             }
 
-            if (workspace.HasUnsavedChanges)
+            var warnings = _app.SceneGraphWarnings;
+            if (warnings.Count > 0)
             {
-                ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.95f, 0.72f, 0.20f, 1f),
-                    $"• 未保存改动：{workspace.DirtyCount} 个场景");
+                ImGuiNET.ImGui.TextColored(EditorUiTheme.Warning, $"警告 {warnings.Count}");
+                EditorUiKit.TopTip(string.Join("\n", warnings));
             }
-            foreach (var warning in _app.SceneGraphWarnings)
-                ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.90f, 0.55f, 0.35f, 1f), "！ " + warning);
         }
 
         // ==================== 活动场景的节点树 ====================
@@ -153,8 +176,7 @@ namespace StoneEngine.Editor.UI
         private void DrawNodeTree(SceneWorkspace workspace)
         {
             var document = workspace.ActiveDocument;
-            var activeScene = workspace.ActiveNode;
-            ImGuiNET.ImGui.TextDisabled($"节点 · {_app.ViewDisplayLabel(activeScene)}");
+            bool filtering = !string.IsNullOrWhiteSpace(_search);
 
             // —— 根节点 Root（只读容器，不可选中/删除/重命名）——
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(0.5f, 0.5f, 0.5f, 1f));
@@ -166,20 +188,19 @@ namespace StoneEngine.Editor.UI
 
             if (rootOpen)
             {
-                if (ImGuiNET.ImGui.Button("+ 新建节点"))
-                    ImGuiNET.ImGui.OpenPopup("##hier_add_root");
-                if (ImGuiNET.ImGui.BeginPopup("##hier_add_root"))
-                {
-                    NodeAddMenu.DrawItems(_app, null, "Root");
-                    ImGuiNET.ImGui.EndPopup();
-                }
-
-                ImGuiNET.ImGui.Separator();
-
                 // 快照：删除/添加节点会在绘制回调中即时修改 Root.Children，
                 // 直接 foreach 会抛「集合已修改」并跳过 End() → cimgui "Missing End()" 断言
+                int visibleCount = 0;
                 foreach (var node in document.Root.Children.ToList())
+                {
+                    if (filtering && !NodeMatchesFilter(node, _search)) continue;
+                    visibleCount++;
                     DrawNode(node);
+                }
+                if (filtering && visibleCount == 0)
+                {
+                    ImGuiNET.ImGui.TextDisabled("无匹配节点");
+                }
 
                 // —— 空白区落点：拖到列表下方 = 移到根节点末尾（把节点从子层"拖出来"最顺手的方式）——
                 var avail = ImGuiNET.ImGui.GetContentRegionAvail();
@@ -221,9 +242,28 @@ namespace StoneEngine.Editor.UI
             }
         }
 
+        /// <summary>搜索过滤：自身名字命中，或任一后代命中（用于保留路径）。</summary>
+        private static bool NodeMatchesFilter(SceneNodeData node, string query)
+        {
+            if (node == null) return false;
+            if (!string.IsNullOrEmpty(node.Name)
+                && node.Name.IndexOf(query.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (node.Children == null) return false;
+            foreach (SceneNodeData child in node.Children)
+                if (NodeMatchesFilter(child, query)) return true;
+            return false;
+        }
+
         private void DrawNode(SceneNodeData node)
         {
             ImGuiNET.ImGui.PushID(node.Guid.ToString("N"));
+            bool filtering = !string.IsNullOrWhiteSpace(_search);
+            if (filtering && !NodeMatchesFilter(node, _search))
+            {
+                ImGuiNET.ImGui.PopID();
+                return;
+            }
 
             // ★ 图层类型过滤的编辑流程落点：该节点的可渲染组件被其所在图层过滤 ⇒ 置灰 + 不可选中。
             //   对象仍保留在场景与列表中（不隐藏，避免"对象消失"的困惑）；悬停提示说明原因与修复方式。
@@ -255,7 +295,7 @@ namespace StoneEngine.Editor.UI
             {
                 _dragNodeGuid = node.Guid;
                 ImGuiNET.ImGui.SetDragDropPayload(PayloadType, _dragPayloadPtr, sizeof(int));
-                ImGuiNET.ImGui.TextUnformatted($"移动「{node.Name ?? "Node"}」");
+                ImGuiNET.ImGui.TextUnformatted("移动 " + (node.Name ?? "Node"));
                 ImGuiNET.ImGui.EndDragDropSource();
             }
             if (ImGuiNET.ImGui.BeginDragDropTarget())
@@ -315,8 +355,10 @@ namespace StoneEngine.Editor.UI
                 {
                     if (ImGuiNET.ImGui.MenuItem("定位到父场景节点"))
                         _app.LocateReferenceTarget(referenceRoot!);
-                    if (ImGuiNET.ImGui.MenuItem("移除本引用（父场景节点不受影响）"))
+                    if (ImGuiNET.ImGui.MenuItem("移除引用"))
                         _app.RemoveNode(node.Guid);
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("仅移除此引用节点，父场景节点不受影响");
                 }
                 if (instanceRoot != null)
                 {
@@ -326,9 +368,11 @@ namespace StoneEngine.Editor.UI
                         if (templatePath != null) _app.OpenTemplateTab(templatePath, focus: true);
                     }
                     int overrideCount = instanceRoot.TemplateOverrides?.Count ?? 0;
-                    if (ImGuiNET.ImGui.MenuItem($"还原全部覆盖（{overrideCount} 项）", "", false, overrideCount > 0))
+                    if (ImGuiNET.ImGui.MenuItem("还原全部覆盖", "", false, overrideCount > 0))
                         _app.RevertAllTemplateOverrides(instanceRoot.Guid);
-                    if (ImGuiNET.ImGui.MenuItem("拆离实例（与模板脱钩）"))
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip($"还原 {overrideCount} 项覆盖");
+                    if (ImGuiNET.ImGui.MenuItem("拆离实例"))
                         _app.UnpackInstance(instanceRoot.Guid);
                     if (ImGuiNET.ImGui.IsItemHovered())
                         ImGuiNET.ImGui.SetTooltip("把整个实例转成普通节点：保留当前值，之后不再跟随模板更新");
@@ -338,18 +382,16 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Separator();
                 // ★ 叠放次序：列表**越靠下越靠前**（覆盖上面的）。次序值 = 面板位置，重排后自动规整。
                 bool hasSiblings = _app.NodeSiblingCount(node.Guid) > 1;
-                if (ImGuiNET.ImGui.MenuItem("前移一层（更靠前 · 覆盖同级）", "", false, hasSiblings))
+                if (ImGuiNET.ImGui.MenuItem("前移一层", "", false, hasSiblings))
                     _app.MoveNodeOrder(node.Guid, +1);
-                if (ImGuiNET.ImGui.MenuItem("后移一层（更靠后 · 被同级覆盖）", "", false, hasSiblings))
+                if (ImGuiNET.ImGui.MenuItem("后移一层", "", false, hasSiblings))
                     _app.MoveNodeOrder(node.Guid, -1);
                 if (ImGuiNET.ImGui.MenuItem("置于最前", "", false, hasSiblings))
                     _app.MoveNodeOrder(node.Guid, +1, toExtreme: true);
                 if (ImGuiNET.ImGui.MenuItem("置于最后", "", false, hasSiblings))
                     _app.MoveNodeOrder(node.Guid, -1, toExtreme: true);
                 if (ImGuiNET.ImGui.IsItemHovered())
-                    ImGuiNET.ImGui.SetTooltip("层级面板的先后 = 渲染/拾取的叠放次序；\n"
-                        + "子节点永远待在父节点的槽位内（盖不过父节点更靠前的兄弟）。\n"
-                        + "「排序」值会自动跟着规整（0 = 最靠后）。");
+                    ImGuiNET.ImGui.SetTooltip("层级列表越靠下越靠前；子节点始终位于父节点的槽位内");
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("删除节点", "Del"))
                     _app.RemoveNode(node.Guid);
@@ -360,7 +402,10 @@ namespace StoneEngine.Editor.UI
             {
                 // 子节点同样快照，避免右键删除子节点时集合被修改
                 foreach (var child in node.Children.ToList())
+                {
+                    if (filtering && !NodeMatchesFilter(child, _search)) continue;
                     DrawNode(child);
+                }
 
                 ImGuiNET.ImGui.TreePop();
             }

@@ -303,7 +303,7 @@ namespace StoneEngine.Editor.UI
                 SetDesignSize(runtimeW, runtimeH, pushCommand: false);
             }
 
-            FieldLabel("设计尺寸（编辑画布，只读）",
+            FieldLabel("设计尺寸",
                 "等于工程初始窗口大小（WindowWidth/Height；虚拟分辨率=窗口，只读派生）。运行时 UI 按「呈现表面像素」1:1 绘制、永不缩放，根面板铺满整个表面。");
             ImGuiNET.ImGui.TextDisabled($"{runtimeW} × {runtimeH}");
 
@@ -347,7 +347,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.SetNextItemWidth(-1f);
             if (ImGuiNET.ImGui.BeginCombo("##asset_font", string.IsNullOrEmpty(font) ? "（内置字体）" : font))
             {
-                if (ImGuiNET.ImGui.Selectable("（内置字体）###font_builtin", font.Length == 0)) SetAssetFont(string.Empty);
+                if (ImGuiNET.ImGui.Selectable("内置字体###font_builtin", font.Length == 0)) SetAssetFont(string.Empty);
                 foreach (string name in fonts)
                 {
                     bool selected = string.Equals(font, name, StringComparison.OrdinalIgnoreCase);
@@ -360,7 +360,7 @@ namespace StoneEngine.Editor.UI
             GuiTreeAsset? appearanceAsset = _session.Asset;
             if (appearanceAsset != null)
             {
-                FieldLabel("全局字号（0=16）");
+                FieldLabel("全局字号");
                 ImGuiNET.ImGui.SetNextItemWidth(-1f);
                 float fontSize = appearanceAsset.FontSize;
                 float fontSizeBefore = fontSize;
@@ -522,7 +522,7 @@ namespace StoneEngine.Editor.UI
             GuiNodeData? root = _session.Root;
             if (root == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（无根控件）");
+                ImGuiNET.ImGui.TextDisabled("无根控件");
                 return;
             }
             ImGuiNET.ImGui.SetNextItemWidth(-1f);
@@ -730,7 +730,7 @@ namespace StoneEngine.Editor.UI
 
             if (ImGuiNET.ImGui.CollapsingHeader("基础属性##gui_base", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawBaseProperties(node);
-            if (ImGuiNET.ImGui.CollapsingHeader($"类型专属属性（{node.Type}）##gui_type",
+            if (ImGuiNET.ImGui.CollapsingHeader($"类型专属属性##gui_type",
                     ImGuiTreeNodeFlags.DefaultOpen))
                 DrawTypeProperties(node);
             // 组合实例本身不提供事件：组合控件内控件的事件在 .comc 编辑器里绑定（所有实例共享）。
@@ -830,7 +830,7 @@ namespace StoneEngine.Editor.UI
                 IntField("Y", "y", node, () => node.Y, v => node.Y = v);
                 if (GuiControlFactory.IsAutoSized(node.Type))
                 {
-                    ImGuiNET.ImGui.TextDisabled("宽/高：自动（按文本与字体度量）");
+                    ImGuiNET.ImGui.TextDisabled("自动");
                 }
                 else
                 {
@@ -888,7 +888,7 @@ namespace StoneEngine.Editor.UI
                 if (ImGuiNET.ImGui.BeginCombo("##nodefont_" + node.GetHashCode(),
                         string.IsNullOrEmpty(nodeFont) ? "（继承资产默认）" : nodeFont))
                 {
-                    if (ImGuiNET.ImGui.Selectable("（继承资产默认）###nodefont_inherit", nodeFont.Length == 0))
+                    if (ImGuiNET.ImGui.Selectable("继承资产默认###nodefont_inherit", nodeFont.Length == 0))
                         SetNodeFont(node, string.Empty);
                     foreach (string name in nodeFonts)
                     {
@@ -1886,7 +1886,7 @@ namespace StoneEngine.Editor.UI
             {
                 // 该类型不按此属性绘制（只读 override / 无条件自绘）⇒ 只显示说明，不写资产。
                 FieldLabel(def.Label);
-                ImGuiNET.ImGui.TextDisabled("该控件不绘制此属性（只读）");
+                ImGuiNET.ImGui.TextDisabled("只读");
                 ImGuiNET.ImGui.Spacing();
                 return;
             }

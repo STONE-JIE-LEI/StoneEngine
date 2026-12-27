@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -352,7 +352,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.TextWrapped(infoError);
                 ImGuiNET.ImGui.PopStyleColor();
                 ImGuiNET.ImGui.Spacing();
-                ImGuiNET.ImGui.TextDisabled("请点击「上一步」修正项目信息后再创建。");
+                ImGuiNET.ImGui.TextDisabled("请先修正项目信息");
             }
             else
             {
@@ -378,14 +378,14 @@ namespace StoneEngine.Editor.UI
                 ? "  · 可选：" + NewProjectWizardRules.JoinModuleNames(optional)
                 : "  · 可选：未启用任何可选功能模块。");
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.Muted);
-            ImGuiNET.ImGui.TextWrapped("未启用的可选模块不会进入脚本引用与游戏构建输出。创建后如需调整，可在「项目 → 引擎功能模块…」修改。");
+            ImGuiNET.ImGui.TextWrapped("未启用的可选模块不进入脚本引用与构建输出");
             ImGuiNET.ImGui.PopStyleColor();
 
             ImGuiNET.ImGui.Separator();
             if (app.Project != null && app.Tabs.Any(t => t.IsDirty))
             {
                 ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ModuleSelectionUi.WarnColor);
-                ImGuiNET.ImGui.TextWrapped("当前工程有未保存改动：点击「创建项目」时会先询问是否保存；若在询问中取消，则不会创建，也不会改动当前工程与向导设置。");
+                ImGuiNET.ImGui.TextWrapped("当前工程有未保存改动");
                 ImGuiNET.ImGui.PopStyleColor();
             }
             if (app.Project != null)

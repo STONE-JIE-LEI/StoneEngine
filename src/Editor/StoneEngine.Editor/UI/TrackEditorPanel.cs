@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -368,7 +368,7 @@ namespace StoneEngine.Editor.UI
             int h = Math.Max(8, (int)(avail.Y - footer));
             if (!EnsurePreviewTarget(w, h))
             {
-                ImGui.TextDisabled(_status ?? "预览目标创建失败（无 GraphicsDevice / ImGui）");
+                ImGui.TextDisabled(_status ?? "预览不可用");
                 return;
             }
 
@@ -394,7 +394,7 @@ namespace StoneEngine.Editor.UI
                     _pan -= new XnaVector2(io.MouseDelta.X / _zoom, io.MouseDelta.Y / _zoom);
                 }
                 if (ImGui.IsMouseDragging(ImGuiMouseButton.Middle))
-                    ImGui.SetTooltip("中键平移 · 滚轮缩放 · 「适配」回到全貌");
+                    ImGui.SetTooltip("中键平移  滚轮缩放");
             }
 
             ImGui.TextDisabled($"节点预览  {_zoom:0.##}x");
@@ -876,7 +876,7 @@ namespace StoneEngine.Editor.UI
 
             if (string.IsNullOrWhiteSpace(clipName))
             {
-                ImGui.TextDisabled("剪辑专属轨道（未绑定 .anim）");
+                ImGui.TextDisabled("剪辑专属轨道");
                 var candidate = FindSameNameClip(node);
                 if (candidate != null)
                 {
@@ -925,11 +925,11 @@ namespace StoneEngine.Editor.UI
 
             if (clip == null)
             {
-                ImGui.TextDisabled("（剪辑未解析或没有属性轨道）");
+                ImGui.TextDisabled("无属性轨道");
                 return;
             }
 
-            ImGui.TextDisabled($"共 {clip.Tracks.Count} 条剪辑轨道 · 目标固定为当前节点（只读）");
+            ImGui.TextDisabled($"{clip.Tracks.Count} 条轨道");
             for (int i = 0; i < clip.Tracks.Count; i++)
             {
                 var tr = clip.Tracks[i];
@@ -939,7 +939,7 @@ namespace StoneEngine.Editor.UI
                 {
                     if (tr.Keyframes.Count == 0)
                     {
-                        ImGui.TextDisabled("（无关键帧）");
+                        ImGui.TextDisabled("无关键帧");
                     }
                     else
                     {
@@ -1199,7 +1199,7 @@ namespace StoneEngine.Editor.UI
                 bool occupiedTarget = targetsSelf && occupied.Contains(candidate);
                 if (occupiedTarget && candidate != track.Target) continue;
                 targetCandidates.Add(candidate);
-                targetLabels.Add(TargetNames[i] + (occupiedTarget ? "（剪辑占用）" : string.Empty));
+                targetLabels.Add(TargetNames[i] + (occupiedTarget ? "  已占用" : string.Empty));
             }
             int targetIdx = 0;
             for (int i = 0; i < targetCandidates.Count; i++)
@@ -1490,10 +1490,10 @@ namespace StoneEngine.Editor.UI
             ImGui.Text($"关键帧 {_selectedKey}");
             string stateKey = $"Track/{_target?.ToString("N") ?? "none"}/{trackIndex}/key/{_selectedKey}";
 
-            ImGui.TextDisabled("时间（秒）");
+            ImGui.TextDisabled("时间");
             var timeDesc = new PropertyFieldDescriptor
             {
-                Key = "track.keyTime", Label = "时间（秒）", ValueType = typeof(float),
+                Key = "track.keyTime", Label = "时间", ValueType = typeof(float),
                 Kind = PropertyFieldKind.Float, Min = 0, Max = 600, Step = 0.02,
             };
             var timeBinding = new DelegatePropertyBinding<float>(
@@ -1517,7 +1517,7 @@ namespace StoneEngine.Editor.UI
             if (_selectedComponent >= compCount) _selectedComponent = 0;
 
             // 值按完整类型编辑（float / Vector2 / Vector3 / Vector4 / Color），不再拆成 X/Y 选项
-            ImGui.TextDisabled($"值（{TypeLabel(type)}）");
+            ImGui.TextDisabled("值");
             switch (type)
             {
                 case TrackValueType.Float:

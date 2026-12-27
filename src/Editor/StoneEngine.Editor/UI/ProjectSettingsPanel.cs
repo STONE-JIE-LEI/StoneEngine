@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using ImGuiNET;
 using Microsoft.Xna.Framework.Graphics;
@@ -50,14 +50,14 @@ namespace StoneEngine.Editor.UI
             var project = _app.Project;
             if (project == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（未打开工程）");
+                ImGuiNET.ImGui.TextDisabled("未打开工程");
                 return;
             }
 
             var window = project.PlayWindow ??= new GameWindowSettings();
 
             ImGuiNET.ImGui.TextDisabled("入口场景");
-            string entryLabel = string.IsNullOrWhiteSpace(project.EntryScene) ? "（未设置）" : project.EntryScene;
+            string entryLabel = string.IsNullOrWhiteSpace(project.EntryScene) ? "未设置" : project.EntryScene;
             if (ImGuiNET.ImGui.BeginCombo("##entryScene", entryLabel))
             {
                 foreach (string scene in project.Scenes)
@@ -170,10 +170,10 @@ namespace StoneEngine.Editor.UI
             string product = profile.ProductName ?? string.Empty;
             if (ImGuiNET.ImGui.InputText("产品名", ref product, 128)) profile.ProductName = product;
             bool prune = profile.PruneUnusedAssets;
-            if (ImGuiNET.ImGui.Checkbox("裁剪未引用资源（实验性）", ref prune))
+            if (ImGuiNET.ImGui.Checkbox("裁剪未引用资源", ref prune))
                 profile.PruneUnusedAssets = prune;
             bool selfContained = profile.SelfContained;
-            if (ImGuiNET.ImGui.Checkbox("自包含发布（win-x64）", ref selfContained))
+            if (ImGuiNET.ImGui.Checkbox("自包含发布", ref selfContained))
             {
                 profile.SelfContained = selfContained;
                 if (!selfContained)
@@ -193,7 +193,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TextDisabled("输出固定为 exe + gpkg + spak；自包含仅决定 .NET 运行时是否写入 exe。");
 
             string iconPath = profile.IconPath ?? string.Empty;
-            if (ImGuiNET.ImGui.InputText("应用图标（.ico）", ref iconPath, 260))
+            if (ImGuiNET.ImGui.InputText("应用图标", ref iconPath, 260))
                 profile.IconPath = iconPath;
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("选择图标..."))

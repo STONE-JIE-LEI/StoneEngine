@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using ImGuiNET;
 using Microsoft.Xna.Framework;
@@ -619,7 +619,7 @@ namespace StoneEngine.Editor.UI
             if (ImGui.Combo("形状##cg_shape", ref kindIndex, kindLabels, kindLabels.Length))
                 opt = opt with { Shape = (ColliderShapeKind)kindIndex };
             if (!canOutline && ImGui.IsItemHovered())
-                ImGui.SetTooltip("多边形需要「真实轮廓」来源；不可用时选择多边形会降级为矩形");
+                ImGui.SetTooltip("多边形需要真实轮廓");
 
             float padding = opt.Padding;
             ImGui.SetNextItemWidth(160f);
@@ -633,7 +633,7 @@ namespace StoneEngine.Editor.UI
             if (ImGui.SliderInt("Alpha 阈值##cg_alpha", ref threshold, 1, 255))
                 opt = opt with { AlphaThreshold = threshold };
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("alpha > 阈值 视为不透明；阈值越大轮廓越贴合不透明像素（越「瘦」）");
+                ImGui.SetTooltip("alpha 大于阈值视为不透明");
 
             ImGui.BeginDisabled(opt.Source != ColliderShapeSource.Outline);
             float epsilon = opt.RdpEpsilon;
@@ -647,7 +647,7 @@ namespace StoneEngine.Editor.UI
                 opt = opt with { MaxVertices = maxVertices };
             ImGui.EndDisabled();
             if (opt.Source != ColliderShapeSource.Outline && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("仅「真实轮廓」来源有效");
+                ImGui.SetTooltip("仅真实轮廓可用");
 
             ImGui.Spacing();
             bool matchScale = opt.MatchRenderedScale;

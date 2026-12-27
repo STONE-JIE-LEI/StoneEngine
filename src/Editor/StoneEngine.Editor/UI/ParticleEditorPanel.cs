@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -225,7 +225,7 @@ namespace StoneEngine.Editor.UI
             if (liveNode != null)
                 ImGuiNET.ImGui.TextColored(new NumVec4(0.6f, 0.85f, 1f, 1f), liveNode.Name);
             else
-                ImGuiNET.ImGui.TextDisabled("（实况节点不存在）");
+                ImGuiNET.ImGui.TextDisabled("节点未实况");
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.SmallButton("使用选中节点"))
                 _target = _app.SelectedNodeGuid;
@@ -244,7 +244,7 @@ namespace StoneEngine.Editor.UI
             }
 
             ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled($"（{system.EmitterCount} 个发射器 / 存活 {system.ActiveCount}）");
+            ImGuiNET.ImGui.TextDisabled($"发射器 {system.EmitterCount}  存活 {system.ActiveCount}");
             ImGuiNET.ImGui.Separator();
 
             // 切换/关闭目标时，别把上一个系统永远留在暂停态（否则场景里的粒子会莫名静止）。
@@ -348,7 +348,7 @@ namespace StoneEngine.Editor.UI
             var world = ParticleWorld.Instance;
             if (world == null)
             {
-                ImGuiNET.ImGui.TextDisabled("全局粒子系统未初始化（脚本/预览中不可用）");
+                ImGuiNET.ImGui.TextDisabled("粒子系统未初始化");
             }
             else
             {
@@ -382,7 +382,7 @@ namespace StoneEngine.Editor.UI
             }
 
             ParticleEmitterData selectedData = data[Math.Clamp(_selected, 0, data.Count - 1)];
-            ImGuiNET.ImGui.TextUnformatted("预览（选中发射器）");
+            ImGuiNET.ImGui.TextUnformatted("预览");
             ImGuiNET.ImGui.SameLine();
             ImGuiNET.ImGui.TextDisabled($"{DescribeEmitter(selectedData)} · 存活 {_previewSystem.ActiveCount}");
             ImGuiNET.ImGui.SameLine();
@@ -542,7 +542,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.SetTooltip(
                         $"形状 {item.Shape}｜发射率 {item.EmissionRate:0.##}/s｜爆发 {item.BurstCount}\n" +
                         $"寿命 {item.LifeMin:0.##}~{item.LifeMax:0.##}s｜尺寸 {item.StartSizeMin:0.##}→{item.EndSizeMin:0.##}\n" +
-                        $"纹理 {(string.IsNullOrEmpty(item.TextureUri) ? "（默认软圆）" : item.TextureUri)}" +
+                        $"纹理 {(string.IsNullOrEmpty(item.TextureUri) ? "默认软圆" : item.TextureUri)}" +
                         (IsTextureMissing(item.TextureUri) ? "  [!] assets.json 中不存在" : ""));
             }
 
@@ -839,7 +839,7 @@ namespace StoneEngine.Editor.UI
                     x => x.EndColorMax, (x, v) => x.EndColorMax = v);
                 var additiveDesc = new PropertyFieldDescriptor
                 {
-                    Key = "particle.additive", Label = "加色混合（发光）", ValueType = typeof(bool),
+                    Key = "particle.additive", Label = "加色混合", ValueType = typeof(bool),
                     Kind = PropertyFieldKind.Bool,
                 };
                 var additiveBinding = new DelegatePropertyBinding<bool>(
@@ -849,7 +849,7 @@ namespace StoneEngine.Editor.UI
                 _propertyFields.Draw(additiveBinding, new PropertyFieldOptions
                 {
                     RowStyle = FieldRowStyle.TableRowValueOnly,
-                    InlineCheckboxLabel = "加色混合（发光）",
+                    InlineCheckboxLabel = "加色混合",
                     ShowClearButton = false,
                     ShowRevertOverrideButton = false,
                 });
@@ -877,7 +877,7 @@ namespace StoneEngine.Editor.UI
                 changed |= DrawSourceRectRow(d);
             }
 
-            if (ImGuiNET.ImGui.CollapsingHeader("生命周期曲线（按生命 0→1 调制）",
+            if (ImGuiNET.ImGui.CollapsingHeader("生命周期曲线",
                     ImGuiTreeNodeFlags.DefaultOpen))
             {
                 changed |= CurveEditor("尺寸倍率", "##curve_size", 0, d.Lifecycle.SizeMultiplier,
@@ -903,7 +903,7 @@ namespace StoneEngine.Editor.UI
         {
             var textures = _app.Catalog.Textures;
             var known = textures.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
-            var choices = new List<PropertyChoice> { new(string.Empty, "（默认软圆）") };
+            var choices = new List<PropertyChoice> { new(string.Empty, "默认软圆") };
             foreach (var entry in textures)
                 choices.Add(new PropertyChoice(entry.Name, entry.DisplayName));
 
@@ -926,7 +926,7 @@ namespace StoneEngine.Editor.UI
             {
                 RowStyle = FieldRowStyle.InspectorStacked,
                 ExplicitControlWidth = -1f,
-                EmptyChoiceLabel = "（默认软圆）",
+                EmptyChoiceLabel = "默认软圆",
                 ShowClearButton = false,
                 ShowRevertOverrideButton = false,
             });
@@ -979,7 +979,7 @@ namespace StoneEngine.Editor.UI
                               && sepas.Any(s => string.Equals(s.Name, d.AtlasAsset, StringComparison.Ordinal));
             var descriptor = new PropertyFieldDescriptor
             {
-                Key = "particle.atlas", Label = "粒子图集（.sepa，随机帧）",
+                Key = "particle.atlas", Label = "粒子图集",
                 ValueType = typeof(string), Kind = PropertyFieldKind.Choice, Choices = choices,
             };
             var binding = new DelegatePropertyBinding<string>(
@@ -1024,7 +1024,7 @@ namespace StoneEngine.Editor.UI
             if (d.SourceRects is { Count: > 0 })
             {
                 ImGuiNET.ImGui.TextDisabled(
-                    $"已导入 {d.SourceRects.Count} 个区域，每个新粒子随机取一个（纹理 {d.TextureUri}）");
+                    $"已导入 {d.SourceRects.Count} 帧  {d.TextureUri}");
                 ImGuiNET.ImGui.SameLine();
                 if (ImGuiNET.ImGui.SmallButton("重新导入"))
                 {
@@ -1084,7 +1084,7 @@ namespace StoneEngine.Editor.UI
             d.TextureUri = textureAsset;
             d.SourceRect = null;
             d.SourceRects = regions;
-            SetStatus($"已导入图集：{d.SourceRects.Count} 帧（纹理 {d.TextureUri}）", true);
+            SetStatus($"已导入 {d.SourceRects.Count} 帧  {d.TextureUri}", true);
         }
 
         /// <summary>
@@ -1147,7 +1147,7 @@ namespace StoneEngine.Editor.UI
             bool changed = false;
             var enableDesc = new PropertyFieldDescriptor
             {
-                Key = "particle.sourceRect.enabled", Label = "启用源区域（图集帧）",
+                Key = "particle.sourceRect.enabled", Label = "启用源区域",
                 ValueType = typeof(bool), Kind = PropertyFieldKind.Bool,
             };
             var enableBinding = new DelegatePropertyBinding<bool>(
@@ -1163,7 +1163,7 @@ namespace StoneEngine.Editor.UI
             _propertyFields.Draw(enableBinding, new PropertyFieldOptions
             {
                 RowStyle = FieldRowStyle.InspectorStacked,
-                InlineCheckboxLabel = "启用源区域（图集帧）",
+                InlineCheckboxLabel = "启用源区域",
                 ShowClearButton = false,
                 ShowRevertOverrideButton = false,
             });

@@ -72,7 +72,7 @@ namespace StoneEngine.Editor.UI
 
             if (_app.Project == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（未打开工程）");
+                ImGuiNET.ImGui.TextDisabled("未打开工程");
                 ImGuiNET.ImGui.End();
                 if (!open) _app.Flags.ShowContentView = false;
                 return;
@@ -164,7 +164,7 @@ namespace StoneEngine.Editor.UI
 
         private void DrawToolbar()
         {
-            if (ImGuiNET.ImGui.Button("导入资源..."))
+            if (ImGuiNET.ImGui.Button("导入"))
             {
                 using var dlg = new OpenFileDialog
                 {
@@ -178,6 +178,7 @@ namespace StoneEngine.Editor.UI
                     RefreshViews();
                 }
             }
+            EditorUiKit.TopTip("导入资源");
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("刷新"))
             {
@@ -187,7 +188,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.SameLine();
             bool hasFolder = Directory.Exists(_selectedFolder);
             if (!hasFolder) ImGuiNET.ImGui.BeginDisabled();
-            if (ImGuiNET.ImGui.Button("在资源管理器中打开"))
+            if (ImGuiNET.ImGui.Button("打开目录"))
             {
                 if (_selected != null)
                 {
@@ -200,18 +201,25 @@ namespace StoneEngine.Editor.UI
                 }
             }
             if (!hasFolder) ImGuiNET.ImGui.EndDisabled();
+            EditorUiKit.TopTip("在资源管理器中打开");
             ImGuiNET.ImGui.SameLine();
             bool canDelete = _selected != null;
             if (!canDelete) ImGuiNET.ImGui.BeginDisabled();
-            if (ImGuiNET.ImGui.Button("删除选中") && canDelete)
+            if (ImGuiNET.ImGui.Button("删除") && canDelete)
                 RequestDeleteSelected();
             if (!canDelete) ImGuiNET.ImGui.EndDisabled();
+            EditorUiKit.TopTip("删除选中");
             ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.Button("折叠全部"))
+            if (ImGuiNET.ImGui.Button("折叠"))
                 _folders?.CollapseAll();
+            EditorUiKit.TopTip("折叠全部");
 
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled(_app.Project!.ContentDir);
+            ImGuiNET.ImGui.SameLine(0f, 14f);
+            string contentDir = _app.Project!.ContentDir;
+            string relative = Path.GetRelativePath(contentDir, _selectedFolder ?? contentDir)
+                .Replace('\\', '/');
+            ImGuiNET.ImGui.TextDisabled(relative == "." || relative.Length == 0 ? "Content" : relative);
+            EditorUiKit.TopTip(contentDir);
         }
 
         private void RefreshViews()
@@ -234,7 +242,7 @@ namespace StoneEngine.Editor.UI
             if (_app.Project == null) return;
             if (!Directory.Exists(_app.Project.ContentDir))
             {
-                ImGuiNET.ImGui.TextDisabled("（Content 目录不存在）");
+                ImGuiNET.ImGui.TextDisabled("Content 目录不存在");
                 return;
             }
             _folders?.Draw();
@@ -245,7 +253,7 @@ namespace StoneEngine.Editor.UI
             if (_app.Project == null) return;
             if (!Directory.Exists(_selectedFolder))
             {
-                ImGuiNET.ImGui.TextDisabled("（文件夹不存在）");
+                ImGuiNET.ImGui.TextDisabled("文件夹不存在");
                 return;
             }
             _files?.Draw();
@@ -419,7 +427,7 @@ namespace StoneEngine.Editor.UI
                     _openGuiEditor?.Invoke(asset.Uri);
                     ImGuiNET.ImGui.CloseCurrentPopup();
                 }
-                else if (IsNodeTemplate(asset) && ImGuiNET.ImGui.MenuItem("编辑模板（标签页）"))
+                else if (IsNodeTemplate(asset) && ImGuiNET.ImGui.MenuItem("编辑模板"))
                 {
                     _app.OpenTemplateTab(asset.Uri, focus: true);
                     ImGuiNET.ImGui.CloseCurrentPopup();
@@ -429,7 +437,7 @@ namespace StoneEngine.Editor.UI
                     _openCompositeEditor?.Invoke(asset.Uri);
                     ImGuiNET.ImGui.CloseCurrentPopup();
                 }
-                else if (IsSkeleton(asset) && ImGuiNET.ImGui.MenuItem("骨骼预览（只读）"))
+                else if (IsSkeleton(asset) && ImGuiNET.ImGui.MenuItem("骨骼预览"))
                 {
                     _openSkeletonViewer?.Invoke(asset.Uri);
                     ImGuiNET.ImGui.CloseCurrentPopup();
@@ -470,7 +478,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestRename(fullPath, _treeRoot);
                 }
-                if (!isRoot && ImGuiNET.ImGui.MenuItem("删除文件夹（移到回收站）"))
+                if (!isRoot && ImGuiNET.ImGui.MenuItem("删除文件夹"))
                 {
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestDelete(fullPath, _treeRoot);
@@ -493,7 +501,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestRename(fullPath, _treeRoot);
                 }
-                if (ImGuiNET.ImGui.MenuItem("删除文件（移到回收站）"))
+                if (ImGuiNET.ImGui.MenuItem("删除文件"))
                 {
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestDelete(fullPath, _treeRoot);

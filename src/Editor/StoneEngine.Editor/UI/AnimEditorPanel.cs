@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -312,7 +312,7 @@ namespace StoneEngine.Editor.UI
                         ImGui.TextColored(new Vector4(1f, 0.55f, 0.2f, 1f),
                             "！磁盘上的该 .anim 已被修改（当前有未保存改动）");
                         ImGui.SameLine();
-                        if (ImGui.SmallButton("重新加载（丢弃未保存改动）"))
+                        if (ImGui.SmallButton("重新加载"))
                         {
                             _externalChangePending = false;
                             _lastKnownMtimeUtc = SafeMtime(_uri);
@@ -349,7 +349,7 @@ namespace StoneEngine.Editor.UI
                 }
                 else if (_clip is { IsEmpty: true })
                 {
-                    ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "剪辑为空或全部帧的 region 引用失效——检查 .sepa 是否匹配");
+                    ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "没有可用帧");
                 }
                 else
                 {
@@ -562,7 +562,7 @@ namespace StoneEngine.Editor.UI
             }
             else
             {
-                dl.AddText(origin + new Vector2(8, 8), 0xFF808080, "（无可用帧——region 引用失效或未导入）");
+                dl.AddText(origin + new Vector2(8, 8), 0xFF808080, "无可用帧");
             }
             ImGui.EndChild();
         }
@@ -1335,7 +1335,7 @@ namespace StoneEngine.Editor.UI
                 if (hoveredBlock)
                 {
                     string frameName = _def.Frames[i].Region ?? _def.Frames[i].Texture ?? "src";
-                    ImGui.SetTooltip($"帧 {i}: {frameName}（{fd:0.###}s）—— 点击预览该帧");
+                    ImGui.SetTooltip($"帧 {i}  {frameName}  {fd:0.###}s");
                 }
                 t += fd;
             }
@@ -1575,7 +1575,7 @@ namespace StoneEngine.Editor.UI
                 case ScriptEventArgumentKind.Node:
                 case ScriptEventArgumentKind.AnimationEvent:
                     ImGui.SameLine();
-                    ImGui.TextDisabled("（运行时注入）");
+                    ImGui.TextDisabled("运行时注入");
                     break;
             }
 
@@ -1671,7 +1671,7 @@ namespace StoneEngine.Editor.UI
             }
             else
             {
-                ImGui.TextDisabled("（未选中帧）");
+                ImGui.TextDisabled("未选中帧");
             }
 
             // 帧级操作

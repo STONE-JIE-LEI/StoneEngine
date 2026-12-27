@@ -123,7 +123,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                     member.PropertyType,
                     depth + 1,
                     $"{key}.{member.Name}",
-                    member.Label,
+                    ScenePropertyLabel.Clean(member.Label),
                     metadata: member,
                     root.HostComponentType));
             }

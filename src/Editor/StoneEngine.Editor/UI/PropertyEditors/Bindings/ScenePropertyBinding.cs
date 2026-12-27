@@ -147,11 +147,12 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             (PropertyFieldKind kind, string? customKey) = ClassifyType(t, effectiveAssetType);
             bool isNullable = nullable != null;
             bool isEnabled = EvaluateEnabledWhen(app, node, comp, info.EnabledWhen);
+            string cleanLabel = ScenePropertyLabel.Clean(info.Label);
 
             return new PropertyFieldDescriptor
             {
                 Key = info.Name,
-                Label = locked ? info.Label + "（锁定）" : info.Label,
+                Label = locked ? cleanLabel + "  锁定" : cleanLabel,
                 ValueType = t,
                 Kind = kind,
                 NullableUnderlyingType = nullable,
@@ -161,7 +162,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 MaxLength = t == typeof(long) ? 24 : 512,
                 // Inspector 旧实现不使用 Hint 占位；保持 null，避免产生额外可见差异。
                 Hint = null,
-                HoverTip = info.HoverTip,
+                HoverTip = ScenePropertyLabel.Tooltip(info.Label, info.HoverTip),
                 Category = info.Category,
                 Order = info.Order,
                 IsReadOnly = readOnly,

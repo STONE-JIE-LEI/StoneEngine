@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
@@ -245,7 +245,7 @@ namespace StoneEngine.Editor.UI.Graph
 
             try
             {
-                ImGuiNET.ImGui.TextDisabled("选择条件类型（每类有各自的编辑面板）");
+                ImGuiNET.ImGui.TextDisabled("选择条件类型");
                 ImGuiNET.ImGui.Separator();
 
                 if (ImGuiNET.ImGui.Button("参数比较", new Vector2(150f, 0f)))
@@ -261,7 +261,7 @@ namespace StoneEngine.Editor.UI.Graph
                     if (ImGuiNET.ImGui.Button("触发器", new Vector2(150f, 0f)))
                         CreateConditionRow(edge, GraphConditionList.KindTrigger);
                     ImGuiNET.ImGui.SameLine();
-                    ImGuiNET.ImGui.TextDisabled("一次性事件：与别的条件 AND 即「条件满足且触发」");
+                    ImGuiNET.ImGui.TextDisabled("一次性事件");
                 }
 
                 if (_host.SupportsEventConditions)
@@ -391,7 +391,7 @@ namespace StoneEngine.Editor.UI.Graph
             if (_dirty)
             {
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled("（有未保存改动）");
+                ImGuiNET.ImGui.TextDisabled("未保存");
             }
 
             // 统计文本：动画（非嵌入）恒显示（既有行为）；嵌入模式仅在放得下时显示（800~900 宽省略、两行时第二行放得下才显示）。
@@ -631,7 +631,7 @@ namespace StoneEngine.Editor.UI.Graph
             var warnings = new List<string>();
             var parameters = StoneEngine.Animation.StateMachineAssetIO.ParseParameters(_document.DomainPayload, warnings);
 
-            bool open = ImGuiNET.ImGui.CollapsingHeader($"变量（参数表）  共 {parameters.Count} 个###graph_vars",
+            bool open = ImGuiNET.ImGui.CollapsingHeader($"变量  {parameters.Count}###graph_vars",
                 _variablesExpanded ? ImGuiNET.ImGuiTreeNodeFlags.DefaultOpen : ImGuiNET.ImGuiTreeNodeFlags.None);
             _variablesExpanded = open;
             if (!open)
@@ -642,7 +642,7 @@ namespace StoneEngine.Editor.UI.Graph
                 if (hidden > 0)
                 {
                     ImGuiNET.ImGui.SameLine();
-                    ImGuiNET.ImGui.TextColored(WarnColor, $"（{hidden} 个未声明变量被引用）");
+                    ImGuiNET.ImGui.TextColored(WarnColor, $"{hidden} 个未声明变量");
                 }
                 return;
             }
@@ -740,7 +740,7 @@ namespace StoneEngine.Editor.UI.Graph
                 if (missing.Count > 0)
                 {
                     ImGuiNET.ImGui.SameLine();
-                    ImGuiNET.ImGui.TextColored(WarnColor, $"（{missing.Count} 个未声明变量被引用）");
+                    ImGuiNET.ImGui.TextColored(WarnColor, $"{missing.Count} 个未声明变量");
                 }
                 return;
             }
@@ -845,7 +845,7 @@ namespace StoneEngine.Editor.UI.Graph
             }
             if (kind == GraphVariableEditorKind.None)
             {
-                ImGuiNET.ImGui.TextDisabled("（无默认值）");
+                ImGuiNET.ImGui.TextDisabled("无默认值");
                 return;
             }
 
@@ -1045,7 +1045,7 @@ namespace StoneEngine.Editor.UI.Graph
                 }
                 if (labels.Count == 0)
                 {
-                    ImGuiNET.ImGui.TextColored(WarnColor, "还没有变量 —— 请在上方「变量（参数表）」里新建一个");
+                    ImGuiNET.ImGui.TextColored(WarnColor, "暂无变量");
                 }
                 else
                 {
@@ -1102,7 +1102,7 @@ namespace StoneEngine.Editor.UI.Graph
             // —— 值（一元运算符无需值）——
             if (ContainsOrdinal(def.ValueOptionalModes, row.Mode))
             {
-                ImGuiNET.ImGui.TextDisabled("（无需值：由运算符自行判定）");
+                ImGuiNET.ImGui.TextDisabled("无需值");
                 return;
             }
             ImGuiNET.ImGui.TextDisabled("值");
@@ -1169,7 +1169,7 @@ namespace StoneEngine.Editor.UI.Graph
             int components = StoneEngine.Animation.AnimationParameterTypes.ComponentCount(p.Type);
             if (p.Type == StoneEngine.Animation.AnimationParameterType.Trigger)
             {
-                ImGuiNET.ImGui.TextDisabled("（一次性事件，无默认值）");
+                ImGuiNET.ImGui.TextDisabled("无默认值");
                 return;
             }
 
@@ -1360,7 +1360,7 @@ namespace StoneEngine.Editor.UI.Graph
             var group = CollectSiblingEdges(edge);
             if (group.Count <= 1) return;
 
-            ImGuiNET.ImGui.TextDisabled($"该连接共 {group.Count} 条过渡（画布聚合为 1 条线）");
+            ImGuiNET.ImGui.TextDisabled($"共 {group.Count} 条过渡");
             for (int i = 0; i < group.Count; i++)
             {
                 var e = group[i];
@@ -1398,7 +1398,7 @@ namespace StoneEngine.Editor.UI.Graph
         /// </summary>
         private void DrawEdgeInspector(GraphEdge edge)
         {
-            ImGuiNET.ImGui.TextDisabled("过渡（连线）");
+            ImGuiNET.ImGui.TextDisabled("过渡");
             ImGuiNET.ImGui.Separator();
 
             var fromNode = _document.FindNode(edge.FromNode);
@@ -1410,7 +1410,7 @@ namespace StoneEngine.Editor.UI.Graph
             var schema = _host.GetEdgeParamSchema(_document, edge);
             if (schema == null || schema.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（该连线无可配置参数）");
+                ImGuiNET.ImGui.TextDisabled("无可配置参数");
             }
             else
             {
@@ -1574,7 +1574,7 @@ namespace StoneEngine.Editor.UI.Graph
             {
                 if (rows.Count == 0)
                 {
-                    ImGuiNET.ImGui.TextDisabled("（无条件：该过渡恒成立）");
+                    ImGuiNET.ImGui.TextDisabled("无条件");
                 }
                 else
                 {
@@ -1603,7 +1603,7 @@ namespace StoneEngine.Editor.UI.Graph
             if (row.IsEvent)
             {
                 // —— 动画事件条件：作用对象 + 事件（+ 命名事件名）——
-                ImGuiNET.ImGui.TextDisabled("作用对象（哪一段动画）");
+                ImGuiNET.ImGui.TextDisabled("作用对象");
                 if (def.EventScopes.Count > 0)
                 {
                     string scopeBefore = edge.Payload;
@@ -1635,7 +1635,7 @@ namespace StoneEngine.Editor.UI.Graph
 
                 if (string.Equals(row.Event, "NamedClipEvent", StringComparison.Ordinal))
                 {
-                    ImGuiNET.ImGui.TextDisabled("事件名（.anim 里定义）");
+                    ImGuiNET.ImGui.TextDisabled("事件名");
                     string namedBefore = edge.Payload;
                     ImGuiNET.ImGui.SetNextItemWidth(-1f);
                     if (ImGuiNET.ImGui.InputTextWithHint("##cond_eventname", "如 AttackEnd", ref row.EventName, 64))
@@ -1703,12 +1703,12 @@ namespace StoneEngine.Editor.UI.Graph
                 }
 
                 if (!string.IsNullOrEmpty(row.Param) && !declaredTypes.ContainsKey(row.Param))
-                ImGuiNET.ImGui.TextColored(WarnColor, $"!「{row.Param}」未在变量表里声明 -> 运行期不会命中");
+                ImGuiNET.ImGui.TextColored(WarnColor, $"变量 {row.Param} 未声明");
                 else if (!string.IsNullOrEmpty(row.Param)
                          && declaredTypes.TryGetValue(row.Param, out var actual)
                          && actual != StoneEngine.Animation.AnimationParameterType.Trigger)
                     ImGuiNET.ImGui.TextColored(WarnColor,
-                         $"!「{row.Param}」声明为 {StateMachineGraphHost.ParameterTypeLabel(actual)}（不是 trigger）-> 运行期不会命中");
+                         $"变量 {row.Param} 类型为 {StateMachineGraphHost.ParameterTypeLabel(actual)}");
 
                 ImGuiNET.ImGui.TextDisabled("一次性事件：与其它条件按上面「组合逻辑」配合，\n" +
                                              "全部满足（AND）时即「条件满足且触发器触发」。\n" +
@@ -1785,7 +1785,7 @@ namespace StoneEngine.Editor.UI.Graph
                 }
                 CommitEdgePayload(edge, opBefore);
                 if (allowed.Count <= 2)
-                    ImGuiNET.ImGui.TextDisabled("（该类型只支持相等性比较）");
+                    ImGuiNET.ImGui.TextDisabled("仅支持相等比较");
             }
 
             DrawConditionValueEditor(edge, def, rows, row, valueType);
@@ -2078,7 +2078,7 @@ namespace StoneEngine.Editor.UI.Graph
             var schema = _host.GetNodeParamSchema(_document, node);
             if (schema == null || schema.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（该节点无可配置参数）");
+                ImGuiNET.ImGui.TextDisabled("无可配置参数");
                 return;
             }
 
@@ -2184,7 +2184,7 @@ namespace StoneEngine.Editor.UI.Graph
                             if (string.Equals(assetOptions[i].Value, curAsset, StringComparison.Ordinal)) { known = true; break; }
                         }
                         if (!known)
-                            assetOptions.Add(new GraphEnumOption { Value = curAsset, Label = $"（当前）{curAsset}" });
+                            assetOptions.Add(new GraphEnumOption { Value = curAsset, Label = $"当前  {curAsset}" });
 
                         var choices = new List<PropertyChoice>(assetOptions.Count);
                         foreach (GraphEnumOption option in assetOptions)
@@ -2331,7 +2331,7 @@ namespace StoneEngine.Editor.UI.Graph
             foreach (var kind in _host.NodeKinds)
             {
                 int captured = idx;
-                if (ImGuiNET.ImGui.MenuItem($"新建：{kind.Label}（在鼠标位置）"))
+                if (ImGuiNET.ImGui.MenuItem($"新建 {kind.Label}"))
                 {
                     _pendingAddKind = captured;
                     _pendingAddAtMouse = true;   // 位置取右键按下时记录的画布坐标（菜单期间鼠标会移动）

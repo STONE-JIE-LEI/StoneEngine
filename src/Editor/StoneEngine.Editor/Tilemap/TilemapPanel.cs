@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using StoneEngine.Tilemap;
@@ -235,9 +235,9 @@ namespace StoneEngine.Editor.Tilemap
             else
             {
                 if (string.IsNullOrEmpty(boundName))
-                    ImGuiNET.ImGui.TextDisabled("当前层未绑定瓦片集，列出全部（检查器「瓦片集」可绑定）");
+                    ImGuiNET.ImGui.TextDisabled("未绑定瓦片集");
                 else if (tilesets.Count == 0)
-                    ImGuiNET.ImGui.TextColored(WarnColor, $"！绑定的瓦片集「{boundName}」不存在（列出全部）");
+                    ImGuiNET.ImGui.TextColored(WarnColor, $"瓦片集缺失  {boundName}");
                 if (tilesets.Count == 0) tilesets = map.Tilesets;   // 绑定名失效 ⇒ 退回全部，别让调色板空着
                 _tilesetIndex = Math.Clamp(_tilesetIndex, 0, tilesets.Count - 1);
                 if (tilesets.Count > 1)

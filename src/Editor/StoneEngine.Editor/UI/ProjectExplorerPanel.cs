@@ -43,7 +43,7 @@ namespace StoneEngine.Editor.UI
 
             if (_app.Project == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（未打开工程）");
+                ImGuiNET.ImGui.TextDisabled("未打开工程");
                 // ★ 必须 End()：Begin 已提交（返回 true），提前 return 不配对 End
                 //   会让下一帧任何 End 触发 cimgui "Missing End()" 断言（白板工程点面板即崩，实测）。
                 ImGuiNET.ImGui.End();
@@ -151,15 +151,16 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.SameLine();
             bool hasFolder = Directory.Exists(_selectedFolder);
             if (!hasFolder) ImGuiNET.ImGui.BeginDisabled();
-            if (ImGuiNET.ImGui.Button("在资源管理器中打开") && hasFolder)
+            if (ImGuiNET.ImGui.Button("打开目录") && hasFolder)
             {
                 if (_selected != null && File.Exists(_selected)) RevealInExplorer(_selected);
                 else OpenFolder(_selectedFolder);
             }
             if (!hasFolder) ImGuiNET.ImGui.EndDisabled();
+            EditorUiKit.TopTip("在资源管理器中打开");
             ImGuiNET.ImGui.SameLine();
             bool showHidden = _showHidden;
-            if (ImGuiNET.ImGui.Checkbox("显示隐藏/生成目录", ref showHidden))
+            if (ImGuiNET.ImGui.Checkbox("显示隐藏", ref showHidden))
             {
                 _showHidden = showHidden;
                 // 隐藏目录可能包含当前选中的文件夹：切回隐藏时回到工程根，避免右侧根被过滤器隐藏。
@@ -172,12 +173,17 @@ namespace StoneEngine.Editor.UI
                 }
                 RefreshViews();   // 过滤条件变化：清缓存，保留已有展开状态
             }
+            EditorUiKit.TopTip("显示隐藏文件与生成目录");
             ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.Button("折叠全部"))
+            if (ImGuiNET.ImGui.Button("折叠"))
                 _folders?.CollapseAll();
+            EditorUiKit.TopTip("折叠全部");
 
-            ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled(_app.Project!.RootPath);
+            ImGuiNET.ImGui.SameLine(0f, 14f);
+            string root = _app.Project!.RootPath;
+            string relative = Path.GetRelativePath(root, _selectedFolder ?? root).Replace('\\', '/');
+            ImGuiNET.ImGui.TextDisabled(relative == "." || relative.Length == 0 ? "项目" : relative);
+            EditorUiKit.TopTip(root);
         }
 
         private void RefreshViews()
@@ -198,7 +204,7 @@ namespace StoneEngine.Editor.UI
             if (_app.Project == null) return;
             if (!Directory.Exists(_app.Project.RootPath))
             {
-                ImGuiNET.ImGui.TextDisabled("（工程目录不存在）");
+                ImGuiNET.ImGui.TextDisabled("工程目录不存在");
                 return;
             }
             _folders?.Draw();
@@ -209,7 +215,7 @@ namespace StoneEngine.Editor.UI
             if (_app.Project == null) return;
             if (!Directory.Exists(_selectedFolder))
             {
-                ImGuiNET.ImGui.TextDisabled("（文件夹不存在）");
+                ImGuiNET.ImGui.TextDisabled("文件夹不存在");
                 return;
             }
             _files?.Draw();
@@ -388,7 +394,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestRename(target, _treeRoot);
                 }
-                if (!isRoot && ImGuiNET.ImGui.MenuItem("删除文件夹（移到回收站）"))
+                if (!isRoot && ImGuiNET.ImGui.MenuItem("删除文件夹"))
                 {
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestDelete(target, _treeRoot);
@@ -411,7 +417,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestRename(target, _treeRoot);
                 }
-                if (ImGuiNET.ImGui.MenuItem("删除文件（移到回收站）"))
+                if (ImGuiNET.ImGui.MenuItem("删除文件"))
                 {
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     _dialogs.RequestDelete(target, _treeRoot);

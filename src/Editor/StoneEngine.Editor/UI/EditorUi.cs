@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -1174,7 +1174,7 @@ namespace StoneEngine.Editor.UI
                     ImGuiWindowFlags.AlwaysAutoResize)) return;
             try
             {
-                ImGuiNET.ImGui.Text("名称（保存为 Content/Composites/<名称>.comc）：");
+                ImGuiNET.ImGui.Text("名称");
                 ImGuiNET.ImGui.SetNextItemWidth(320f);
                 bool submit = ImGuiNET.ImGui.InputText("##composite_name", ref _newCompositeName, 128,
                     ImGuiInputTextFlags.EnterReturnsTrue);
@@ -1658,6 +1658,8 @@ namespace StoneEngine.Editor.UI
         /// <summary>每帧在 ImGui 帧内调用（IImGuiSystem.OnFrame）。</summary>
         public void Draw()
         {
+            // 统一编辑器主题：所有面板/对话框共用同一套中性深色工作台、蓝色强调色、圆角与紧凑行距。
+            EditorUiTheme.Apply();
             if (Environment.GetEnvironmentVariable("STONE_DOCK_DEBUG") == "1")
             {
                 _dockDebugDrawCount++;
@@ -2261,7 +2263,7 @@ namespace StoneEngine.Editor.UI
             CanvasEdit.CanvasEditSession? session = _app.ActiveCanvasSession;
             if (session?.Asset == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（无画布内容）");
+                ImGuiNET.ImGui.TextDisabled("无画布内容");
                 return;
             }
 
@@ -2282,7 +2284,7 @@ namespace StoneEngine.Editor.UI
             CanvasEdit.CanvasEditSession? session = _app.ActiveCanvasSession;
             if (session?.Asset == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（无画布内容）");
+                ImGuiNET.ImGui.TextDisabled("无画布内容");
                 return;
             }
 
@@ -2475,9 +2477,28 @@ namespace StoneEngine.Editor.UI
         /// </summary>
         private void DrawMainMenuBar()
         {
-            if (!ImGuiNET.ImGui.BeginMainMenuBar()) return;
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.MenuBarBg, EditorUiTheme.Surface);
+            if (!ImGuiNET.ImGui.BeginMainMenuBar())
+            {
+                ImGuiNET.ImGui.PopStyleColor();
+                return;
+            }
             // 运行态遮罩要让开菜单栏（否则菜单项/下拉被半透明黑压住）；高度由本处实测，不靠常量猜。
             _app.MenuBarHeight = (int)ImGuiNET.ImGui.GetWindowHeight();
+
+            // 品牌区：强调色竖条 + STONE ENGINE；不做说明性副标题。
+            ImDrawListPtr dl = ImGuiNET.ImGui.GetWindowDrawList();
+            System.Numerics.Vector2 brandPos = ImGuiNET.ImGui.GetCursorScreenPos();
+            float brandH = ImGuiNET.ImGui.GetFrameHeight();
+            dl.AddRectFilled(new System.Numerics.Vector2(brandPos.X, brandPos.Y + 3f),
+                new System.Numerics.Vector2(brandPos.X + 3f, brandPos.Y + brandH - 3f),
+                ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), 2f);
+            ImGuiNET.ImGui.Dummy(new System.Numerics.Vector2(10f, 0f));
+            ImGuiNET.ImGui.SameLine(0f, 0f);
+            ImGuiNET.ImGui.TextColored(EditorUiTheme.Text, "STONE ENGINE");
+            ImGuiNET.ImGui.SameLine(0f, 12f);
+            ImGuiNET.ImGui.TextDisabled("|");
+            ImGuiNET.ImGui.SameLine(0f, 6f);
 
             DrawFileMenu();
 
@@ -2494,6 +2515,7 @@ namespace StoneEngine.Editor.UI
             DrawHelpMenu();
 
             ImGuiNET.ImGui.EndMainMenuBar();
+            ImGuiNET.ImGui.PopStyleColor();
         }
 
         /// <summary>
@@ -2648,7 +2670,7 @@ namespace StoneEngine.Editor.UI
                             pick => OpenNewAnimFromSepa(pick.Uri), "导入区域为帧…",
                             "（Content 内没有 .sepa——先用「资产 → 新建 → 图集」分割一张纹理）");
                     }
-                    if (ImGuiNET.ImGui.MenuItem("图集（分割纹理）…", "", false, canNewProjectAsset))
+                    if (ImGuiNET.ImGui.MenuItem("分割图集…", "", false, canNewProjectAsset))
                     {
                         _picker.Open("创建图集 - 选择源纹理", _app.Catalog.Textures,
                             pick => OpenAtlasSplitter(pick.Uri), "分割该纹理…",
@@ -2673,7 +2695,7 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Separator();
                 if (ImGuiNET.ImGui.MenuItem("粒子发射器…", "", false, hasNode))
                     _particleEditor.Open();
-                if (ImGuiNET.ImGui.MenuItem("合并图集（多图打包）…", "", false, canNewProjectAsset))
+                if (ImGuiNET.ImGui.MenuItem("合并图集…", "", false, canNewProjectAsset))
                     _atlasMerge.IsOpen = true;
                 int compositeIssues = _app.CompositeReferenceIssueCount;
                 string repairLabel = compositeIssues > 0
@@ -2787,11 +2809,11 @@ namespace StoneEngine.Editor.UI
                     if (ImGuiNET.ImGui.IsItemHovered())
                         ImGuiNET.ImGui.SetTooltip("默认开启：进入 GUI 编辑时隐藏背景网格，避免网格干扰界面排版（可随时关闭）。");
                     ImGuiNET.ImGui.MenuItem("拖动/缩放吸附网格", "", ref _flags.GuiSnapEnabled);
-                    ImGuiNET.ImGui.MenuItem("控件列表（Toolbox）", "", ref _flags.ShowGuiToolbox);
+                    ImGuiNET.ImGui.MenuItem("控件列表", "", ref _flags.ShowGuiToolbox);
                     ImGuiNET.ImGui.EndMenu();
                 }
                 bool msdfOn = StoneEngine.GUI.GuiFonts.MsdfFont != null;
-                if (ImGuiNET.ImGui.MenuItem("MSDF 文本（实验）", "", ref msdfOn))
+                if (ImGuiNET.ImGui.MenuItem("MSDF 文本", "", ref msdfOn))
                 {
                     if (!_app.ToggleMsdfUi(msdfOn) && msdfOn)
                         Console.Error.WriteLine("[MSDF-UI] 找不到图集 tools/msdf-assets/SourceHanSansSC.json");
@@ -2809,7 +2831,7 @@ namespace StoneEngine.Editor.UI
                     else Console.Error.WriteLine("[MSDF] 子集生成失败：" + err);
                 }
                 if (ImGuiNET.ImGui.IsItemHovered())
-                    ImGuiNET.ImGui.SetTooltip("扫描工程用到的字符 → 重新生成工程专用 MSDF 图集（需要 Node 工具链）");                if (ImGuiNET.ImGui.BeginMenu("界面缩放"))
+                    ImGuiNET.ImGui.SetTooltip("生成 MSDF 图集…");                if (ImGuiNET.ImGui.BeginMenu("界面缩放"))
                 {
                     float currentUiScale = (_app.ImGui as StoneEngine.ImGui.ImGuiSystem)?.UiScale ?? 1f;
                     foreach (float scaleOption in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f })
@@ -2822,13 +2844,13 @@ namespace StoneEngine.Editor.UI
                     ImGuiNET.ImGui.EndMenu();
                 }                if (ImGuiNET.ImGui.BeginMenu("视图预设"))
                 {
-                    if (ImGuiNET.ImGui.MenuItem("关卡（只留网格）")) ApplyViewPreset(0);
-                    if (ImGuiNET.ImGui.MenuItem("光照（光照范围 + 阴影）")) ApplyViewPreset(1);
-                    if (ImGuiNET.ImGui.MenuItem("UI（设计框 + 控件诊断）")) ApplyViewPreset(2);
-                    if (ImGuiNET.ImGui.MenuItem("调试（全部叠加层）")) ApplyViewPreset(3);
+                    if (ImGuiNET.ImGui.MenuItem("关卡")) ApplyViewPreset(0);
+                    if (ImGuiNET.ImGui.MenuItem("光照")) ApplyViewPreset(1);
+                    if (ImGuiNET.ImGui.MenuItem("UI")) ApplyViewPreset(2);
+                    if (ImGuiNET.ImGui.MenuItem("调试")) ApplyViewPreset(3);
                     ImGuiNET.ImGui.EndMenu();
                 }                bool inactiveRepaint = _app.InactiveRepaintEnabled;
-                if (ImGuiNET.ImGui.MenuItem("失焦续帧（约10fps）", "", ref inactiveRepaint))
+                if (ImGuiNET.ImGui.MenuItem("失焦续帧", "", ref inactiveRepaint))
                     _app.InactiveRepaintEnabled = inactiveRepaint;
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip("默认开启：窗口失焦时仍以 ~10fps 出帧，面板/日志/动画不冻结（关掉更省电）。");
@@ -3112,7 +3134,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.SetNextItemWidth(380f);
             ImGuiNET.ImGui.Combo("##spine_import_version", ref _spineImportVersionIndex, SpineVersionPicker.Labels, SpineVersionPicker.Labels.Length);
             string chosen = SpineVersionPicker.VersionAt(_spineImportVersionIndex);
-            ImGuiNET.ImGui.TextDisabled("二进制 .skel 支持 4.0 / 4.1 / 4.2；4.3 二进制基础子集（无约束骨架 + IK/Path）；其它 4.3 约束待后续。");
+            ImGuiNET.ImGui.TextDisabled("二进制 .skel 4.0 / 4.1 / 4.2");
             ImGuiNET.ImGui.TextDisabled("文件头版本必须与所选版本一致；选错会报 SPINE_VERSION_MISMATCH。");
             ImGuiNET.ImGui.Spacing();
             if (ImGuiNET.ImGui.Button("选择文件…"))
@@ -3200,7 +3222,7 @@ namespace StoneEngine.Editor.UI
             if (customReady && useCustom)
             {
                 ImGuiNET.ImGui.SameLine();
-                ImGuiNET.ImGui.TextDisabled("（占位符替换后生成）");
+                ImGuiNET.ImGui.TextDisabled("占位符替换后生成");
             }
             ImGuiNET.ImGui.Spacing();
 
@@ -3364,32 +3386,85 @@ namespace StoneEngine.Editor.UI
 
             ImGuiNET.ImGui.SetNextWindowPos(pos);
             ImGuiNET.ImGui.SetNextWindowSize(size);
+            ImGuiNET.ImGui.PushStyleColor(ImGuiNET.ImGuiCol.WindowBg, EditorUiTheme.Surface);
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, System.Numerics.Vector2.Zero);
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
 
             const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings |ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoDocking;
 
             if (ImGuiNET.ImGui.Begin("##status", flags))
             {
-                string state = _app.IsPlayBuilding ? "• 构建中"
-                    : _app.IsGameRunning ? "• 游戏运行中"
-                    : _app.IsPlaying ? "• 视口预览"
+                string state = _app.IsPlayBuilding ? "构建中"
+                    : _app.IsGameRunning ? "运行中"
+                    : _app.IsPlaying ? "预览"
                     : "编辑";
+                System.Numerics.Vector4 stateColor = _app.IsPlayBuilding ? EditorUiTheme.Warning
+                    : _app.IsGameRunning ? EditorUiTheme.Success
+                    : _app.IsPlaying ? EditorUiTheme.Info
+                    : EditorUiTheme.Accent;
                 // 场景显示为面包屑（组合场景下要能看出「当前在编辑哪一层子场景」）
                 string scene = _app.ViewDisplayLabel(_app.ActiveSceneNode);
-                if (scene.Length == 0) scene = "（无场景）";
-                if (_app.HasUnsavedChanges) scene += " *";
-                string project = _app.Project?.Name ?? "（无工程）";
-                string text = $"{state} | 工程：{project} | 场景：{scene} | 撤销/重做：{(_app.Commands.CanUndo ? "可用" : "—")}/{(_app.Commands.CanRedo ? "可用" : "—")} | 输入：{_app.InputRouteLabel}";
+                if (scene.Length == 0) scene = "未打开场景";
+                string project = _app.Project?.Name ?? "未打开工程";
+                System.Numerics.Vector2 winPos = ImGuiNET.ImGui.GetWindowPos();
+                System.Numerics.Vector2 winSize = ImGuiNET.ImGui.GetWindowSize();
+                ImDrawListPtr dl = ImGuiNET.ImGui.GetWindowDrawList();
+                // 现代状态栏：极细顶部分隔线 + 状态色点；只保留工程/场景/撤销/输入数据，说明全部走 TopTip。
+                dl.AddRectFilled(winPos, winPos + winSize,
+                    ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Surface));
+                dl.AddLine(new System.Numerics.Vector2(winPos.X, winPos.Y + 0.5f),
+                    new System.Numerics.Vector2(winPos.X + winSize.X, winPos.Y + 0.5f),
+                    ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Border), 1f);
+                float lineH = ImGuiNET.ImGui.GetTextLineHeight();
+                float textY = (winSize.Y - lineH) * 0.5f;
+                dl.AddCircleFilled(new System.Numerics.Vector2(winPos.X + 13f, winPos.Y + winSize.Y * 0.5f),
+                    3.2f, ImGuiNET.ImGui.ColorConvertFloat4ToU32(stateColor), 12);
+                ImGuiNET.ImGui.SetCursorPos(new System.Numerics.Vector2(21f, textY));
+                ImGuiNET.ImGui.TextColored(stateColor, state);
+                ImGuiNET.ImGui.SameLine(0f, 10f);
+                ImGuiNET.ImGui.TextDisabled("|");
+                ImGuiNET.ImGui.SameLine(0f, 10f);
+                ImGuiNET.ImGui.TextUnformatted(project);
+                EditorUiKit.TopTip("当前工程");
+                ImGuiNET.ImGui.SameLine(0f, 6f);
+                ImGuiNET.ImGui.TextDisabled("/");
+                ImGuiNET.ImGui.SameLine(0f, 6f);
+                ImGuiNET.ImGui.TextUnformatted(scene);
+                EditorUiKit.TopTip("当前场景");
+                if (_app.HasUnsavedChanges)
+                {
+                    ImGuiNET.ImGui.SameLine(0f, 3f);
+                    ImGuiNET.ImGui.TextColored(EditorUiTheme.Warning, "*");
+                    EditorUiKit.TopTip("有未保存改动");
+                }
 
-                // 文字右对齐到右下角
-                float textWidth = ImGuiNET.ImGui.CalcTextSize(text).X;
-                float availX = ImGuiNET.ImGui.GetContentRegionAvail().X;
-                ImGuiNET.ImGui.SetCursorPosX(availX - textWidth);
-                // 垂直居中
-                float textHeight = ImGuiNET.ImGui.GetTextLineHeight();
-                ImGuiNET.ImGui.SetCursorPosY((StatusBarHeight - textHeight) * 0.5f);
-                ImGuiNET.ImGui.TextUnformatted(text);
+                // 右侧：撤销 / 重做 / 输入路由，右对齐。
+                string undo = "撤销";
+                string redo = "重做";
+                string route = _app.InputRouteLabel ?? string.Empty;
+                float spacing = 12f;
+                float rightWidth = ImGuiNET.ImGui.CalcTextSize(undo).X + spacing
+                                   + ImGuiNET.ImGui.CalcTextSize(redo).X;
+                if (route.Length > 0) rightWidth += spacing + ImGuiNET.ImGui.CalcTextSize(route).X;
+                float rightX = winPos.X + winSize.X - 12f - rightWidth;
+                ImGuiNET.ImGui.SetCursorPos(new System.Numerics.Vector2(MathF.Max(0f, rightX), textY));
+                if (_app.Commands.CanUndo) ImGuiNET.ImGui.TextColored(EditorUiTheme.Text, undo);
+                else ImGuiNET.ImGui.TextDisabled(undo);
+                EditorUiKit.TopTip("撤销  Ctrl+Z");
+                ImGuiNET.ImGui.SameLine(0f, spacing);
+                if (_app.Commands.CanRedo) ImGuiNET.ImGui.TextColored(EditorUiTheme.Text, redo);
+                else ImGuiNET.ImGui.TextDisabled(redo);
+                EditorUiKit.TopTip("重做  Ctrl+Y");
+                if (route.Length > 0)
+                {
+                    ImGuiNET.ImGui.SameLine(0f, spacing);
+                    ImGuiNET.ImGui.TextColored(EditorUiTheme.TextMuted, route);
+                    EditorUiKit.TopTip("输入路由");
+                }
             }
             ImGuiNET.ImGui.End();
+            ImGuiNET.ImGui.PopStyleVar(2);
+            ImGuiNET.ImGui.PopStyleColor();
         }
     }
 }

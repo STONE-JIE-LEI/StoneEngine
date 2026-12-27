@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Numerics;
 using ImGuiNET;
 using StoneEngine.Core;
@@ -85,7 +85,7 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.IsItemHovered())
                 ImGuiNET.ImGui.SetTooltip("把 6 个内置图层的全部属性重置为出厂默认值");
             ImGuiNET.ImGui.SameLine();
-            ImGuiNET.ImGui.TextDisabled("（内置层误改后可逐层「还原」或整体恢复）");
+            ImGuiNET.ImGui.TextDisabled("");
             ImGuiNET.ImGui.Spacing();
 
             // ① 引擎内置图层：★ 标签在表格**外**（独立说明在上），表格内只放图层行
@@ -106,7 +106,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TextDisabled("自定义图层");
             if (!RenderLayer.AllLayers.Any(l => l.IsCustom))
             {
-                ImGuiNET.ImGui.TextDisabled("（暂无自定义图层——在下方添加）");
+                ImGuiNET.ImGui.TextDisabled("暂无自定义图层");
             }
             else if (ImGuiNET.ImGui.BeginTable("##layers_custom", 11, TableFlags))
             {
@@ -163,17 +163,14 @@ namespace StoneEngine.Editor.UI
             var layer = RenderLayer.ByName(_openFilterLayerName);
             if (layer == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（该图层已不存在）");
+                ImGuiNET.ImGui.TextDisabled("图层不存在");
                 ImGuiNET.ImGui.EndPopup();
                 _openFilterLayerName = null;
                 return;
             }
 
-            ImGuiNET.ImGui.Text($"类型过滤 —— {layer.Name}");
+            ImGuiNET.ImGui.Text($"类型过滤  {layer.Name}");
             ImGuiNET.ImGui.Separator();
-            ImGuiNET.ImGui.TextDisabled("留空 = 不过滤（接收全部类型）");
-            ImGuiNET.ImGui.TextDisabled("勾选后仅接收所选类型（含其派生类型）");
-            ImGuiNET.ImGui.TextDisabled("取消勾选不会加入排除列表");
             ImGuiNET.ImGui.Spacing();
 
             // 候选类型：组件注册表中的可渲染类型 ∪ 可渲染的功能节点类型（CanvasNode：节点自身即渲染项）
@@ -195,7 +192,7 @@ namespace StoneEngine.Editor.UI
             }
             candidates.Sort(static (a, b) => string.CompareOrdinal(a.FullName ?? a.Name, b.FullName ?? b.Name));
 
-            ImGuiNET.ImGui.TextDisabled($"候选 {candidates.Count} 项 · 白名单 {layer.AllowedTypes.Count} 项");
+            ImGuiNET.ImGui.TextDisabled($"候选 {candidates.Count}  白名单 {layer.AllowedTypes.Count}");
             // ★ BeginChild 返回 false（子区域被完全裁切）时**仍必须 EndChild()**——返回值只决定"是否提交内容"。
             //   把 EndChild 放进 if 里会在窗口失焦/最小化（子区域被完全裁切）时漏配对，父窗口 End() 撞
             //   `Must call EndChild() and not End()!` 断言崩溃。参见 GraphEditorPanel ##graph_canvas 处说明。
@@ -221,7 +218,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.EndChild();   // ★ 无条件配对
 
             ImGuiNET.ImGui.Separator();
-            if (ImGuiNET.ImGui.Button("清空（不过滤）"))
+            if (ImGuiNET.ImGui.Button("清空"))
             {
                 layer.ClearAllowedTypes();
                 InvalidateAndPersist();
@@ -235,7 +232,7 @@ namespace StoneEngine.Editor.UI
                     InvalidateAndPersist();
                 }
                 if (ImGuiNET.ImGui.IsItemHovered())
-                    ImGuiNET.ImGui.SetTooltip("恢复该内置层的出厂设置（含出厂白名单，如照明层 = 光照类型）");
+                    ImGuiNET.ImGui.SetTooltip("恢复默认");
             }
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("关闭"))
@@ -263,13 +260,13 @@ namespace StoneEngine.Editor.UI
             var layer = RenderLayer.ByName(_openParallaxLayerName);
             if (layer == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（该图层已不存在）");
+                ImGuiNET.ImGui.TextDisabled("图层不存在");
                 ImGuiNET.ImGui.EndPopup();
                 _openParallaxLayerName = null;
                 return;
             }
 
-            ImGuiNET.ImGui.Text($"视差 —— {layer.Name}");
+            ImGuiNET.ImGui.Text($"视差  {layer.Name}");
             ImGuiNET.ImGui.Separator();
             ImGuiNET.ImGui.Spacing();
 
@@ -353,7 +350,7 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.TableSetColumnIndex(1);
             ImGuiNET.ImGui.TableHeader("名称");
             if (ImGuiNET.ImGui.IsItemHovered())
-                ImGuiNET.ImGui.SetTooltip("图层名称（内置层固定；自定义层由添加时确定）");
+                ImGuiNET.ImGui.SetTooltip("图层名称");
 
             ImGuiNET.ImGui.TableSetColumnIndex(2);
             ImGuiNET.ImGui.TableHeader("顺序");
@@ -428,7 +425,7 @@ namespace StoneEngine.Editor.UI
             if (layer.Visible)
                 ImGuiNET.ImGui.Text(layer.Name);
             else
-                ImGuiNET.ImGui.TextDisabled(layer.Name + "（已隐藏）");
+                ImGuiNET.ImGui.TextDisabled(layer.Name + "已隐藏");
 
             // 顺序（拖拽；松开/提交时才落盘，避免逐帧写盘）
             ImGuiNET.ImGui.TableSetColumnIndex(2);

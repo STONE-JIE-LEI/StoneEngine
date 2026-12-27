@@ -62,7 +62,7 @@ namespace StoneEngine.Editor.UI
             var project = _app.Project;
             if (project == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（未打开工程）");
+                ImGuiNET.ImGui.TextDisabled("未打开工程");
                 return;
             }
 
@@ -206,7 +206,7 @@ namespace StoneEngine.Editor.UI
                     s.Exposure = exposure;
 
                 bool stencil = s.StencilEnabled;
-                if (ImGuiNET.ImGui.Checkbox("启用模板位（Stencil）", ref stencil))
+                if (ImGuiNET.ImGui.Checkbox("模板位", ref stencil))
                     s.StencilEnabled = stencil;
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip("图层 RT 改用 Depth24Stencil8（默认关）");
@@ -262,7 +262,7 @@ namespace StoneEngine.Editor.UI
             {
                 ImGuiNET.ImGui.Indent();
                 if (post.Effects.Count == 0)
-                    ImGuiNET.ImGui.TextDisabled("（无效果）");
+                    ImGuiNET.ImGui.TextDisabled("无效果");
                 foreach (StoneEngine.Rendering.PostProcessing.PostProcessingEffect baseEffect in post.Effects.Ordered)
                 {
                     bool enabled = baseEffect.Enabled;

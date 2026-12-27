@@ -84,7 +84,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 Step = metadata?.Step ?? 0,
                 MaxLength = t == typeof(string) ? 256 : 512,
                 Hint = null,
-                HoverTip = metadata?.HoverTip,
+                HoverTip = metadata == null
+                    ? null
+                    : ScenePropertyLabel.Tooltip(metadata.Label, metadata.HoverTip),
                 Category = metadata?.Category,
                 Order = metadata?.Order ?? 0,
                 IsReadOnly = metadata != null && !metadata.CanWriteEffective,

@@ -16,8 +16,10 @@ namespace StoneEngine.Editor.UI.PropertyEditors
     /// </summary>
     public sealed class PropertyRowChrome
     {
-        private static readonly Vector4 InspectorLabelColor = new(0.92f, 0.92f, 0.92f, 1f);
-        private static readonly Vector4 ErrorColor = new(1f, 0.4f, 0.4f, 1f);
+        private static readonly Vector4 InspectorLabelColor =
+            StoneEngine.Editor.UI.EditorUiTheme.Text;
+        private static readonly Vector4 ErrorColor =
+            StoneEngine.Editor.UI.EditorUiTheme.Danger;
 
         public PropertyRowChromeResult DrawHeader(
             in PropertyFieldContext context,

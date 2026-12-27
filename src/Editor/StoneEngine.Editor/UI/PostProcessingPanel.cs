@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -661,7 +661,7 @@ namespace StoneEngine.Editor.UI
             else
             {
                 ImGuiNET.ImGui.PushTextWrapPos(0f);
-                ImGuiNET.ImGui.TextWrapped("Content 下没有 .ppef（新增效果文件后点「刷新资产」）");
+                ImGuiNET.ImGui.TextWrapped("没有 .ppef 文件");
                 ImGuiNET.ImGui.PopTextWrapPos();
             }
         }

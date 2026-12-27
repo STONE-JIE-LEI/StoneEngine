@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using ImGuiNET;
@@ -93,7 +93,7 @@ namespace StoneEngine.Editor.UI
             var workspace = _app.Workspace;
             if (workspace == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（当前没有打开的标签）");
+                ImGuiNET.ImGui.TextDisabled("未打开标签");
                 return;
             }
 
@@ -123,7 +123,7 @@ namespace StoneEngine.Editor.UI
         {
             if (_app.Project == null)
             {
-                ImGuiNET.ImGui.TextDisabled("（未打开工程）");
+                ImGuiNET.ImGui.TextDisabled("未打开工程");
                 return;
             }
 
@@ -141,10 +141,10 @@ namespace StoneEngine.Editor.UI
                 _app.RefreshProjectScenes();
 
             var entries = _app.ProjectScenes.Entries;
-            ImGuiNET.ImGui.TextDisabled($"工程场景（{entries.Count}）");
+            ImGuiNET.ImGui.TextDisabled($"工程场景  {entries.Count}");
             if (entries.Count == 0)
             {
-                ImGuiNET.ImGui.TextDisabled("（工程里还没有场景）");
+                ImGuiNET.ImGui.TextDisabled("暂无场景");
                 return;
             }
 
@@ -204,7 +204,7 @@ namespace StoneEngine.Editor.UI
                         if (ImGuiNET.ImGui.MenuItem("在此场景下添加已有场景…"))
                             _app.AddExistingSubSceneUnder(entry.Path);
                         ImGuiNET.ImGui.Separator();
-                        if (ImGuiNET.ImGui.MenuItem("从工程移除（不删文件）", "", false, entry.InProjectList))
+                        if (ImGuiNET.ImGui.MenuItem("从工程移除", "", false, entry.InProjectList))
                             _app.RemoveProjectSceneFromList(entry.Path);
                         ImGuiNET.ImGui.EndPopup();
                     }
@@ -276,7 +276,8 @@ namespace StoneEngine.Editor.UI
             }
 
             string catalogName = workspace.Root.Document.LevelSlotCatalog ?? string.Empty;
-            ImGuiNET.ImGui.TextUnformatted("目录：" + catalogName);
+            ImGuiNET.ImGui.TextUnformatted(catalogName);
+            EditorUiKit.TopTip("关卡目录");
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.SmallButton("更换…")) _app.PickLevelCatalogAsset();
             ImGuiNET.ImGui.SameLine();
@@ -292,7 +293,7 @@ namespace StoneEngine.Editor.UI
             string previewId = _app.ActivePreviewLevelId ?? string.Empty;
             string previewLabel = catalog.Find(previewId)?.DisplayName ?? previewId;
             ImGuiNET.ImGui.SetNextItemWidth(220f);
-            if (ImGuiNET.ImGui.BeginCombo("##level_preview", string.IsNullOrEmpty(previewLabel) ? "（选择预览关卡）" : previewLabel))
+            if (ImGuiNET.ImGui.BeginCombo("##level_preview", string.IsNullOrEmpty(previewLabel) ? "选择关卡" : previewLabel))
             {
                 try
                 {
@@ -333,7 +334,8 @@ namespace StoneEngine.Editor.UI
             if (ImGuiNET.ImGui.SmallButton("打开关卡标签") && !string.IsNullOrEmpty(previewId))
                 _app.OpenLevelSceneTab(previewId);
             int mountedCount = 1 + _app.EditorAdditivePreviewScenes.Count;
-            ImGuiNET.ImGui.TextDisabled($"预览：{previewLabel}（已装配 {mountedCount} 关；其余 {Math.Max(0, catalog.Levels.Count - mountedCount)} 关未装配）");
+            ImGuiNET.ImGui.TextDisabled($"{previewLabel}  {mountedCount}/{catalog.Levels.Count}");
+            EditorUiKit.TopTip("已装配 / 关卡总数");
         }
 
         private void DrawToolbar(SceneWorkspace workspace)
@@ -356,10 +358,10 @@ namespace StoneEngine.Editor.UI
                 _app.SaveAllScenes();
             if (_app.IsPlaying) ImGuiNET.ImGui.EndDisabled();
 
-            // 统计单独一行 —— 紧跟在按钮后面会被误读成第 4 个按钮
-            ImGuiNET.ImGui.TextDisabled("当前标签组合：" + 
-                $"共 {workspace.Graph.Count} 个场景，参与装配 {workspace.EnumerateEnabled().Count()} 个" +
-                $"    当前编辑：{_app.ViewDisplayLabel(workspace.ActiveNode)}");
+            // 右侧只保留紧凑计数；说明走 TopTip。
+            ImGuiNET.ImGui.SameLine(0f, 14f);
+            ImGuiNET.ImGui.TextDisabled($"{workspace.EnumerateEnabled().Count()}/{workspace.Graph.Count}");
+            EditorUiKit.TopTip("参与装配 / 场景总数");
         }
 
         // ==================== 场景表 ====================
@@ -456,7 +458,7 @@ namespace StoneEngine.Editor.UI
 
                 if (ImGuiNET.ImGui.IsItemHovered())
                 {
-                    string path = node.FilePath ?? node.ReferencedPath ?? "（尚未落盘）";
+                    string path = node.FilePath ?? node.ReferencedPath ?? "尚未落盘";
                     string extra = node.IsMissing
                         ? "\n文件缺失：该子场景不参与装配（可用「另存为」修正路径）"
                         : (isRoot ? "\n根场景（不可移除，唯一持有编辑器自由相机）" : "");
@@ -494,7 +496,7 @@ namespace StoneEngine.Editor.UI
                 if (ReferenceEquals(workspace.ActiveNode, node))
                 {
                     ImGuiNET.ImGui.SameLine();
-                    ImGuiNET.ImGui.TextDisabled("（当前编辑）");
+                    ImGuiNET.ImGui.TextDisabled("当前");
                 }
                 if (node.IsMissing)
                 {
@@ -632,13 +634,21 @@ namespace StoneEngine.Editor.UI
             if (inherit)
             {
                 string? inheritedHex = SceneWorkspace.ResolveInheritedClearColorHex(node);
-                ImGuiNET.ImGui.TextDisabled(inheritedHex != null
-                    ? $"来自上层 {inheritedHex}"
-                    : (isRoot ? "默认黑" : "终为黑"));
+                if (inheritedHex != null)
+                {
+                    ImGuiNET.ImGui.TextDisabled(inheritedHex);
+                    EditorUiKit.TopTip("继承自上层");
+                }
+                else
+                {
+                    ImGuiNET.ImGui.TextDisabled("黑");
+                    EditorUiKit.TopTip(isRoot ? "默认黑" : "继承结果");
+                }
             }
             else
             {
                 ImGuiNET.ImGui.TextDisabled(node.Document.ClearColor ?? "");
+                EditorUiKit.TopTip("本场景显式清屏色");
             }
         }
 
@@ -688,18 +698,24 @@ namespace StoneEngine.Editor.UI
 
         private void DrawFooter(SceneWorkspace workspace)
         {
+            if (!workspace.HasUnsavedChanges && !workspace.HasMissingFiles
+                && _app.SceneGraphWarnings.Count == 0) return;
+            ImGuiNET.ImGui.Separator();
             if (workspace.HasUnsavedChanges)
             {
-                ImGuiNET.ImGui.Separator();
-                ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.95f, 0.72f, 0.20f, 1f),
-                    $"{EditorGlyphs.Bullet} 未保存改动：{workspace.DirtyCount} 个场景（Ctrl+Alt+S 保存全部）");
+                ImGuiNET.ImGui.TextColored(EditorUiTheme.Warning, $"未保存  {workspace.DirtyCount}");
+                EditorUiKit.TopTip("未保存改动的场景数  Ctrl+Alt+S 保存全部");
+                if (workspace.HasMissingFiles || _app.SceneGraphWarnings.Count > 0)
+                    ImGuiNET.ImGui.SameLine(0f, 12f);
             }
-
             if (workspace.HasMissingFiles || _app.SceneGraphWarnings.Count > 0)
             {
-                ImGuiNET.ImGui.Separator();
-                foreach (var warning in _app.SceneGraphWarnings)
-                    ImGuiNET.ImGui.TextColored(new System.Numerics.Vector4(0.90f, 0.55f, 0.35f, 1f), warning);
+                string warnings = _app.SceneGraphWarnings.Count > 0
+                    ? string.Join("\n", _app.SceneGraphWarnings)
+                    : "存在缺失的场景文件";
+                ImGuiNET.ImGui.TextColored(EditorUiTheme.Warning,
+                    workspace.HasMissingFiles ? "文件缺失" : $"警告 {_app.SceneGraphWarnings.Count}");
+                EditorUiKit.TopTip(warnings);
             }
         }
 

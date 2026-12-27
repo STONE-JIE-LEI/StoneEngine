@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
@@ -654,7 +654,7 @@ namespace StoneEngine.Editor.UI
                 int detected = _autoSplitResult?.Count ?? 0;
                 ImGui.Text($"检测到 {detected} 个区域");
                 if (detected == 0)
-                    ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "（未检测到内容——纹理可能全透明）");
+                    ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "未检测到内容");
                 ImGui.TextDisabled($"将替换当前 {_atlas.Regions.Count} 个区域（不可撤销）");
                 if (detected > 0 && ImGui.Button("替换"))
                 {

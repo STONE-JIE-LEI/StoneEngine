@@ -7833,8 +7833,8 @@ Console.WriteLine(fail == orientFailBase ? "TILEORIENT_ALL_PASS" : $"TILEORIENT_
 
     // T12 编辑器下拉预览文本（Combo 列表截帧拍不到 ⇒ 预览文本抽成纯函数在此钉住）
     var tPreviewOpts = ScriptEventMethodReflection.GetTimerCallbackMethods(new[] { probeType });
-    Check(StoneEngine.Editor.UI.InspectorPanel.TimerCallbackPreview(null, tPreviewOpts) == "（选择方法）",
-        "T12 未配置 ⇒ 预览「（选择方法）」",
+            Check(StoneEngine.Editor.UI.InspectorPanel.TimerCallbackPreview(null, tPreviewOpts) == "选择方法",
+                "T12 未配置 ⇒ 预览「选择方法」",
         StoneEngine.Editor.UI.InspectorPanel.TimerCallbackPreview(null, tPreviewOpts));
     Check(StoneEngine.Editor.UI.InspectorPanel.TimerCallbackPreview("OnTimerTick", tPreviewOpts) == "探针回调",
         "T12 命中 ⇒ 预览取 [TimerEventCallback(Label)]",
