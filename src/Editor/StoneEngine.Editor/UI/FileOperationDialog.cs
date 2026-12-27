@@ -131,7 +131,7 @@ namespace StoneEngine.Editor.UI
             // 异步回收站删除结果只在 modal 内收口：CloseAndComplete 里的 CloseCurrentPopup 必须在 popup 上下文内调用。
             if (_deleteInProgress) DrainDeleteResults();
             if (_mode == Mode.None) return;
-            bool escape = ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape);
+            bool escape = ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false);
             switch (_mode)
             {
                 case Mode.NewFolder:

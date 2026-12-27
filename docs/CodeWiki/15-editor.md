@@ -1527,3 +1527,18 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 - **验证**：SelfCheck 新增 `4.6AO`（真实 100×40 Sprite 的 AABB 与旋转后拾取；`--smoke=90` → 89 行 / 68 PASS / 0 FAIL）；
   ConsoleVerify `PF-AABB-01..04`（`PF_*` 94/0）；`ball`（Transform 旋转 45°）修复前后实帧截图见
   [41-editor-rotated-node-aabb.md](41-editor-rotated-node-aabb.md)。
+
+### 新建项目向导被 Esc 重复事件误取消（2026-12-27）
+
+- **现象**：无工程启动后点击「新建项目」，填好信息点「下一步」或「创建项目」，向导立刻消失并回到主页，工程没有创建。
+- **根因**：`NewProjectWizardDialog` 用 `ImGui.IsKeyPressed(ImGuiKey.Escape)`（默认 `repeat=true`）做 Esc 取消。
+  当 Esc 被长按或系统残留为按下（本机 `GetAsyncKeyState(0x1B)` 为 True）时，key-repeat 会周期性返回 pressed；
+  如果重复帧落在点击主按钮的 mouse-down 帧，`cancelRequested=true → Close()`，而 `Project==null / _showHome=true`
+  仍成立，于是回到启动主页。不是 `CreateProjectFromWizard` 失败。
+- **修复**：向导 Esc 改为 `IsKeyPressed(Escape, false)`（只认首次按下，单按 Esc 取消仍有效）；编辑器其它 Esc 判定
+  （`EditorUi` GUI/Canvas 取消选中与脚本弹窗、`ProjectModulesDialog`、`SelectionPickerPanel`、`FileOperationDialog`、
+  `GuiEditorPanel`、`TextureViewerPanel`）统一 `repeat=false`，避免同类随机重复触发。
+- **回归**：新增 `STONE_HOME_WIZARD_AUTOCLICK=1`（无工程启动：真实 ImGui 点击 Home「新建项目」→ Info 下一步 → Modules 下一步 →
+  Confirm 创建项目）与 `STONE_HOME_WIZARD_HOLD_ESCAPE=1`（打开向导前注入 Esc 长按）；两者 `PASS`（创建后 `ShowHome=False`、
+  向导关闭、进入编辑器；随后清理临时工程/最近项目）。修复前同一流程在 Info「下一步」mouse-down 帧即
+  `cancel=True → wizardOpen=False home=True`。详见 [42-editor-new-project-wizard-escape-repeat-fix.md](42-editor-new-project-wizard-escape-repeat-fix.md)。

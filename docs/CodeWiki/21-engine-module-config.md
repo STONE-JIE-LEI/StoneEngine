@@ -108,6 +108,11 @@ Roslyn scope 与缺失检查。
 取消/关闭向导不会建目录、不写工程、不关旧标签、不改最近项目。创建时会先 `ConfirmDiscardUnsavedChanges`；
 取消则留在确认步。整个向导是 `EditorUi.Draw` 最前的排他独立窗口（暗底 + 居中），不是 ImGui popup。
 
+> **2026-12-27 修复**：向导及编辑器其它 Esc 判定统一改为 `ImGui.IsKeyPressed(ImGuiKey.Escape, false)`（`repeat=false`）。
+> 旧版默认 `repeat=true`：Esc 被长按/系统残留时会在重复帧再次上报 pressed，若恰好与点击「下一步 / 创建项目」同一帧，
+> 会设置 `cancelRequested` 把向导关掉并弹回主页（表现为“一点创建项目就回主界面”）。正常单按 Esc 取消仍有效；
+> 真实点击链路回归见 [42-editor-new-project-wizard-escape-repeat-fix.md](42-editor-new-project-wizard-escape-repeat-fix.md)。
+
 ### 3.2 已有工程的模块配置
 
 项目 → **引擎功能模块…** 打开 `ProjectModulesDialog`。保存时：

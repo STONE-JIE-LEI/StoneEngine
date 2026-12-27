@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -37,6 +37,14 @@ namespace StoneEngine.Editor.UI
         private int _drawnFrames;
         private readonly int[] _drawnFramesByStep = new int[NewProjectWizardRules.StepCount];
         private int _lastDrawnStep = -1;
+        private static Vector2? s_selfCheckPrimaryCenter;
+
+        /// <summary>[取证/自检] 最近一帧向导主按钮（下一步/创建项目）中心（屏幕像素）；用于真实 ImGui 点击链路。</summary>
+        public static bool TryGetSelfCheckPrimaryButtonCenter(out Vector2 center)
+        {
+            center = s_selfCheckPrimaryCenter ?? default;
+            return s_selfCheckPrimaryCenter.HasValue;
+        }
 
         /// <summary>向导草稿（纯状态机；自检/外部可直接读取，切换用其 TryNext/TryBack/Modules）。</summary>
         public NewProjectWizardDraft Draft { get; } = new();
@@ -109,6 +117,7 @@ namespace StoneEngine.Editor.UI
         /// <summary>每帧绘制（由 EditorUi.Draw 最前排他调用）。</summary>
         public void Draw(EditorApp app)
         {
+            s_selfCheckPrimaryCenter = null;
             if (!_open) return;
 
             // 浏览按钮只置请求；在下一帧进入任何 ImGui Begin/End 之前（仍在 UI 线程）弹出系统对话框。
@@ -171,9 +180,11 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.EndChild();
 
                 // Esc = 取消（文本输入中/创建中不抢；中文 IME 的 Esc 由 InputText 优先消费）。
+                // ★ repeat=false：长按/系统残留的 Esc 不应在几百毫秒后反复触发 IsKeyPressed（默认 repeat=true），
+                //   否则用户点「下一步/创建项目」的同一帧会被 Esc 重复事件取消 → 向导关闭、弹回主页。
                 if (!Draft.IsCreating
                     && !ImGuiNET.ImGui.GetIO().WantTextInput
-                    && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+                    && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false))
                 {
                     cancelRequested = true;
                 }
@@ -456,7 +467,8 @@ namespace StoneEngine.Editor.UI
             const float backWidth = 96f;
             const float primaryWidth = 132f;
 
-            if (ImGuiNET.ImGui.Button("取消##new_project_wizard_cancel", new Vector2(cancelWidth, FooterButtonHeight)))
+            bool cancelPressed = ImGuiNET.ImGui.Button("取消##new_project_wizard_cancel", new Vector2(cancelWidth, FooterButtonHeight));
+            if (cancelPressed)
                 cancelRequested = true;
 
             bool isConfirm = step == NewProjectWizardStep.Confirm;
@@ -481,10 +493,16 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ModuleSelectionUi.PrimaryButtonHovered);
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonActive, ModuleSelectionUi.PrimaryButtonActive);
             ImGuiNET.ImGui.BeginDisabled(!canPrimary);
-            if (ImGuiNET.ImGui.Button(primaryLabel + "##new_project_wizard_primary", new Vector2(primaryWidth, FooterButtonHeight)) && canPrimary)
+            bool primaryPressed = ImGuiNET.ImGui.Button(primaryLabel + "##new_project_wizard_primary", new Vector2(primaryWidth, FooterButtonHeight));
+            if (primaryPressed && canPrimary)
             {
                 if (isConfirm) createRequested = true;
                 else nextRequested = true;
+            }
+            {
+                Vector2 mn = ImGuiNET.ImGui.GetItemRectMin();
+                Vector2 mx = ImGuiNET.ImGui.GetItemRectMax();
+                s_selfCheckPrimaryCenter = (mn + mx) * 0.5f;
             }
             ImGuiNET.ImGui.EndDisabled();
             ImGuiNET.ImGui.PopStyleColor(3);

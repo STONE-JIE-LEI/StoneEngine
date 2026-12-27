@@ -1199,6 +1199,9 @@ public sealed partial class EditorApp : EngineGame
 			if (_options.PanelShot == "selection-picker"
 				&& Environment.GetEnvironmentVariable("STONE_PICK_AUTOCLICK") == "1")
 				StepSelectionPickerAutoClick();
+			// 取证：无工程启动 → Home「新建项目」→ 向导三步 →「创建项目」的真实 ImGui 点击链路（复现用户创建失败）。
+			if (Environment.GetEnvironmentVariable("STONE_HOME_WIZARD_AUTOCLICK") == "1")
+				StepHomeWizardAutoClick();
 			_frameCount++;
 			if (_options.SmokeFrames > 0 && _frameCount >= _options.SmokeFrames)
 			{

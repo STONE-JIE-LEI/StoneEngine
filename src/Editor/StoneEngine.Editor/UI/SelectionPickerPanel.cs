@@ -69,7 +69,7 @@ namespace StoneEngine.Editor.UI
                 app.CloseSelectionPicker();
                 return;
             }
-            if (ImGuiNET.ImGui.IsKeyPressed(ImGuiNET.ImGuiKey.Escape))
+            if (ImGuiNET.ImGui.IsKeyPressed(ImGuiNET.ImGuiKey.Escape, false))
             {
                 app.CloseSelectionPicker();
                 return;

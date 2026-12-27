@@ -257,7 +257,7 @@ namespace StoneEngine.Editor.UI
                     }
                 }
                 if (hovered) ImGui.SetTooltip("点击图像取底色（Esc 取消）");
-                if (ImGui.IsKeyPressed(ImGuiKey.Escape)) _pickingColor = false;
+                if (ImGui.IsKeyPressed(ImGuiKey.Escape, false)) _pickingColor = false;
             }
             else if (active)   // 左键拖拽平移
             {

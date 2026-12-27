@@ -2437,7 +2437,7 @@ namespace StoneEngine.Editor.UI
                     if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.C)) guiSession.CopySelection();
                     if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.V)) guiSession.Paste();
                     if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.A)) guiSession.SelectAll();
-                    if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape)) guiSession.ClearSelection();
+                    if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false)) guiSession.ClearSelection();
                 }
                 else
                 {
@@ -2454,7 +2454,7 @@ namespace StoneEngine.Editor.UI
                         if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.X)) canvasSession.CutSelection();
                         if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.D)) canvasSession.DuplicateSelection();
                         if (!typing && io.KeyCtrl && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.A)) canvasSession.SelectAllInLayer();
-                        if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape)) canvasSession.ClearSelection();
+                        if (!typing && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false)) canvasSession.ClearSelection();
                     }
                     else
                     {
@@ -3273,7 +3273,7 @@ namespace StoneEngine.Editor.UI
                 }
             }
             ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.Button("取消") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+            if (ImGuiNET.ImGui.Button("取消") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false))
             {
                 _newScriptDialogOpen = false;
                 ImGuiNET.ImGui.CloseCurrentPopup();
@@ -3397,7 +3397,7 @@ namespace StoneEngine.Editor.UI
                 StoneEngine.Core.DebugLog.Info("[脚本] 已恢复内置脚本模板（" + kindLabel + "）");
             }
             ImGuiNET.ImGui.SameLine();
-            if (ImGuiNET.ImGui.Button("关闭") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+            if (ImGuiNET.ImGui.Button("关闭") || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false))
             {
                 ImGuiNET.ImGui.CloseCurrentPopup();
                 FinishScriptTemplateDialogClose(reopenNewScript: _newScriptReopenAfterTemplate);

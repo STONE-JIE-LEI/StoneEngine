@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -217,7 +217,7 @@ namespace StoneEngine.Editor.UI
             }
             ImGuiNET.ImGui.SameLine();
             if (ImGuiNET.ImGui.Button("取消", new System.Numerics.Vector2(90f, 0f))
-                || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+                || ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false))
             {
                 ImGuiNET.ImGui.CloseCurrentPopup();
             }

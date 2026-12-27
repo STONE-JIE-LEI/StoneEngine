@@ -19,6 +19,14 @@ namespace StoneEngine.Editor.UI
     internal sealed class HomePanel
     {
         private readonly EditorApp _app;
+        private static NumVec2? s_selfCheckNewProjectCenter;
+
+        /// <summary>[取证/自检] 最近一帧主页「新建项目」按钮中心（屏幕像素）；用于真实 ImGui 点击链路。</summary>
+        internal static bool TryGetSelfCheckNewProjectButtonCenter(out NumVec2 center)
+        {
+            center = s_selfCheckNewProjectCenter ?? default;
+            return s_selfCheckNewProjectCenter.HasValue;
+        }
 
         private static readonly NumVec4 HeaderBg = EditorUiTheme.Surface;
         private static readonly NumVec4 PanelBg = EditorUiTheme.SurfaceRaised;
@@ -38,6 +46,7 @@ namespace StoneEngine.Editor.UI
         /// <summary>绘制主页整窗（每帧在 ImGui 帧内调用）。</summary>
         public void Draw()
         {
+            s_selfCheckNewProjectCenter = null;
             bool newRequested = false;
             bool openRequested = false;
             bool clearRequested = false;
@@ -97,6 +106,11 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.Spacing();
                 if (EditorUiKit.PrimaryButton("新建项目"))
                     newRequested = true;
+                {
+                    NumVec2 mn = ImGuiNET.ImGui.GetItemRectMin();
+                    NumVec2 mx = ImGuiNET.ImGui.GetItemRectMax();
+                    s_selfCheckNewProjectCenter = (mn + mx) * 0.5f;
+                }
                 EditorUiKit.TopTip("Ctrl+Shift+N");
                 ImGuiNET.ImGui.Spacing();
                 if (EditorUiKit.FullWidthButton("打开项目…"))

@@ -427,7 +427,7 @@ namespace StoneEngine.Editor.UI
                 ModuleSelectionUi.DrawSelection(Selection);
                 ImGuiNET.ImGui.EndChild();
 
-                if (!ImGuiNET.ImGui.GetIO().WantTextInput && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape))
+                if (!ImGuiNET.ImGui.GetIO().WantTextInput && ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape, false))
                     cancelRequested = true;
 
                 DrawFooter(app, ref saveRequested, ref cancelRequested);
