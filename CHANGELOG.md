@@ -59,6 +59,8 @@
 
 - **编辑器通用属性编辑组件化（Inspector/EngineSettings/PPEF/Canvas 属性与 bool/Particle 字段与 GUI 基础行/schema 基础类型/Enum/MultiLine 完成）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings/ScriptField/PPEF/Canvas/GUI Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用/脚本字段（旧 6 类）/RenderLayer/Quaternion/容器/嵌套、引擎设置通用属性行、后处理/PPEF 参数值列、Canvas 属性行（标量/向量/矩形/名称/文本/颜色/旋转/可见/填充/翻转/纹理）、Particle 基础/成对/曲线/渐变/纹理/图集/源区域/Additive 行、GUI 节点基础属性行、schema 全部 GuiPropertyKind、GUI Overrides 通用值行/schema 值行/Anchor/Font/事件行、Canvas 吸附/网格/阈值/九宫格边宽、Track/Anim 通用字段与 Graph 参数行全部改走共享组件，旧 Inspector 属性分支与 PPEF 类型 switch 已删除；容器增删/元素/Nested 成员仍各生成一条顶层撤销，Canvas 连续拖拽/取色弹窗/文本输入一次手势一份资产快照。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent`、`EngineSettingsApplier`、`PpefEffect.SetParameter`、`CanvasEditSession` 或调用方 Normalize+SetProperty。有意保留的专用 UI：GUI Overrides 选择器/树/摘要/开关头、Particle 状态/操作按钮、Canvas 九宫格预览遮罩/拖线/重置按钮/图元列表、Graph 节点图画布/工具栏/条件结构行、Track/Anim 时间轴与曲线画布/事件方法下拉/AI/TileMap 面板暂保留旧分支。
 
+- **修复资产引用行重复显示资产名**：`AssetReferenceField` 的 `BeginCombo` 改用隐藏 label（`##v`），资产名不再出现在选择框右侧，右侧「编辑/预览」按钮保持可见、可点击；已用展开 UIDesktop 的实帧截图验证。
+
 - **场景属性手势合并（opt-in）**：新增启动参数 `--coalesce-property-edits`；开启后场景连续属性的一次拖拽/输入手势只产生一条撤销，离散属性、容器子字段和播放态行为保持原状；默认关闭。
 
 - **主题编辑器颜色行**：18 个主题颜色字段改走共享 `ColorField`（`SwatchPopupRow`）与 `DelegatePropertyBinding`（DraftOnly）；`ColorField` 新增可定制 Hex 显示与色块提示，保留 `#RRGGBB`/`#AARRGGBB` 和 Affects 悬停说明；共用行带入透明预设，复位到基线，不进入撤销栈。新增 `--panel=theme` 截图取证入口（`theme-after.png`）；边框粗细也改用共享 NumericField Slider；Theme 属性行全部共享。
