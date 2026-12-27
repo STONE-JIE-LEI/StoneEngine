@@ -19,6 +19,8 @@ namespace StoneEngine.Editor.UI.PropertyEditors
         private const string NoMethodsLabel = "（无可用方法）";
         private const string MissingSuffix = "  [!] 未找到";
         private const string TimerMissingSuffix = "  [!] 未找到匹配方法";
+        private const string FilterSlot = "asset.filter";
+        private const string OpenSlot = "asset.wasOpen";
         private static readonly Vector4 MissingTextColor = new(1f, 0.4f, 0.4f, 1f);
 
         public string Key => "builtin.asset";
@@ -31,6 +33,11 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             PropertyFieldDescriptor descriptor = context.Descriptor;
             PropertyFieldOptions options = context.Options ?? new PropertyFieldOptions();
             IPropertyEditorServices services = context.Services ?? NullPropertyEditorServices.Instance;
+            IFieldTransientState state = context.State ?? new FieldTransientState();
+            bool wasOpen = state.TryGet<bool>(OpenSlot, out bool previousOpen) && previousOpen;
+            string filter = state.TryGet<string>(FilterSlot, out string? previousFilter) && previousFilter != null
+                ? previousFilter
+                : string.Empty;
 
             // 场景绑定把 null 字符串读成空串；这里仍按空值处理，表示「未配置」。
             string current = context.Value as string ?? string.Empty;
@@ -128,9 +135,19 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             {
                 // ★ label 必须是隐藏 ID：BeginCombo 会把 label 的可见部分画在组合框右侧；
                 //   用 preview 当 label 会在选择框右边重复显示资产名并把「编辑」按钮挤出面板。
-                comboOpen = ImGuiNET.ImGui.BeginCombo("##v", preview);
+                comboOpen = ImGuiNET.ImGui.BeginCombo("##v", preview,
+                    ImGuiNET.ImGuiComboFlags.HeightLarge);
                 if (comboOpen)
                 {
+                    // 共享检索框：按显示名 / 存储名 / 提示过滤候选；首次打开自动聚焦，
+                    // 这样资产多时也能直接键入关键字，不必记住完整资产名。
+                    if (!wasOpen) ImGuiNET.ImGui.SetKeyboardFocusHere();
+                    ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                    string editedFilter = filter;
+                    if (ImGuiNET.ImGui.InputTextWithHint("##asset_search", "搜索资产…", ref editedFilter, 128))
+                        filter = editedFilter;
+                    if (!string.IsNullOrEmpty(filter)) ImGuiNET.ImGui.Spacing();
+
                     // 「（无）」：选择后写回 null（清空引用）；脚本类/回调始终提供，普通资产看 AllowEmptyAsset。
                     if (hasNoneOption && ImGuiNET.ImGui.Selectable($"{NoneLabel}##none", noneSelected))
                     {
@@ -138,10 +155,13 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                         picked = true;
                     }
 
+                    int shownCandidates = 0;
                     for (int i = 0; i < candidates.Count; i++)
                     {
                         AssetCandidateItem? candidate = candidates[i];
                         if (candidate == null || candidate.IsCurrentMissing) continue;
+                        if (!MatchesSearchFilter(candidate, filter)) continue;
+                        shownCandidates++;
 
                         bool selected = i == selectedCandidate
                                         || (i == firstCandidate && currentEmpty && !hasNoneOption && !isCallback);
@@ -171,6 +191,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                     }
 
                     // 没有任何方法候选：沿用旧 Event/Timer 的提示；Script 同口径，避免空白弹出层。
+                    if (shownCandidates == 0 && !string.IsNullOrEmpty(filter)
+                        && !(isCallback && firstCandidate < 0))
+                        ImGuiNET.ImGui.TextDisabled("无匹配资产");
                     if (isCallback && firstCandidate < 0)
                         ImGuiNET.ImGui.TextDisabled(NoMethodsLabel);
                 }
@@ -179,6 +202,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             {
                 if (comboOpen) ImGuiNET.ImGui.EndCombo();
                 if (highlightMissing) ImGuiNET.ImGui.PopStyleColor();
+                // 关闭时清空检索词；弹窗保持打开期间由 transient state 保存筛选。
+                state.Set(OpenSlot, comboOpen);
+                state.Set(FilterSlot, comboOpen ? filter : string.Empty);
             }
 
             if (showAction)
@@ -220,6 +246,18 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         private static string CandidateLabel(AssetCandidateItem candidate)
             => candidate.DisplayLabel ?? candidate.StoredValue;
+
+        /// <summary>共享检索过滤：匹配显示名、存储名或提示（大小写不敏感）；空关键字显示全部。</summary>
+        public static bool MatchesSearchFilter(AssetCandidateItem candidate, string filter)
+        {
+            if (string.IsNullOrWhiteSpace(filter)) return true;
+            string needle = filter.Trim();
+            return Contains(candidate.DisplayLabel) || Contains(candidate.StoredValue) || Contains(candidate.Tooltip);
+
+            bool Contains(string? text)
+                => !string.IsNullOrEmpty(text)
+                   && text!.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
 
         /// <summary>null 与空串在资产引用里都表示「无」，不因归一化差异产生一次伪修改。</summary>
         private static bool SameStoredValue(string? before, string? after)

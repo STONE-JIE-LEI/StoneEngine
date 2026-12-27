@@ -1,11 +1,15 @@
 using System.Globalization;
+using System.Linq;
 using StoneEngine.Core;
 using StoneEngine.Editor.Gui;
 using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.GUI;
 using StoneEngine.Rendering;
+using StoneEngine.Rendering.Lighting;
 using StoneEngine.Rendering.PostProcessing;
+using StoneEngine.Rendering.Sprites;
 using StoneEngine.Script;
+using StoneEngine.Skeletal;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaRectangle = Microsoft.Xna.Framework.Rectangle;
 using XnaVector2 = Microsoft.Xna.Framework.Vector2;
@@ -44,6 +48,7 @@ namespace StoneEngine.ConsoleVerify
             RunScriptBinding(C);
             RunPpefBinding(C);
             RunGuiNodeBinding(C);
+            RunInspectorEnhancements(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -770,6 +775,73 @@ namespace StoneEngine.ConsoleVerify
             c(!flag, "PF-GUI-06 bool Undo restores false");
             session.Commands.Redo();
             c(flag, "PF-GUI-07 bool Redo restores true");
+        }
+
+        private static void RunInspectorEnhancements(CheckFn c)
+        {
+            var groups = PropertyGroupRegistry.CreateDefault();
+
+            ScenePropertyInfo[] directionalInfos = ScenePropertyReflection
+                .GetProperties(typeof(DirectionalLight)).ToArray();
+            var directionalPlan = groups.BuildPlan(directionalInfos, typeof(DirectionalLight),
+                typeof(DirectionalLight).FullName!);
+            PropertyGroupSection? directionalShadow = directionalPlan
+                .Select(p => p.Group).FirstOrDefault(g => g?.Definition.Key == "shadow");
+            string[] directionalShadowNames = directionalShadow?.Properties.Select(p => p.Name).ToArray()
+                                              ?? Array.Empty<string>();
+            c(directionalShadow != null && directionalShadow.Properties.Count == 4
+              && new[] { "CastsShadow", "ShadowStrength", "ShadowDensity", "ShadowSoftness" }
+                  .All(n => directionalShadowNames.Contains(n)),
+                "PF-INSP-01 DirectionalLight registers one 阴影参数 panel with all four shadow properties",
+                string.Join(",", directionalShadowNames));
+            c(!directionalPlan.Any(p => p.Single != null && p.Single.Category == "阴影"),
+                "PF-INSP-02 grouped shadow properties are removed from the flat list");
+
+            ScenePropertyInfo[] pointInfos = ScenePropertyReflection
+                .GetProperties(typeof(PointLight)).ToArray();
+            var pointPlan = groups.BuildPlan(pointInfos, typeof(PointLight), typeof(PointLight).FullName!);
+            PropertyGroupSection? pointShadow = pointPlan
+                .Select(p => p.Group).FirstOrDefault(g => g?.Definition.Key == "shadow");
+            c(pointShadow != null && pointShadow.Properties.Count == 4
+              && pointShadow.Properties.Any(p => p.Name == "CastsShadow")
+              && pointShadow.Properties.Single(p => p.Name == "CastsShadow").Label == "投射阴影",
+                "PF-INSP-03 PointLight includes CastsShadow in the shared shadow panel",
+                pointShadow == null ? "no group" : string.Join(",", pointShadow.Properties.Select(p => p.Name)));
+
+            ScenePropertyInfo[] spriteInfos = ScenePropertyReflection.GetProperties(typeof(Sprite)).ToArray();
+            var spritePlan = groups.BuildPlan(spriteInfos, typeof(Sprite), typeof(Sprite).FullName!);
+            c(spritePlan.All(p => p.Group == null),
+                "PF-INSP-04 unrelated components get no shadow panel");
+
+            // 组件只有一个匹配属性时不成立面板（MinCount=2），仍按普通行绘制。
+            var singleGroup = PropertyGroupDefinition.ByCategory("single", "单属性面板", "阴影");
+            var singleRegistry = new PropertyGroupRegistry();
+            singleRegistry.Register(singleGroup);
+            var singlePlan = singleRegistry.BuildPlan(
+                new[] { pointInfos.Single(p => p.Name == "ShadowStrength") },
+                typeof(PointLight), typeof(PointLight).FullName!);
+            c(singlePlan.Count == 1 && singlePlan[0].Group == null && singlePlan[0].Single?.Name == "ShadowStrength",
+                "PF-INSP-05 groups below MinCount fall back to plain property rows");
+
+            ScenePropertyInfo[] skeletonInfos = ScenePropertyReflection
+                .GetProperties(typeof(SkeletonRenderer)).ToArray();
+            ScenePropertyInfo materialShader = skeletonInfos.Single(p => p.Name == "MaterialShader");
+            c(materialShader.AssetType == ScenePropertyAssetType.Shader,
+                "PF-INSP-06 SkeletonRenderer.MaterialShader is declared as Shader asset");
+            ScenePropertyInfo untyped = materialShader with { AssetType = ScenePropertyAssetType.None };
+            c(AssetReferenceInference.Infer(null, typeof(SkeletonRenderer), untyped, string.Empty)
+                == ScenePropertyAssetType.Shader,
+                "PF-INSP-07 untyped *Shader property is inferred as a searchable asset dropdown");
+            c(AssetReferenceInference.Infer(null, typeof(SkeletonRenderer),
+                    skeletonInfos.Single(p => p.Name == "SkinName"), "default") == ScenePropertyAssetType.None,
+                "PF-INSP-08 ordinary text (SkinName) stays a plain text field");
+
+            var searchCandidate = new AssetCandidateItem("ui/MainMenu", "MainMenu.gui", "界面资产");
+            c(AssetReferenceField.MatchesSearchFilter(searchCandidate, "menu")
+              && AssetReferenceField.MatchesSearchFilter(searchCandidate, "MAIN")
+              && AssetReferenceField.MatchesSearchFilter(searchCandidate, "界面")
+              && !AssetReferenceField.MatchesSearchFilter(searchCandidate, "missing"),
+                "PF-INSP-09 asset picker search matches display/stored/tooltip text");
         }
     }
 }

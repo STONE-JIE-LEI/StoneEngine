@@ -29,6 +29,7 @@ namespace StoneEngine.Editor.UI
     {
         private readonly EditorApp _app;
         private readonly PropertyFieldHost _propertyFields;
+        private readonly PropertyGroupRegistry _propertyGroups;
 
         // TrackPlayer 自带轨道的编辑选择（同一时间只编辑一条轨道/一个关键帧）
         private Guid _trackPlayerOwnerGuid;
@@ -44,6 +45,7 @@ namespace StoneEngine.Editor.UI
                 "Inspector",
                 PropertyDrawerRegistry.CreateDefault(),
                 new EditorPropertyEditorServices(app));
+            _propertyGroups = PropertyGroupRegistry.CreateDefault();
         }
 
         public void Draw()
@@ -337,6 +339,9 @@ namespace StoneEngine.Editor.UI
             // ★ 编辑功能区块（[SceneAction]）：依赖不满足时**不渲染入口**，改为在属性区顶部给灰字 + 一键补齐。
             DrawActionDependencyHint(node, comp, type);
 
+            // 先按既有规则过滤出本组件真正要画的属性，再交给共享分组注册表规划。
+            // 这样阴影参数等语义面板与材质/轨道等专用区块各司其职，不会重复渲染。
+            var renderInfos = new List<ScenePropertyInfo>(infos.Count);
             foreach (var info in infos)
             {
                 // ★ 材质相关属性统一收进组件的「材质」子面板（Sprite/Text 共用 DrawMaterialSection）：
@@ -348,17 +353,20 @@ namespace StoneEngine.Editor.UI
                 if (type == typeof(TrackPlayer) && info.Name == nameof(TrackPlayer.Tracks)) continue;
                 // TweenComponent 的补间列表由专属「补间」区编辑（通道类型决定起点/终点用 float 还是 Vector2）。
                 if (type == typeof(TweenComponent) && info.Name == nameof(TweenComponent.TweenSpecs)) continue;
-                try
+                renderInfos.Add(info);
+            }
+
+            IReadOnlyList<PropertyGroupPlanItem> plan =
+                _propertyGroups.BuildPlan(renderInfos, type, comp.Type);
+            foreach (PropertyGroupPlanItem item in plan)
+            {
+                if (item.Group != null)
                 {
-                    object? current = _app.GetProperty(node.Guid, comp.Type, info.Name);
-                    if (current == null && info.PropertyType == typeof(string)) current = string.Empty;
-                    bool locked = _app.IsComponentPropertyLocked(node.Guid, comp.Type, info.Name);
-                    DrawProperty(node, comp, info, current, locked);
+                    DrawPropertyGroup(node, comp, item.Group);
                 }
-                catch (Exception ex)
+                else if (item.Single != null)
                 {
-                    System.Console.WriteLine($"[ERR] DrawProperty '{info.Name}' ({info.PropertyType}): {ex}");
-                    ImGuiNET.ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), $"{info.Label}: 渲染异常");
+                    DrawInspectorPropertyRow(node, comp, item.Single);
                 }
             }
 
@@ -385,6 +393,49 @@ namespace StoneEngine.Editor.UI
 
             // 编辑功能：至少一个 [SceneAction] 才创建「操作」面板（依赖满足才显示入口）
             DrawSceneActions(node, comp, type);
+        }
+
+        /// <summary>绘制单条 Inspector 属性行（读数 / 锁定判定 / 异常隔离集中在此，供普通行与分组面板复用）。</summary>
+        private void DrawInspectorPropertyRow(SceneNodeData node, SceneComponentData comp, ScenePropertyInfo info)
+        {
+            try
+            {
+                object? current = _app.GetProperty(node.Guid, comp.Type, info.Name);
+                if (current == null && info.PropertyType == typeof(string)) current = string.Empty;
+                bool locked = _app.IsComponentPropertyLocked(node.Guid, comp.Type, info.Name);
+                DrawProperty(node, comp, info, current, locked);
+            }
+            catch (Exception ex)
+            {
+                System.Console.WriteLine($"[ERR] DrawProperty '{info.Name}' ({info.PropertyType}): {ex}");
+                ImGuiNET.ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), $"{info.Label}: 渲染异常");
+            }
+        }
+
+        /// <summary>
+        /// 渲染注册表规划出的属性列表面板（如「阴影参数」）。与材质区块一致：
+        /// 默认折叠、展开后缩进绘制组内全部属性；自检强制展开便于截帧。
+        /// </summary>
+        private void DrawPropertyGroup(SceneNodeData node, SceneComponentData comp, PropertyGroupSection group)
+        {
+            ImGuiNET.ImGui.PushID("propgroup_" + group.Definition.Key);
+            try
+            {
+                if (_app.IsSelfCheck) ImGuiNET.ImGui.SetNextItemOpen(true, ImGuiCond.Always);
+                ImGuiTreeNodeFlags flags = group.Definition.DefaultOpen
+                    ? ImGuiTreeNodeFlags.DefaultOpen
+                    : ImGuiTreeNodeFlags.None;
+                bool open = ImGuiNET.ImGui.CollapsingHeader(group.Definition.Title, flags);
+                if (!open) return;
+                ImGuiNET.ImGui.Indent(14f);
+                try
+                {
+                    foreach (ScenePropertyInfo info in group.Properties)
+                        DrawInspectorPropertyRow(node, comp, info);
+                }
+                finally { ImGuiNET.ImGui.Unindent(14f); }
+            }
+            finally { ImGuiNET.ImGui.PopID(); }
         }
 
         // ==================== 编辑功能（SceneAction）区块 ====================

@@ -139,6 +139,20 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                     ? MathF.Max(60f, (ImGuiNET.ImGui.GetContentRegionAvail().X
                                        - ImGuiNET.ImGui.GetStyle().ItemSpacing.X) / 2f)
                     : 70f;
+                // InlineComponents：按当前可用宽度给「标签 + 等宽控件」分配预算，一行放下全部分量。
+                // 标签宽度实际测量（X/Y/W/H 或中文标签），组内间距略小于普通 ItemSpacing，避免窄面板被裁切。
+                float inlineGap = 2f;
+                float inlineGroupSpacing = MathF.Max(4f, ImGuiNET.ImGui.GetStyle().ItemSpacing.X * 0.75f);
+                float inlineWidth = -1f;
+                if (layout == VectorRowLayout.InlineComponents && count > 1)
+                {
+                    float avail = ImGuiNET.ImGui.GetContentRegionAvail().X;
+                    float labelTotal = 0f;
+                    for (int i = 0; i < count; i++)
+                        labelTotal += ImGuiNET.ImGui.CalcTextSize(labels[i]).X;
+                    float reserved = labelTotal + count * inlineGap + (count - 1) * inlineGroupSpacing;
+                    inlineWidth = MathF.Max(32f, (avail - reserved) / count);
+                }
                 for (int i = 0; i < count; i++)
                 {
                     float lockedDisplay = 0f;
@@ -168,6 +182,13 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                             ImGuiNET.ImGui.TextUnformatted(labels[i]);
                             ImGuiNET.ImGui.SameLine();
                             if (options.FullWidthVectorComponents) ImGuiNET.ImGui.SetNextItemWidth(-1f);
+                            break;
+                        case VectorRowLayout.InlineComponents:
+                            if (i > 0) ImGuiNET.ImGui.SameLine(0f, inlineGroupSpacing);
+                            ImGuiNET.ImGui.TextUnformatted(labels[i]);
+                            ImGuiNET.ImGui.SameLine(0f, inlineGap);
+                            // 只有一个分量时默认铺满整行；多分量时均分可用宽度。
+                            ImGuiNET.ImGui.SetNextItemWidth(count == 1 ? -1f : inlineWidth);
                             break;
                     }
 

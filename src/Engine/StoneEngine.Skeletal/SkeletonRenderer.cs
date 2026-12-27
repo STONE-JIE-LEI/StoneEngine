@@ -282,7 +282,8 @@ namespace StoneEngine.Skeletal
         public SkeletalFilter Filter { get; set; } = SkeletalFilter.Inherit;
 
         /// <summary>可选自定义着色器资源名（空 = 模块内置；P3 接线）。</summary>
-        [SceneProperty(Category = "Skeleton", Label = "自定义着色器", Order = 20)]
+        [SceneProperty(Category = "Skeleton", Label = "自定义着色器", Order = 20,
+            AssetType = ScenePropertyAssetType.Shader)]
         public string MaterialShader { get; set; } = string.Empty;
 
         /// <summary>组件逐帧更新顺序（数值越小越先执行；与动画时间轴/约束 updateOrder 不同义）。</summary>

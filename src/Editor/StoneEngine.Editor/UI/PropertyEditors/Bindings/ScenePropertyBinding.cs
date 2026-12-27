@@ -84,7 +84,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             {
                 RowStyle = FieldRowStyle.InspectorStacked,
                 NumericMode = t == typeof(double) ? NumericFieldMode.Input : NumericFieldMode.Drag,
-                VectorLayout = VectorRowLayout.StackedComponents,
+                // Inspector 的向量/尺寸/矩形默认紧凑并排（X[ ] Y[ ] Z[ ] / X[ ] Y[ ] W[ ] H[ ]）；
+                // 需要旧纵向布局的专用面板仍可显式指定 StackedComponents。
+                VectorLayout = VectorRowLayout.InlineComponents,
                 ColorLayout = ColorRowLayout.DirectColorEdit,
                 ColorFlags = 0,
                 InputTextFlags = 0,
@@ -133,7 +135,16 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 ResolveNumericRange(app, node.Guid, info, out min, out max);
 
             bool readOnly = !info.CanWriteEffective || locked;
-            (PropertyFieldKind kind, string? customKey) = ClassifyType(t, info.AssetType);
+            // 共享资产识别：未显式标 AssetType 的可写字符串也能识别成资产下拉（目录反查/强命名后缀）。
+            ScenePropertyAssetType effectiveAssetType = info.AssetType;
+            if (effectiveAssetType == ScenePropertyAssetType.None && t == typeof(string))
+            {
+                object? currentStored = app.GetProperty(node.Guid, comp.Type, info.Name);
+                effectiveAssetType = AssetReferenceInference.Infer(
+                    app.Catalog, app.ResolvePropertyHostType(node.Guid, comp.Type), info,
+                    currentStored as string);
+            }
+            (PropertyFieldKind kind, string? customKey) = ClassifyType(t, effectiveAssetType);
             bool isNullable = nullable != null;
             bool isEnabled = EvaluateEnabledWhen(app, node, comp, info.EnabledWhen);
 
@@ -156,7 +167,7 @@ namespace StoneEngine.Editor.UI.PropertyEditors
                 IsReadOnly = readOnly,
                 IsEnabled = isEnabled,
                 IsNullable = isNullable,
-                AssetType = info.AssetType,
+                AssetType = effectiveAssetType,
                 AssetKindFilter = null,
                 CallbackCandidateKind = info.AssetType == ScenePropertyAssetType.EventCallback
                     || info.AssetType == ScenePropertyAssetType.TimerCallback

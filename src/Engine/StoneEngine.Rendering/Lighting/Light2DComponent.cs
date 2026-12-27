@@ -125,7 +125,7 @@ namespace StoneEngine.Rendering.Lighting
         /// 是否投射动态阴影（默认开启；被 ShadowCasterRegistry 中的遮挡体遮挡）。
         /// 实际生效还取决于 <see cref="Light2DRenderer.ShadowQuality"/> 与阴影灯数量上限。
         /// </summary>
-        [SceneProperty]
+        [SceneProperty(Category = "阴影", Label = "投射阴影", Order = 9)]
         public bool CastsShadow { get { return _castsShadow; } set { _castsShadow = value; } }
 
         /// <summary>阴影不透明度（0~1，赋值时钳位。0 = 阴影不衰减该光源贡献，1 = 阴影区域内完全消失）。</summary>

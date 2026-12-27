@@ -78,6 +78,12 @@ namespace StoneEngine.Editor.UI.PropertyEditors
 
         /// <summary>Canvas 检查器旧样式：每个分量「Tag  X」灰标签在上、控件下一行整宽。</summary>
         LabeledAboveComponents,
+
+        /// <summary>
+        /// 紧凑行内：各分量并排一行（如 X[ ] Y[ ] Z[ ] / X[ ] Y[ ] W[ ] H[ ]），
+        /// 标签后紧跟等宽控件；只有一个分量时标签 + 控件铺满整行。
+        /// </summary>
+        InlineComponents,
     }
 
     public enum ColorRowLayout
