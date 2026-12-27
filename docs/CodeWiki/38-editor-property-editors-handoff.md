@@ -1,6 +1,6 @@
 ﻿# 38. Editor ImGui 通用属性编辑组件化：交接方案与实施计划
 
-> **状态**：**已实施完成（2026-12-26，分支 `feat/editor-property-fields`）**——Inspector 全部 `[SceneProperty]` 行、EngineSettings、后处理/PPEF、Canvas 全部属性行、Particle 全部属性行（含曲线/渐变自定义 Drawer）、Theme 全部属性行、GUI 基础属性行/schema 全部类型/Overrides 值行与锚点/字体/事件行、Track/Anim 通用属性行、Graph 参数/条件值/变量默认值/Asset 行均已迁入共享字段体系或共享自定义 Drawer；提交 8 的 opt-in 场景手势合并已落地。仍保留的仅为**有意专用**的画布/时间轴/节点图、列表/选择器、覆盖开关头与操作按钮等交互 UI（清单见 14.3/14.6）。实施提交、偏差与验证见文末「14. 实施记录」。
+> **状态**：**已实施完成（2026-12-26，分支 `feat/editor-property-fields`；2026-12-27 追加 Inspector 面板增强，见 §15）**——Inspector 全部 `[SceneProperty]` 行、EngineSettings、后处理/PPEF、Canvas 全部属性行、Particle 全部属性行（含曲线/渐变自定义 Drawer）、Theme 全部属性行、GUI 基础属性行/schema 全部类型/Overrides 值行与锚点/字体/事件行、Track/Anim 通用属性行、Graph 参数/条件值/变量默认值/Asset 行均已迁入共享字段体系或共享自定义 Drawer；提交 8 的 opt-in 场景手势合并已落地。仍保留的仅为**有意专用**的画布/时间轴/节点图、列表/选择器、覆盖开关头与操作按钮等交互 UI（清单见 14.3/14.6）。实施提交、偏差与验证见文末「14. 实施记录」。
 > **日期**：2026-12-26
 > **代码基线**：分支 `main`，提交 `f3f49a2`（`chore: remove unused template projects`），交接时工作区干净。本次实施起点为 `018cbdb`（计划文档提交）；实际提交见第 14 节。
 > **适用读者**：接手实施本重构的工程师或 Agent。本文自包含，不需要当前对话上下文。
@@ -905,3 +905,64 @@ dotnet build src/Editor/StoneEngine.Editor.SelfCheck/StoneEngine.Editor.SelfChec
 - **验收反馈修复**：资产引用行 `BeginCombo` 隐藏 label 修复（`2af151d`），探针截图 `shots-asset/asset-row6.png` 确认资产名不再显示在选择框右侧，「编辑」按钮完整可见（修复前 `asset-row4.png` 可见右侧重复名称且按钮被挤出）。
 - **最终验证（本轮收尾）**：Engine / Editor / ConsoleVerify / Scaffold 构建 **0 errors / exit 0**；ConsoleVerify **2539 PASS / 7 FAIL**（失败集合与基线一致：`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`，均缺外部夹具），`PF_*` **76 PASS / 0 FAIL**，`EDITOR_PROPERTY_FIELDS_ALL_PASS`；SelfCheck `--smoke=90` **86 行 / 65 PASS / 0 FAIL / 0 未处理异常**，`--smoke=400` **87 行 / 66 PASS / 0 FAIL**（含「后处理面板冒烟 PASS」）；TrackEditor 预览 PASS；Theme `--panel=theme --smoke=150` 正常落盘截图。
 - **未做/已知边界**：CUA 对编辑器访问超时，未做真实鼠标手势；Particle/Graph/Overrides/nine-slice 自定义 Drawer 以编译 + 代码走查 + 通用绑定断言验证，未逐项做真实帧交互截图；这些后续验收不等同于属性迁移未完成。
+
+## 15. Inspector 面板增强（2026-12-27）
+
+本轮按验收反馈继续增强检查器；三项能力都落在共享组件层，Inspector 只做编排，不在某个组件/面板里写专属分支。
+
+- 实现提交：`9010036` `feat(editor): add inline vector rows, registerable property group panels and searchable asset pickers`（本记录与 Wiki/CHANGELOG 另有文档提交）。
+
+### 15.1 紧凑并排的向量 / 尺寸 / 矩形行
+
+- `VectorField` 新增 `VectorRowLayout.InlineComponents`：
+  - 先在当前可用宽度内实测各分量标签宽度，再给每个分量分配等宽预算：
+    `componentWidth = max(32, (avail - ΣlabelWidth - count*labelGap - (count-1)*groupSpacing) / count)`；
+    组间间距为 `0.75 * ItemSpacing.X`，标签与控件间距 2px。
+  - 逐分量 `SameLine` 形成 `X[ ] Y[ ] Z[ ]`、`X[ ] Y[ ] W[ ] H[ ]`（Size2F 为 `W/H`）；锁定分量（如 Transform 的 Position.Z / Scale.Z）仍显示禁用控件并保留标签。
+  - `count == 1` 时走 `SetNextItemWidth(-1f)` 铺满整行；`count == 0` 不发生。
+  - `VectorField` 仍按 `Descriptor.Kind/ValueType` 读值，手势聚合/预览/提交不变。
+- Inspector 的 `ScenePropertyBinding.BuildOptions` 默认 `VectorLayout = InlineComponents`；其它面板（材质参数、引擎设置、Overrides、Particle、Canvas 等）可继续显式使用 `StackedComponents`/`HalfRowPairs`/`NativeDragN` 等旧布局，互不影响。
+- 实证截图：`.temp/property-fields/shots-asset/inspector-vector.png`（`tabletop`，`--ui-scale=0.8`，组件头为取证临时展开）：Transform 的 Position/Scale 显示为单行 `X/Y/Z`，Sprite 的 Pivot/Offset 显示为单行 `X/Y`。临时展开未入库。
+
+### 15.2 可注册的属性列表面板（内置「阴影参数」）
+
+- 新增 `UI/PropertyEditors/PropertyGrouping.cs`：
+  - `PropertyGroupDefinition`（Key/Title/Matcher/DefaultOpen/MinCount；`ByCategory(...)` 同时支持纳入未标注 Category 的同类属性名）；
+  - `PropertyGroupSection`、`PropertyGroupPlanItem`；
+  - `PropertyGroupRegistry`：`CreateDefault()` 注册内置 `shadow` 组 —— 标题「阴影参数」，匹配 `Category == "阴影"` 或属性名 `CastsShadow`，`MinCount = 2`，默认折叠（与「材质」一致）；
+  - `BuildPlan(properties, componentType, componentTypeKey)`：只处理传入的已过滤列表，命中且达到 MinCount 的属性收进面板，面板出现在该组第一个属性原本的位置；组内保持原顺序，并从扁平列表移除；单属性组回退成普通行。
+- Inspector 接入：
+  - 抽出 `DrawInspectorPropertyRow`（读数/锁定判定/异常隔离）供普通行和分组复用；
+  - 新增 `DrawPropertyGroup`：`CollapsingHeader("阴影参数")` + 展开后缩进 14px 绘制组内全部属性；自检强制展开便于截帧；
+  - 既有材质、轨道、补间、NineSlice 等专用区块继续走各自逻辑，不参与注册表分组（不会重复）。
+- 元数据补齐：`Light2DComponent.CastsShadow` 增加 `Category = "阴影", Label = "投射阴影", Order = 9`（DirectionalLight 原本已有）；于是 DirectionalLight 与 PointLight/SpotLight 等 Light2D 组件的 4 个阴影属性全部进入「阴影参数」面板，中文标签一致。
+- 扩展方式：在初始化处 `PropertyGroupRegistry.Register(new PropertyGroupDefinition(...))` 即可新增其它语义面板，不需要修改 Inspector 主循环。
+- 实证截图：`.temp/property-fields/shots-asset/inspector-shadow.png`（`dir_light`，临时强制组件与分组展开取证，截图可见「阴影参数」及「投射阴影」；产品默认分组折叠，临时开关未入库）。分组完整性由 PF-INSP-01..05 钉住。
+
+### 15.3 可检索资产选择器与可识别资产自动识别
+
+- `AssetReferenceField`（所有 `PropertyFieldKind.Asset` 行的共享 Drawer）：
+  - `BeginCombo` 增加 `HeightLarge`；弹窗顶部固定一个 `InputTextWithHint("##asset_search", "搜索资产…")` 检索框；
+  - 首次打开自动 `SetKeyboardFocusHere()`，可直接键入；关闭时清空检索词（`IFieldTransientState` 存 `asset.filter`/`asset.wasOpen`，按 Host 的字段槽隔离，不跨行串词）；
+  - 过滤不区分大小写，匹配 `DisplayName` / `StoredValue` / `Tooltip`（`AssetReferenceField.MatchesSearchFilter` 可单测）；`（无）`、当前缺失占位、回调无方法提示、`编辑/预览` 按钮与旧有写回语义均保留；
+  - 上一轮修过的隐藏 label（`##v`）保持不变，右侧不再重复资产名。
+- 新增 `UI/PropertyEditors/AssetReferenceInference.cs` + `ScenePropertyBinding.BuildDescriptor` 接入：
+  - 已显式标注 `AssetType` 的属性优先（不改变既有 27 个显式资产字段）；
+  - 仅处理**可写**且类型为 `string` 的 `[SceneProperty]`：未设置值时按强命名后缀识别（`*Shader`/`*ShaderName`、`*TextureName`/`*TextureUri`、`*FontName`、`*GuiAsset`）；有当前字符串值时按资产目录 `Find` 命中的真实资产种类推导（Texture/Audio/Video/TileMap/Json/Gui/Font/Animation/Sepa/StateMachine/Shader/CanvasShape/NavGrid/AIStateMachine/Skeleton），映射不到的保持普通文本；
+  - 只读属性（例如 `SceneManager.ActiveSceneName`）与非 string 属性不参与，避免误改普通文本；`SkeletonRenderer.SkinName`/`InitialAnimation` 这类骨架内部名称不会被强行当成文件资产；
+  - `SkeletonRenderer.MaterialShader` 显式补 `AssetType = ScenePropertyAssetType.Shader`（原先只能手输着色器名）。
+- 资产 dropdown 的搜索弹窗未能在自动化截图里稳定保持打开（无 CUA 鼠标；临时 `OpenPopup` 取证未生效，已移除）；检索过滤逻辑由 PF-INSP-09 覆盖，弹窗渲染通过编译与既有行截图验证；建议人工点击一次确认候选过滤/选择手感。
+
+### 15.4 验证（本轮）
+
+- 构建：Engine / Editor / ConsoleVerify / Scaffold 均 **0 errors / exit 0**（见 `.temp/property-fields/inspector-enh-*` 与最终构建日志）。
+- ConsoleVerify：**2548 PASS / 7 FAIL**；失败集合与基线完全一致（`SD01, SD02, SD05, SD09, SD10, SD11, P4V17h`）；`PF_*` **85 PASS / 0 FAIL**（原 76 + 新增 `PF-INSP-01..09`），`EDITOR_PROPERTY_FIELDS_ALL_PASS`。
+- Editor SelfCheck：`--selfcheck --smoke=90` → **86 行 / 65 PASS / 0 FAIL / 0 未处理异常**（分组/向量改动未引入回归）。
+- 新增断言覆盖：
+  - PF-INSP-01/02：DirectionalLight 只生成一个「阴影参数」面板，4 个阴影属性全在组内且不再出现在扁平行；
+  - PF-INSP-03：PointLight 的 `CastsShadow` 进入同组且标签为「投射阴影」；
+  - PF-INSP-04/05：无关组件无阴影面板；组内属性不足 MinCount 时退回普通行；
+  - PF-INSP-06/07/08：SkeletonRenderer.MaterialShader 显式 Shader；未标注的 `*Shader` 仍能推断为资产下拉；普通文本 SkinName 不被误判；
+  - PF-INSP-09：资产搜索过滤匹配 DisplayName/StoredValue/Tooltip，空/不匹配行为正确。
+- 证据截图：`shots-asset/inspector-vector.png`（并排向量/尺寸）、`shots-asset/inspector-shadow.png`（阴影参数面板）、`shots-asset/asset-row6.png`（修复资产名重复后的下拉+编辑按钮）；截图取证时的临时展开/强制打开开关均已回退，未入库。
+- 未做：真实鼠标打开搜索弹窗并键入；真实输入框/拖拽交互；其它组件上的额外分组注册（当前仅内置阴影组）。

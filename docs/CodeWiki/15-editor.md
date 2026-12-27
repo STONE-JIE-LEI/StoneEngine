@@ -66,8 +66,7 @@ Inspector 与引擎设置面板的通用属性行已从各自的面板大文件�
 - 检查器对 `Nullable<T>` 属性（如 `Sprite.SourceRectangle`、`Sprite.SizeAbsolute`、
   `ParticleSystem.Position`）在标题行显示与输入框同高的「清除」：写回 `null`，
   而不是 `Rectangle.Empty`/零向量。
-- 多分量属性（Vector2/3、Size2、Rectangle）逐行显示 `X/Y/Z/W/H` 值标签，
-  不再把多个无标签输入框挤在同一行；资源属性的「编辑」按钮也与输入框同高。
+- **Inspector 面板增强（2026-12-27）**：向量/尺寸/矩形属性默认紧凑并排（`X[ ] Y[ ] Z[ ]`、`X[ ] Y[ ] W[ ] H[ ]`，共享 `VectorField InlineComponents`，标签实测均分、单分量铺满）；共享 `PropertyGroupRegistry` 支持注册语义属性列表面板（内置「阴影参数」收集 DirectionalLight / Light2D 的 `CastsShadow`、`ShadowStrength`、`ShadowDensity`、`ShadowSoftness`，默认折叠）；资产引用统一走可检索的共享 `AssetReferenceField`（显示名/存储名/提示子串过滤、打开自动聚焦），未标注 `AssetType` 的可写字符串由 `AssetReferenceInference` 按强命名后缀或目录反查识别为资产下拉；资源属性的「编辑/预览」按钮与输入框同高。
 - 「视图 → 视口叠加」统一控制六类编辑期叠加（`UiFlags`，默认全关）：
   碰撞体（Box/Circle/Polygon/Loop）、触发器范围、点光/聚光范围、粒子发射器边界、
   非编辑相机视锥、音频监听器位置/朝向。

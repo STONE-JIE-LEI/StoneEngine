@@ -61,6 +61,8 @@
 
 - **修复资产引用行重复显示资产名**：`AssetReferenceField` 的 `BeginCombo` 改用隐藏 label（`##v`），资产名不再出现在选择框右侧，右侧「编辑/预览」按钮保持可见、可点击；已用展开 UIDesktop 的实帧截图验证。
 
+- **Inspector 面板增强（2026-12-27）**：向量/尺寸/矩形属性在 Inspector 中改为一排紧凑排列（`X[ ] Y[ ] Z[ ]`、`X[ ] Y[ ] W[ ] H[ ]`，共享 `VectorField InlineComponents`；单分量铺满）；新增 `PropertyGroupRegistry`/`PropertyGroupDefinition` 注册式属性列表面板，内置「阴影参数」收集所有灯光阴影属性（DirectionalLight / Light2D，`CastsShadow` 一并入组）；`AssetReferenceField` 改为带搜索框的资产下拉（按显示名/存储名/提示过滤、自动聚焦），并新增 `AssetReferenceInference` 将未显式标注 `AssetType` 的可写资产字符串识别为资产选择器（`SkeletonRenderer.MaterialShader` 显式标 Shader）。详见交接文档 §15。
+
 - **场景属性手势合并（opt-in）**：新增启动参数 `--coalesce-property-edits`；开启后场景连续属性的一次拖拽/输入手势只产生一条撤销，离散属性、容器子字段和播放态行为保持原状；默认关闭。
 
 - **主题编辑器颜色行**：18 个主题颜色字段改走共享 `ColorField`（`SwatchPopupRow`）与 `DelegatePropertyBinding`（DraftOnly）；`ColorField` 新增可定制 Hex 显示与色块提示，保留 `#RRGGBB`/`#AARRGGBB` 和 Affects 悬停说明；共用行带入透明预设，复位到基线，不进入撤销栈。新增 `--panel=theme` 截图取证入口（`theme-after.png`）；边框粗细也改用共享 NumericField Slider；Theme 属性行全部共享。
