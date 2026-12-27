@@ -1,4 +1,4 @@
-﻿# 15. 编辑器（StoneEngine.Editor）
+# 15. 编辑器（StoneEngine.Editor）
 
 模块：`StoneEngine.Editor`（独立 WinExe，ImGui 技术栈）+ 两个引擎级前置模块
 `StoneEngine.ImGui`（ImGui.NET 桥）与 `StoneEngine.SceneAssets`（JSON 场景资产）。
@@ -1449,3 +1449,24 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 `k=0.71` 倍生成更高栅格密度的派生字体，以保持缩放画面下的字形锐度；`factory=True` 表示派生字体工厂可用。
 该输出原先是无条件 `Console.WriteLine`，每帧多次调用会把控制台刷满。现已改为仅在显式设置
 `STONE_TSS_TRACE=1` 时输出，默认完全静默，不影响超采样功能本身。
+
+### 编辑器 UI 主题与文案规范（2026-12-27）
+
+- **统一主题**：`UI/EditorUiTheme.cs` 在每帧 `EditorUi.Draw()` 开头应用 Unity / Godot 风格的中性深色工作台：
+  `#1B1E23` 窗口底、`#22262D` 表面、`#4C8FFF` 单一强调色、4px 圆角、紧凑内边距、1px 输入边框、
+  扁平标签栏 + 2px 蓝色活动下划线、暗色斑马表格、蓝色勾选（替代旧亮绿）。尺寸按 `字体px / 18` 缩放，
+  `--ui-scale` 切换保持同一比例。
+- **统一原语**：`EditorUiKit` 提供 `TopTip`（当前 item 悬停提示）、`HoverTip`（控件旁 `(?)`）、
+  `SearchBox`、`ToolbarButton`；`PrimaryButton` / `DangerButton` / `StatusLine` / `SectionHeader` 全部改用主题 token。
+- **外壳**：菜单栏加入 `STONE ENGINE` 品牌；状态栏只保留状态色点 + `工程 / 场景` + 右对齐 `撤销 重做 输入路由`，
+  说明走 `TopTip`；检查器组件头默认展开；默认停靠布局与用户 `imgui.ini` 保持兼容。
+- **属性标签规范**：可见标签只写名称；说明统一进 `HoverTip` / `TopTip`。`PropertyEditors/ScenePropertyLabel`
+  在描述符构建时去掉 `（…）` / `——…` 并把被剥离内容合并进 `HoverTip`（覆盖 `[SceneProperty]` 根属性、
+  嵌套成员与 `SceneChildBinding`）。例如 `质量（千克）` 显示为 `质量`，悬停提示保留 `千克`；
+  `速度——越高越快` 显示为 `速度`，悬停提示保留 `越高越快`。
+- **面板**：层级新增搜索/过滤与顶部 `+`；检查器头部重排（全宽名称、启用/只读同行、时间缩放标签置顶）；
+  控制台新增日志搜索；内容/项目浏览使用相对目录 + TopTip 完整路径；首页、场景、图层、设置、粒子、轨道、
+  动画、Graph、Canvas、AI、Tilemap 与对话框的可见说明文案压成短标签/状态，说明迁移到悬停提示。
+- **验证**：Engine / Editor / ConsoleVerify / SelfCheck / Scaffold 全部 0 errors；ConsoleVerify `2550 PASS / 7 FAIL`
+  （失败集合与基线一致），`PF_*` 87/0，新增 `PF-INSP-10/11`；SelfCheck `--selfcheck --smoke=90` → 86 行 / 65 PASS / 0 FAIL；
+  主工作台、检查器、首页、图层、引擎设置实帧截图见 [39-editor-ui-redesign.md](39-editor-ui-redesign.md)。

@@ -1,4 +1,4 @@
-﻿# 更新日志
+# 更新日志
 
 本文件记录 StoneEngine 的用户可见变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
@@ -57,6 +57,7 @@
 
 ### 变更
 
+- **编辑器 UI 重构（Unity / Godot 风格统一工作台，2026-12-27）**：新增 `UI/EditorUiTheme.cs`，每帧统一应用中性深色工作台、蓝色强调色、扁平标签栏 + 2px 活动下划线、4px 圆角、紧凑内边距/行距、1px 输入框边框与暗色表格；勾选由旧亮绿改为主题蓝。菜单栏加入 `STONE ENGINE` 品牌区；底部状态栏改为状态色点 + 工程/场景面包屑 + 右对齐撤销/重做/输入路由，说明全部走 `TopTip`。`EditorUiKit` 增加 `TopTip`、`HoverTip`、`SearchBox`、`ToolbarButton` 并统一颜色 token。层级面板新增搜索过滤与顶部 `+` 新建按钮，压缩场景计数/未保存/警告为状态徽标；检查器组件默认展开、头部重排（全宽名称、启用/只读同行、时间缩放标签置顶并排）；控制台新增日志搜索；内容/项目浏览工具行收紧并显示相对目录；首页、场景、图层、引擎/项目设置、后期、GUI、粒子、轨道、动画、Graph、Canvas、AI、Tilemap 与对话框移除可见的括号/破折号/引号说明。新增 `ScenePropertyLabel` 共享清洗，属性显示名去括号说明并把单位/类型/只读等说明合并进 `HoverTip`（接入根属性、嵌套属性与 `SceneChildBinding`）；锁定后缀由 `（锁定）` 改为 `锁定`。详见 [39-editor-ui-redesign.md](docs/CodeWiki/39-editor-ui-redesign.md)。
 - **编辑器通用属性编辑组件化（Inspector/EngineSettings/PPEF/Canvas 属性与 bool/Particle 字段与 GUI 基础行/schema 基础类型/Enum/MultiLine 完成）**：新增 `UI/PropertyEditors/`（字段描述符/值转换、行外壳、提交协调器、Drawer 注册表、瞬态草稿分桶与 Scene/EngineSettings/ScriptField/PPEF/Canvas/GUI Binding）；Inspector 的标量/Bool/文本/枚举/Flags/颜色/向量/尺寸/矩形/资产引用/脚本字段（旧 6 类）/RenderLayer/Quaternion/容器/嵌套、引擎设置通用属性行、后处理/PPEF 参数值列、Canvas 属性行（标量/向量/矩形/名称/文本/颜色/旋转/可见/填充/翻转/纹理）、Particle 基础/成对/曲线/渐变/纹理/图集/源区域/Additive 行、GUI 节点基础属性行、schema 全部 GuiPropertyKind、GUI Overrides 通用值行/schema 值行/Anchor/Font/事件行、Canvas 吸附/网格/阈值/九宫格边宽、Track/Anim 通用字段与 Graph 参数行全部改走共享组件，旧 Inspector 属性分支与 PPEF 类型 switch 已删除；容器增删/元素/Nested 成员仍各生成一条顶层撤销，Canvas 连续拖拽/取色弹窗/文本输入一次手势一份资产快照。纯控件不接触 `EditorApp`/命令栈，写入仍经 `GetProperty`/`SetProperty`/`ApplyPropertySilent`、`EngineSettingsApplier`、`PpefEffect.SetParameter`、`CanvasEditSession` 或调用方 Normalize+SetProperty。有意保留的专用 UI：GUI Overrides 选择器/树/摘要/开关头、Particle 状态/操作按钮、Canvas 九宫格预览遮罩/拖线/重置按钮/图元列表、Graph 节点图画布/工具栏/条件结构行、Track/Anim 时间轴与曲线画布/事件方法下拉/AI/TileMap 面板暂保留旧分支。
 
 - **修复资产引用行重复显示资产名**：`AssetReferenceField` 的 `BeginCombo` 改用隐藏 label（`##v`），资产名不再出现在选择框右侧，右侧「编辑/预览」按钮保持可见、可点击；已用展开 UIDesktop 的实帧截图验证。

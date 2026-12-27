@@ -1,6 +1,7 @@
-﻿# 38. Editor ImGui 通用属性编辑组件化：交接方案与实施计划
+# 38. Editor ImGui 通用属性编辑组件化：交接方案与实施计划
 
 > **状态**：**已实施完成（2026-12-26，分支 `feat/editor-property-fields`；2026-12-27 追加 Inspector 面板增强，见 §15）**——Inspector 全部 `[SceneProperty]` 行、EngineSettings、后处理/PPEF、Canvas 全部属性行、Particle 全部属性行（含曲线/渐变自定义 Drawer）、Theme 全部属性行、GUI 基础属性行/schema 全部类型/Overrides 值行与锚点/字体/事件行、Track/Anim 通用属性行、Graph 参数/条件值/变量默认值/Asset 行均已迁入共享字段体系或共享自定义 Drawer；提交 8 的 opt-in 场景手势合并已落地。仍保留的仅为**有意专用**的画布/时间轴/节点图、列表/选择器、覆盖开关头与操作按钮等交互 UI（清单见 14.3/14.6）。实施提交、偏差与验证见文末「14. 实施记录」。
+> **后续**：2026-12-27 的编辑器外壳 / 全局面板 UI 重构（主题、停靠标签、层级/检查器/内容/控制台/首页、文案收敛）见 [39-editor-ui-redesign.md](39-editor-ui-redesign.md)（提交 `bb473f5`）。
 > **日期**：2026-12-26
 > **代码基线**：分支 `main`，提交 `f3f49a2`（`chore: remove unused template projects`），交接时工作区干净。本次实施起点为 `018cbdb`（计划文档提交）；实际提交见第 14 节。
 > **适用读者**：接手实施本重构的工程师或 Agent。本文自包含，不需要当前对话上下文。

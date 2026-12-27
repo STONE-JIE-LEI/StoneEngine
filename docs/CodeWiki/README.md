@@ -1,4 +1,4 @@
-﻿# CodeWiki 文档索引
+# CodeWiki 文档索引
 
 CodeWiki 从**原理、使用与验证**角度记录 StoneEngine 各子系统：架构、数据格式、模块边界、编辑器工作流和已知限制。文档基线为 2026-12-24 的 `main`（`v1.0.0` 之后的未发布开发状态）。
 
@@ -76,6 +76,7 @@ CodeWiki 从**原理、使用与验证**角度记录 StoneEngine 各子系统：
 | 编号 | 方案 |
 |---|---|
 | 38 | [Editor ImGui 通用属性编辑组件化交接方案（Inspector/EngineSettings/PPEF/Canvas/Particle/Theme/GUI/Track/Anim/Graph 通用属性行已全部迁移完成（含共享自定义 Drawer 与 opt-in 手势合并）；2026-12-27 追加 Inspector 增强（向量并排、可注册属性列表面板、可检索资产选择器）；剩余仅为有意保留的专用画布/列表/操作 UI）](38-editor-property-editors-handoff.md) |
+| 39 | [编辑器 UI 重构：Unity / Godot 风格统一深色工作台、设计系统与文案规范](39-editor-ui-redesign.md) |
 
 ## 推荐阅读路径
 
