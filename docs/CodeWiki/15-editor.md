@@ -1496,6 +1496,13 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   缩进 `Order N` 小字；选中 = 强调色淡底 + 左侧强调条 + 实心单选，悬停/按下另有轻叠层；50px 行高、最多 6 行后滚动；
   行内无 tooltip。点外矩形判定 / `pickerOpen` 视口抑制 / 自动点击回归全部保留，行 1 `Root` 与行 3 `tabletop` 仍 PASS；
   截图见 [40-editor-selection-order-penetration.md §40.8](40-editor-selection-order-penetration.md)。
+- **像素对齐修正（v4，2026-12-27）**：修复用户指出的元素偏移 —— 根因是候选列表用了 `SetCursorPos(0, headerH)`
+  （相对窗口左上角，不含 `WindowPadding`），行整体左移 `padX`、上移 `padY`（1.75× 下 21px/16px），卡片贴左并压住图标底部；
+  改为 `SetCursorScreenPos(contentX, contentY + headerH)`。同时所有几何按整数像素取整、关键尺寸取偶数保证中心为整数、
+  标题/药丸/徽标/单选点与文字**墨迹中心**统一（`InkOffset = round(0.035*字号)`）、按视口上下可用高度（预留 24px 状态栏）
+  决定显示行数与上下翻转（1.75× 4 命中 → 3 行 + 滚动；2 命中 → 2 行全显）。自动点击行中心由 `(864,426)/(864,526)`
+  变为 `(876,435)/(876,535)`（+12/+9 = 1× 的 padX/padY），仍 PASS；1.75×/1× 实测像素见
+  [40-editor-selection-order-penetration.md §40.9](40-editor-selection-order-penetration.md)。
 - **持久化**：`.smgproj` 新增 `SelectionPenetrate`、`SelectionOrderDirection`（旧工程缺省 = 关 / 倒序），
   经 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返。
 - **事件与坐标**：`EditorViewportController.PickRequested` 现为 `Action<Vector2, Vector2>`（视口局部拾取坐标 +

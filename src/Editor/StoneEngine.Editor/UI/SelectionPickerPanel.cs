@@ -11,9 +11,13 @@ namespace StoneEngine.Editor.UI
     /// 「选择穿透」候选面板：点击处命中多个节点时，在鼠标旁列出全部节点（按图层 → 对象 Order 排序）。
     /// 行点击即选中对应节点并收起；Esc、右上角 ×、点击面板外或其它选择动作都会收起。
     /// <para>
-    /// 视觉结构（2026-12-27 重构）：标题行（列表图标 + 选择穿透 + 命中数药丸 + 排序方向药丸 + 自绘关闭）；
-    /// 候选行是两行式卡片 —— 单选框 + 节点名 + 图层彩色徽标（第一行）、缩进的 Order 数值（第二行）；
-    /// 选中 = 强调色淡底 + 左侧强调条 + 实心单选；悬停/按下有独立底色。行内已含排序键，不再弹遮挡列表的 tooltip。
+    /// 视觉（2026-12-27 像素对齐版）：标题行（列表图标 + 选择穿透 + 命中数药丸 + 排序方向药丸 + 自绘关闭）；
+    /// 两行式候选卡片（单选圆点 + 节点名 + 图层彩色徽标 / 缩进 Order 小字）；选中 = 强调色淡底 + 左侧强调条 + 实心单选。
+    /// </para>
+    /// <para>
+    /// ★ 所有矩形/边界/中心都取整到屏幕像素（先按逻辑尺寸 × 缩放求值再四舍五入），尺寸优先取偶数，避免 125%/175%
+    /// 缩放下的半像素边与 1~2px 错位；文字按实际字形墨迹中心对齐到控件中心（<see cref="InkOffset"/> 校正 ImGui
+    /// 行盒中心的字形下偏），而不是让图标/药丸/单选点各自按行盒中心摆放。
     /// </para>
     /// 纯视图：数据与状态机在 <see cref="EditorApp"/>（SelectionPick partial）。
     /// </summary>
@@ -35,6 +39,26 @@ namespace StoneEngine.Editor.UI
             center = default;
             return false;
         }
+
+        /// <summary>逻辑尺寸 → 整数像素（四舍五入，远离零）。</summary>
+        private static int Px(float logical, float s)
+            => (int)MathF.Round(logical * s, MidpointRounding.AwayFromZero);
+
+        /// <summary>边长/高度取偶数：中心 = 整数 + 边长/2 仍是整数，左右/上下各半像素不会错位。</summary>
+        private static int Even(int value) => (value & 1) == 0 ? value : value + 1;
+
+        /// <summary>
+        /// ImGui 文本以行盒顶为锚点绘制，而 CJK/拉丁字形的可见墨迹中心通常在行盒中心下方约 3.5% 字号处。
+        /// 控件（图标/药丸/单选点）以墨迹中心对齐时，文字顶 = 目标中心 − 行高/2 − InkOffset；统一由此计算。
+        /// </summary>
+        private static int InkOffset(float fontSize)
+            => (int)MathF.Round(fontSize * 0.035f, MidpointRounding.AwayFromZero);
+
+        /// <summary>把一行文本按「可见墨迹中心 = 目标 Y」求其绘制顶 Y（像素取整）。</summary>
+        private static int TextTopForInkCenter(int inkCenterY, float lineHeight, float fontSize)
+            => inkCenterY - (int)MathF.Round(lineHeight * 0.5f, MidpointRounding.AwayFromZero) - InkOffset(fontSize);
+
+        private static int TextW(string text) => (int)MathF.Ceiling(ImGuiNET.ImGui.CalcTextSize(text).X);
 
         public static void Draw(EditorApp app)
         {
@@ -71,28 +95,60 @@ namespace StoneEngine.Editor.UI
             }
 
             float s = Math.Clamp(ImGuiNET.ImGui.GetFontSize() / 18f, 0.65f, 3f);
+            float fontSize = ImGuiNET.ImGui.GetFontSize();
             float lineH = ImGuiNET.ImGui.GetTextLineHeight();
-            float width = PanelWidth * s;
-            float rowH = RowHeight * s;
-            float innerW = width - 24f * s;
-            float headerH = 34f * s;
-            int visibleRows = Math.Min(hits.Count, MaxVisibleRows);
-            bool scrollable = hits.Count > MaxVisibleRows;
-            float listH = visibleRows * rowH + 4f * s;
-            float height = 9f * s + headerH + listH + 9f * s;
+            float smallFontSize = fontSize * 0.8f;
+            float smallLineH = lineH * 0.8f;
+            int inkShift = InkOffset(fontSize);
+            int smallInkShift = InkOffset(smallFontSize);
 
-            // 先放在鼠标右下方；贴近右/下边时翻到左/上方，并夹在工作区内。
+            // —— 像素栅格：所有尺寸取整；宽/高/头部/行高取偶数，保证中心是整数像素。——
+            int padX = Px(12f, s);
+            int padY = Px(9f, s);
+            int width = Even(Px(PanelWidth, s));
+            int headerH = Even(Px(34f, s));
+            int rowH = Even(Px(RowHeight, s));
+            int innerW = width - padX * 2;
+            int iconSize = Even(Px(24f, s));
+            int iconGap = Px(8f, s);
+            int titleCountGap = Px(8f, s);
+            int countPadX = Px(7f, s);
+            int sortPadX = Px(8f, s);
+            int controlGap = Px(6f, s);
+            int closeSize = Even(Px(24f, s));
+            int countPillH = Even((int)MathF.Round(lineH - 2f * s, MidpointRounding.AwayFromZero));
+            int sortPillH = Even((int)MathF.Round(lineH + 2f * s, MidpointRounding.AwayFromZero));
+            int cardInset = Px(2f, s);
+            int rightPad = Px(8f, s);
+            int anchorOff = Px(16f, s);
+
+            // 可用区域：排除主视口 WorkPos 之外（菜单栏）与自定义底部状态栏 24px；按锚点上下可容纳行数决定
+            // 面板显示几行（最多 6 行，超出滚动）与放在锚点下方还是上方，避免高 UI 缩放下被底/顶裁切。
             ImGuiViewportPtr vp = ImGuiNET.ImGui.GetMainViewport();
-            float anchorX = app.SelectionPickerAnchor.X;
-            float anchorY = app.SelectionPickerAnchor.Y;
-            float posX = anchorX + 16f * s;
-            float posY = anchorY + 16f * s;
-            if (posX + width > vp.WorkPos.X + vp.WorkSize.X - 8f)
-                posX = anchorX - width - 16f * s;
-            if (posY + height > vp.WorkPos.Y + vp.WorkSize.Y - 8f)
-                posY = anchorY - height - 16f * s;
-            posX = Math.Clamp(posX, vp.WorkPos.X + 8f, MathF.Max(vp.WorkPos.X + 8f, vp.WorkPos.X + vp.WorkSize.X - width - 8f));
-            posY = Math.Clamp(posY, vp.WorkPos.Y + 8f, MathF.Max(vp.WorkPos.Y + 8f, vp.WorkPos.Y + vp.WorkSize.Y - height - 8f));
+            int vpX = (int)MathF.Round(vp.WorkPos.X);
+            int vpY = (int)MathF.Round(vp.WorkPos.Y);
+            int vpW = (int)MathF.Floor(vp.WorkSize.X);
+            int vpH = (int)MathF.Floor(vp.WorkSize.Y);
+            int anchorX = (int)MathF.Round(app.SelectionPickerAnchor.X);
+            int anchorY = (int)MathF.Round(app.SelectionPickerAnchor.Y);
+            int topSafe = vpY + 8;
+            int bottomSafe = vpY + vpH - 8 - 24;   // 底部状态栏高度（固定 24px）
+            int anchorTopY = anchorY + anchorOff;
+            int anchorBottomY = anchorY - anchorOff;
+            int spaceBelow = Math.Max(0, bottomSafe - anchorTopY);
+            int spaceAbove = Math.Max(0, anchorBottomY - topSafe);
+            int rowsBelow = Math.Max(1, (spaceBelow - padY * 2 - headerH) / rowH);
+            int rowsAbove = Math.Max(1, (spaceAbove - padY * 2 - headerH) / rowH);
+            int visibleRows = Math.Min(hits.Count, Math.Max(1, Math.Min(MaxVisibleRows, Math.Max(rowsBelow, rowsAbove))));
+            bool scrollable = hits.Count > visibleRows;
+            int listH = visibleRows * rowH;
+            int height = padY + headerH + listH + padY;
+            bool placeAbove = rowsBelow < visibleRows && rowsAbove >= visibleRows;
+            int posX = anchorX + anchorOff;
+            int posY = placeAbove ? anchorBottomY - height : anchorTopY;
+            if (posX + width > vpX + vpW - 8) posX = anchorX - width - anchorOff;
+            posX = Math.Clamp(posX, vpX + 8, Math.Max(vpX + 8, vpX + vpW - width - 8));
+            posY = Math.Clamp(posY, topSafe, Math.Max(topSafe, bottomSafe - height));
 
             // 打开的这一帧主动获取焦点/置顶：保证候选窗口在真实点击路径里位于最前并接收鼠标。
             if (app.SelectionPickerJustOpened)
@@ -100,8 +156,8 @@ namespace StoneEngine.Editor.UI
             ImGuiNET.ImGui.SetNextWindowPos(new Vector2(posX, posY), ImGuiCond.Always);
             ImGuiNET.ImGui.SetNextWindowSize(new Vector2(width, height), ImGuiCond.Always);
 
-            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12f * s, 9f * s));
-            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 9f * s);
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padX, padY));
+            ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, Px(9f, s));
             ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.137f, 0.157f, 0.192f, 0.997f));
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.26f, 0.31f, 0.385f, 1f));
@@ -117,193 +173,219 @@ namespace StoneEngine.Editor.UI
 
             if (ImGuiNET.ImGui.Begin("##selection_picker", ref open, flags))
             {
-                Vector2 winPos = ImGuiNET.ImGui.GetWindowPos();
+                Vector2 winPosF = ImGuiNET.ImGui.GetWindowPos();
                 ImDrawListPtr dl = ImGuiNET.ImGui.GetWindowDrawList();
                 ImFontPtr font = ImGuiNET.ImGui.GetFont();
-                Vector2 contentOrigin = new Vector2(winPos.X + 12f * s, winPos.Y + 9f * s);
+                int winX = (int)MathF.Round(winPosF.X);
+                int winY = (int)MathF.Round(winPosF.Y);
+                int contentX = winX + padX;
+                int contentY = winY + padY;
+                int headerCenterY = contentY + headerH / 2;
 
                 // ===== 标题行 =====
-                // 列表图标：强调色淡底圆角方块 + 三条横线（不依赖字体图标/emoji）。
-                Vector2 iconMin = new Vector2(contentOrigin.X, contentOrigin.Y + (headerH - 24f * s) * 0.5f);
-                Vector2 iconMax = iconMin + new Vector2(24f * s, 24f * s);
-                dl.AddRectFilled(iconMin, iconMax,
+                // 列表图标：强调色淡底圆角方块 + 三条横线（不依赖字体图标/emoji）；几何全整数。
+                int iconX = contentX;
+                int iconTop = headerCenterY - iconSize / 2;
+                dl.AddRectFilled(new Vector2(iconX, iconTop), new Vector2(iconX + iconSize, iconTop + iconSize),
                     ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(EditorUiTheme.Accent.X, EditorUiTheme.Accent.Y,
-                        EditorUiTheme.Accent.Z, 0.16f)), 7f * s);
+                        EditorUiTheme.Accent.Z, 0.16f)), Px(7f, s));
+                int glyphBarH = Math.Max(1, Px(1.8f, s));
+                int glyphBarGap = Math.Max(2, Px(4.4f, s));
+                int glyphBarAreaH = glyphBarH * 3 + glyphBarGap * 2;
+                int glyphBarTop = iconTop + (iconSize - glyphBarAreaH) / 2;
                 for (int k = 0; k < 3; k++)
                 {
-                    float barW = k == 1 ? 8f : 12f;
-                    Vector2 a = new Vector2(iconMin.X + 6f * s, iconMin.Y + 7f * s + k * 4.5f * s);
-                    dl.AddRectFilled(a, a + new Vector2(barW * s, 1.8f * s),
-                        ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), 1f * s);
+                    int barW = k == 1 ? Px(8f, s) : Px(12f, s);
+                    int bx = iconX + (iconSize - barW) / 2;
+                    dl.AddRectFilled(new Vector2(bx, glyphBarTop + k * (glyphBarH + glyphBarGap)),
+                        new Vector2(bx + barW, glyphBarTop + k * (glyphBarH + glyphBarGap) + glyphBarH),
+                        ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), Math.Max(1, glyphBarH / 2f));
                 }
 
-                float titleY = contentOrigin.Y + (headerH - lineH) * 0.5f;
+                // 文本统一按墨迹中心 = headerCenterY 求顶 Y；标题/命中数/排序方向三者基线一致。
+                int titleTop = TextTopForInkCenter(headerCenterY, lineH, fontSize);
                 string title = "选择穿透";
-                float titleX = contentOrigin.X + 32f * s;
-                dl.AddText(font, ImGuiNET.ImGui.GetFontSize(), new Vector2(titleX, titleY),
+                int titleX = contentX + iconSize + iconGap;
+                dl.AddText(font, fontSize, new Vector2(titleX, titleTop),
                     ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Text), title);
-                float titleW = ImGuiNET.ImGui.CalcTextSize(title).X;
+                int titleW = TextW(title);
 
-                // 命中数药丸（强调色淡底 + 数字）。
+                // 命中数药丸（强调色淡底 + 数字），与标题同一墨迹中心。
                 string countText = hits.Count.ToString();
-                float countW = ImGuiNET.ImGui.CalcTextSize(countText).X;
-                float pillH = lineH - 2f * s;
-                float pillPadX = 7f * s;
-                float countPillW = countW + pillPadX * 2f;
-                Vector2 countPillMin = new Vector2(titleX + titleW + 8f * s,
-                    contentOrigin.Y + (headerH - pillH) * 0.5f);
-                dl.AddRectFilled(countPillMin, countPillMin + new Vector2(countPillW, pillH),
+                int countW = TextW(countText);
+                int countPillW = countW + countPadX * 2;
+                int countPillX = titleX + titleW + titleCountGap;
+                int countPillTop = headerCenterY - countPillH / 2;
+                dl.AddRectFilled(new Vector2(countPillX, countPillTop),
+                    new Vector2(countPillX + countPillW, countPillTop + countPillH),
                     ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(EditorUiTheme.Accent.X, EditorUiTheme.Accent.Y,
-                        EditorUiTheme.Accent.Z, 0.20f)), pillH * 0.5f);
-                dl.AddText(font, ImGuiNET.ImGui.GetFontSize(),
-                    new Vector2(countPillMin.X + pillPadX, contentOrigin.Y + (headerH - lineH) * 0.5f),
+                        EditorUiTheme.Accent.Z, 0.20f)), countPillH / 2f);
+                dl.AddText(font, fontSize, new Vector2(countPillX + countPadX, titleTop),
                     ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.AccentHover), countText);
 
-                // 右侧：排序方向小药丸（状态展示，不是按钮）+ 自绘关闭按钮。
+                // 右侧：排序方向状态药丸 + 自绘关闭按钮；文本与药丸/图标共用墨迹中心。
                 string sortLabel = app.Flags.SelectionOrder == SelectionOrderDirection.Ascending ? "正序" : "倒序";
-                float sortW = ImGuiNET.ImGui.CalcTextSize(sortLabel).X;
-                float sortPillW = sortW + 16f * s;
-                float sortPillH = lineH + 2f * s;
-                float closeSize = 24f * s;
-                float closeX = contentOrigin.X + innerW - closeSize;
-                float sortPillX = closeX - 6f * s - sortPillW;
-                float headerControlY = contentOrigin.Y + (headerH - sortPillH) * 0.5f;
-                Vector2 sortPillMin = new Vector2(sortPillX, headerControlY);
-                dl.AddRectFilled(sortPillMin, sortPillMin + new Vector2(sortPillW, sortPillH),
-                    ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.SurfaceRaised), sortPillH * 0.5f);
-                dl.AddText(font, ImGuiNET.ImGui.GetFontSize(),
-                    new Vector2(sortPillX + 8f * s, contentOrigin.Y + (headerH - lineH) * 0.5f),
+                int sortW = TextW(sortLabel);
+                int sortPillW = sortW + sortPadX * 2;
+                int closeX = contentX + innerW - closeSize;
+                int closeTop = headerCenterY - closeSize / 2;
+                int sortPillX = closeX - controlGap - sortPillW;
+                int sortPillTop = headerCenterY - sortPillH / 2;
+                dl.AddRectFilled(new Vector2(sortPillX, sortPillTop),
+                    new Vector2(sortPillX + sortPillW, sortPillTop + sortPillH),
+                    ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.SurfaceRaised), sortPillH / 2f);
+                dl.AddText(font, fontSize, new Vector2(sortPillX + sortPadX, titleTop),
                     ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.TextMuted), sortLabel);
 
                 // 排序药丸的悬停提示（只覆盖这个小药丸，不会遮挡候选行）。
-                ImGuiNET.ImGui.SetCursorScreenPos(sortPillMin);
+                ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(sortPillX, sortPillTop));
                 ImGuiNET.ImGui.InvisibleButton("##selection_sort_order", new Vector2(sortPillW, sortPillH));
                 EditorUiKit.TopTip(app.Flags.SelectionOrder == SelectionOrderDirection.Ascending
                     ? "选择顺序：图层由低到高 → 对象 Order 由低到高"
                     : "选择顺序：图层由高到低 → 对象 Order 由高到低");
 
                 // 关闭按钮：无边框；悬停时淡底圆角；X 用两条线自绘（避免主题 FrameBorder 的方框）。
-                Vector2 closeMin = new Vector2(closeX, contentOrigin.Y + (headerH - closeSize) * 0.5f);
-                ImGuiNET.ImGui.SetCursorScreenPos(closeMin);
+                ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(closeX, closeTop));
                 ImGuiNET.ImGui.InvisibleButton("##selection_close", new Vector2(closeSize, closeSize));
                 bool closeHovered = ImGuiNET.ImGui.IsItemHovered();
                 bool closeActive = ImGuiNET.ImGui.IsItemActive();
                 if (closeHovered || closeActive)
                 {
-                    dl.AddRectFilled(closeMin, closeMin + new Vector2(closeSize, closeSize),
+                    dl.AddRectFilled(new Vector2(closeX, closeTop), new Vector2(closeX + closeSize, closeTop + closeSize),
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, closeActive ? 0.16f : 0.09f)),
-                        6f * s);
+                        Px(6f, s));
                 }
                 uint closeColor = ImGuiNET.ImGui.ColorConvertFloat4ToU32(closeHovered ? EditorUiTheme.Text : EditorUiTheme.TextMuted);
-                Vector2 closeCenter = closeMin + new Vector2(closeSize, closeSize) * 0.5f;
-                float xArm = 4.2f * s;
-                dl.AddLine(closeCenter - new Vector2(xArm, xArm), closeCenter + new Vector2(xArm, xArm), closeColor, 1.6f * s);
-                dl.AddLine(closeCenter + new Vector2(xArm, -xArm), closeCenter + new Vector2(-xArm, xArm), closeColor, 1.6f * s);
+                int closeCenterX = closeX + closeSize / 2;
+                int closeCenterY = closeTop + closeSize / 2;
+                int xArm = Math.Max(2, Px(4.2f, s));
+                float xThick = Math.Max(1f, Px(1.6f, s));
+                dl.AddLine(new Vector2(closeCenterX - xArm, closeCenterY - xArm),
+                    new Vector2(closeCenterX + xArm, closeCenterY + xArm), closeColor, xThick);
+                dl.AddLine(new Vector2(closeCenterX + xArm, closeCenterY - xArm),
+                    new Vector2(closeCenterX - xArm, closeCenterY + xArm), closeColor, xThick);
                 if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Left) || closeActive)
                     closeRequested = true;
                 EditorUiKit.TopTip("关闭  Esc");
 
-                // 标题行与候选列表之间的细分隔线。
-                float dividerY = contentOrigin.Y + headerH - 1f * s;
-                dl.AddLine(new Vector2(contentOrigin.X, dividerY), new Vector2(contentOrigin.X + innerW, dividerY),
+                // 标题行与候选列表之间的细分隔线（1px 整数像素）。
+                int dividerY = contentY + headerH - 1;
+                dl.AddLine(new Vector2(contentX, dividerY), new Vector2(contentX + innerW, dividerY),
                     ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.BorderSoft), 1f);
 
                 // ===== 候选行 =====
-                ImGuiNET.ImGui.SetCursorPos(new Vector2(0f, headerH));
+                // ★ ImGui 的 SetCursorPos 以窗口左上角（含 WindowPadding 之外）为原点：写 (0, headerH) 会把
+                //   列表画到窗口最左边并向上顶 padY（实测行起点 = winPos + (0,headerH)，而标题内容从
+                //   winPos + (padX,padY) 开始）→ 卡片左贴边、与标题差一个 padding、并压住图标底部。
+                //   必须用 SetCursorScreenPos(contentX, contentY + headerH)，让行与标题共用同一像素内容原点。
+                ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(contentX, contentY + headerH));
                 ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
                 ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
                 ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
                 ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0f, 0f, 0f, 0f));
                 ImGuiNET.ImGui.BeginChild("##selection_hits", new Vector2(innerW, listH), ImGuiChildFlags.None,
                     scrollable ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-                float smallFontSize = ImGuiNET.ImGui.GetFontSize() * 0.8f;
                 for (int i = 0; i < hits.Count; i++)
                 {
                     ScenePickerHit hit = hits[i];
                     bool selected = app.SelectedNodeGuid == hit.Node.Guid;
-                    float rowW = ImGuiNET.ImGui.GetContentRegionAvail().X;
-                    Vector2 rowMin = ImGuiNET.ImGui.GetCursorScreenPos();
+                    int rowW = Math.Max(1, (int)MathF.Floor(ImGuiNET.ImGui.GetContentRegionAvail().X));
+                    Vector2 rowMinF = ImGuiNET.ImGui.GetCursorScreenPos();
+                    int rowX = (int)MathF.Round(rowMinF.X);
+                    int rowY = (int)MathF.Round(rowMinF.Y);
                     bool clicked = ImGuiNET.ImGui.InvisibleButton($"##selection_hit_{i}", new Vector2(rowW, rowH));
                     bool hovered = ImGuiNET.ImGui.IsItemHovered();
                     bool active = ImGuiNET.ImGui.IsItemActive();
-                    Vector2 rowMax = ImGuiNET.ImGui.GetItemRectMax();
                     if (clicked)
                     {
                         chooseRequested = true;
                         chooseIndex = i;
                     }
 
-                    // 卡片底：选中 = 强调色淡底；悬停/按下 = 白色轻叠层；其余透明。行内缩进 2s 形成 4s 视觉间距。
-                    Vector2 cardMin = rowMin + new Vector2(2f * s, 2f * s);
-                    Vector2 cardMax = rowMax - new Vector2(2f * s, 2f * s);
+                    // 卡片矩形：行内缩进 cardInset；行高/内缩均整数 → 卡片高、中心均为整数像素。
+                    int cardX0 = rowX + cardInset;
+                    int cardY0 = rowY + cardInset;
+                    int cardX1 = rowX + rowW - cardInset;
+                    int cardY1 = rowY + rowH - cardInset;
+                    int cardCenterY = (cardY0 + cardY1) / 2;
                     if (selected || hovered || active)
                     {
                         Vector4 bg = selected
                             ? new Vector4(EditorUiTheme.Accent.X, EditorUiTheme.Accent.Y, EditorUiTheme.Accent.Z,
                                 active ? 0.30f : hovered ? 0.24f : 0.18f)
                             : new Vector4(1f, 1f, 1f, active ? 0.13f : 0.065f);
-                        dl.AddRectFilled(cardMin, cardMax, ImGuiNET.ImGui.ColorConvertFloat4ToU32(bg), 6f * s);
+                        dl.AddRectFilled(new Vector2(cardX0, cardY0), new Vector2(cardX1, cardY1),
+                            ImGuiNET.ImGui.ColorConvertFloat4ToU32(bg), Px(6f, s));
                     }
                     if (selected)
                     {
-                        dl.AddRectFilled(new Vector2(cardMin.X + 1f * s, cardMin.Y + 8f * s),
-                            new Vector2(cardMin.X + 4f * s, cardMax.Y - 8f * s),
-                            ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), 1.5f * s);
+                        int barX = cardX0 + Math.Max(2, Px(3f, s));
+                        int barW = Math.Max(2, Px(2.5f, s));
+                        int barTop = cardY0 + Math.Max(4, Px(10f, s));
+                        int barBottom = cardY1 - Math.Max(4, Px(10f, s));
+                        dl.AddRectFilled(new Vector2(barX, barTop), new Vector2(barX + barW, barBottom),
+                            ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), Math.Max(1, barW / 2f));
                     }
 
-                    // 单选圆点：选中 = 强调色实心圆 + 深色中心点；未选 = 细描边圆环。
-                    Vector2 radioCenter = new Vector2(cardMin.X + 17f * s, (cardMin.Y + cardMax.Y) * 0.5f);
-                    float radioR = 7f * s;
+                    // 两行文字的墨迹中心相对卡片中心对称：nameInkCenter = cardCenter − lineH/2；
+                    // orderInkCenter = cardCenter + lineH/2。单选点与二者中点同高（cardCenter）。
+                    int nameInkCenter = cardCenterY - (int)MathF.Round(lineH * 0.5f, MidpointRounding.AwayFromZero);
+                    int orderInkCenter = cardCenterY + (int)MathF.Round(lineH * 0.5f, MidpointRounding.AwayFromZero);
+                    int nameY = nameInkCenter - (int)MathF.Round(lineH * 0.5f, MidpointRounding.AwayFromZero) - inkShift;
+                    int orderY = orderInkCenter - (int)MathF.Round(smallLineH * 0.5f, MidpointRounding.AwayFromZero) - smallInkShift;
+
+                    // 单选圆点：选中 = 强调色实心圆 + 深色圆心；未选 = 细描边圆环；圆心 = 卡片中心。
+                    int radioX = cardX0 + Px(17f, s);
+                    int radioY = cardCenterY;
+                    int radioR = Math.Max(4, Px(7f, s));
                     if (selected)
                     {
-                        dl.AddCircleFilled(radioCenter, radioR, ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), 20);
-                        dl.AddCircleFilled(radioCenter, 3.0f * s,
-                            ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(0.105f, 0.12f, 0.15f, 1f)), 16);
+                        dl.AddCircleFilled(new Vector2(radioX, radioY), radioR,
+                            ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Accent), 24);
+                        dl.AddCircleFilled(new Vector2(radioX, radioY), Math.Max(2, Px(3f, s)),
+                            ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(0.137f, 0.157f, 0.192f, 1f)), 20);
                     }
                     else
                     {
-                        dl.AddCircle(radioCenter, radioR,
+                        dl.AddCircle(new Vector2(radioX, radioY), radioR,
                             ImGuiNET.ImGui.ColorConvertFloat4ToU32(hovered ? EditorUiTheme.TextMuted : EditorUiTheme.TextDim),
-                            20, 1.5f * s);
+                            24, Math.Max(1f, Px(1.5f, s)));
                     }
 
-                    // 第一行：节点名 + 右侧图层彩色徽标（圆点 + 图层名）。
+                    // 第一行：节点名（左，与单选点垂直中线对齐）+ 右侧图层彩色徽标（徽标中心 = 名称墨迹中心）。
+                    int nameX = cardX0 + Px(32f, s);
                     string nodeName = hit.Node.Name ?? hit.Node.GetType().Name;
-                    float nameX = cardMin.X + 32f * s;
-                    float nameY = cardMin.Y + 6f * s;
                     Vector4 layerColor = LayerColor(hit.Layer);
                     string layerName = hit.Layer.Name;
-                    float layerTextW = ImGuiNET.ImGui.CalcTextSize(layerName).X;
-                    float badgePadX = 8f * s;
-                    float dotR = 3f * s;
-                    float dotGap = 5f * s;
-                    float badgeH = lineH + 2f * s;
-                    float badgeW = badgePadX * 2f + dotR * 2f + dotGap + layerTextW;
-                    float badgeX = cardMax.X - 8f * s - badgeW;
-                    float badgeY = cardMin.Y + 5f * s;
-                    float badgeCenterY = badgeY + badgeH * 0.5f;
-                    dl.AddRectFilled(new Vector2(badgeX, badgeY), new Vector2(badgeX + badgeW, badgeY + badgeH),
+                    int layerTextW = TextW(layerName);
+                    int badgePadX = Px(8f, s);
+                    int dotR = Math.Max(2, Px(3f, s));
+                    int dotGap = Px(5f, s);
+                    int badgeH = Even((int)MathF.Round(lineH + 2f * s, MidpointRounding.AwayFromZero));
+                    int badgeW = badgePadX * 2 + dotR * 2 + dotGap + layerTextW;
+                    int badgeX = cardX1 - rightPad - badgeW;
+                    int badgeTop = nameInkCenter - badgeH / 2;
+                    dl.AddRectFilled(new Vector2(badgeX, badgeTop), new Vector2(badgeX + badgeW, badgeTop + badgeH),
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(new Vector4(layerColor.X, layerColor.Y, layerColor.Z,
-                            selected ? 0.24f : hovered ? 0.20f : 0.14f)), badgeH * 0.5f);
-                    dl.AddCircleFilled(new Vector2(badgeX + badgePadX + dotR, badgeCenterY), dotR,
-                        ImGuiNET.ImGui.ColorConvertFloat4ToU32(layerColor), 14);
+                            selected ? 0.24f : hovered ? 0.20f : 0.14f)), badgeH / 2f);
+                    dl.AddCircleFilled(new Vector2(badgeX + badgePadX + dotR, nameInkCenter), dotR,
+                        ImGuiNET.ImGui.ColorConvertFloat4ToU32(layerColor), 16);
                     Vector4 layerTextColor = Vector4.Lerp(layerColor, EditorUiTheme.Text, 0.62f);
-                    dl.AddText(font, ImGuiNET.ImGui.GetFontSize(),
-                        new Vector2(badgeX + badgePadX + dotR * 2f + dotGap, badgeCenterY - lineH * 0.5f),
+                    dl.AddText(font, fontSize, new Vector2(badgeX + badgePadX + dotR * 2 + dotGap, nameY),
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(layerTextColor), layerName);
 
-                    float nameMax = MathF.Max(36f * s, badgeX - nameX - 12f * s);
+                    int nameMax = Math.Max(24, badgeX - nameX - Px(12f, s));
                     nodeName = FitText(nodeName, nameMax);
-                    dl.AddText(font, ImGuiNET.ImGui.GetFontSize(), new Vector2(nameX, nameY),
+                    dl.AddText(font, fontSize, new Vector2(nameX, nameY),
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.Text), nodeName);
 
-                    // 第二行：对象 Order（小一档字号，弱化展示；行内已有完整排序键）。
+                    // 第二行：对象 Order（0.8× 字号；墨迹中心 = cardCenter + lineH/2；左边缘与节点名同 X）。
                     string orderText = $"Order {hit.ObjectOrder}";
                     Vector4 orderColor = selected ? new Vector4(0.72f, 0.82f, 1f, 1f) : EditorUiTheme.TextMuted;
-                    dl.AddText(font, smallFontSize, new Vector2(nameX, cardMin.Y + 6f * s + lineH),
+                    dl.AddText(font, smallFontSize, new Vector2(nameX, orderY),
                         ImGuiNET.ImGui.ColorConvertFloat4ToU32(orderColor), orderText);
 
-                    SelfCheckRowCenters.Add(new Vector2(rowMin.X + rowW * 0.5f, rowMin.Y + rowH * 0.5f));
+                    SelfCheckRowCenters.Add(new Vector2(rowX + rowW * 0.5f, rowY + rowH * 0.5f));
                 }
                 ImGuiNET.ImGui.EndChild();
                 ImGuiNET.ImGui.PopStyleColor();
@@ -316,8 +398,8 @@ namespace StoneEngine.Editor.UI
                 app.ConsumeSelectionPickerJustOpened();
                 app.NotifySelectionPickerMouseState(ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left));
                 Vector2 outsideMouse = ImGuiNET.ImGui.GetIO().MousePos;
-                bool mouseInsidePanel = outsideMouse.X >= winPos.X && outsideMouse.X < winPos.X + width
-                    && outsideMouse.Y >= winPos.Y && outsideMouse.Y < winPos.Y + height;
+                bool mouseInsidePanel = outsideMouse.X >= winX && outsideMouse.X < winX + width
+                    && outsideMouse.Y >= winY && outsideMouse.Y < winY + height;
                 if (!chooseRequested && !justOpened && !app.SelectionPickerAwaitingRelease
                     && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)
                     && !mouseInsidePanel)

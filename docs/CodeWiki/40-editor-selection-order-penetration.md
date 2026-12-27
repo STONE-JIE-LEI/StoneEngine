@@ -213,6 +213,9 @@ $env:STONE_PICK_AUTOCLICK_ROW='3'      # 点第 4 行（用户截图里的 table
 
 用户反馈旧面板仍然乱（单行平铺、右侧裸文本 `Default 4`、`倒序` 深色小方块、带框的 `×`、整体扁平）。
 本轮在保留全部行为（排序、点击选中、点外 / Esc / 切换场景收起）前提下重构视觉：
+> **后续（2026-12-27，第四版 §40.9）**：本节版式保留，但修正了真实像素偏移根因（行起点用了
+> `SetCursorPos` 的窗口原点而不是内容原点）、全部几何取整到像素、文字按墨迹中心对齐；下方截图已更新为
+> 像素对齐后的版本。v2 的原始截图不再保留，差异见 §40.9 的修复前/后对照。
 
 ### 标题行
 - 自绘 24px 强调色淡底「列表图标」（三条横线）+ `选择穿透` + 命中数药丸（强调色淡底 + 蓝字）；
@@ -242,15 +245,15 @@ fresh layout 下 `--panel=selection-picker --select=... --shot=...`；取证时�
 
 **倒序**（`dir_light` Lighting / Order 2 选中；随后 Root、MainCameraNode 为 Default，tabletop 为 Background）：
 
-![选择穿透 v2 · 倒序（局部）](assets/editor-selection/selection-picker-v2-desc-crop.png)
+![选择穿透 · 倒序（局部）](assets/editor-selection/selection-picker-v3-desc-crop.png)
 
-![选择穿透 v2 · 倒序（整窗）](assets/editor-selection/selection-picker-desc.png)
+![选择穿透 · 倒序（整窗）](assets/editor-selection/selection-picker-desc.png)
 
 **正序**（`tabletop` Background / Order 1 选中）：
 
-![选择穿透 v2 · 正序（局部）](assets/editor-selection/selection-picker-v2-asc-crop.png)
+![选择穿透 · 正序（局部）](assets/editor-selection/selection-picker-v3-asc-crop.png)
 
-![选择穿透 v2 · 正序（整窗）](assets/editor-selection/selection-picker-asc.png)
+![选择穿透 · 正序（整窗）](assets/editor-selection/selection-picker-asc.png)
 
 ### 验证
 - Engine / Editor / SelfCheck / ConsoleVerify / Scaffold 全部 0 errors；
@@ -258,4 +261,97 @@ fresh layout 下 `--panel=selection-picker --select=... --shot=...`；取证时�
 - SelfCheck `--selfcheck --smoke=90` → 89 行 / 68 PASS / 0 FAIL（含 4.6AN 选择顺序+穿透状态机、4.6AO 旋转 AABB）；
 - 自动点击 `STONE_PICK_AUTOCLICK=1`（默认行 2 Root）与 `STONE_PICK_AUTOCLICK_ROW=3`（tabletop）均
   `PASS: open=False selected==expected`。
+
+## 40.9 像素对齐修正（第四版）：行起点原点 + 整数像素栅格 + 墨迹中心
+
+用户反馈「元素绘制还是存在位置偏移，能不能按像素标准对齐？」——确实不是审美问题，而是**真实坐标错误**。
+本轮按实测像素重新校准，修复前/后对照如下（1.75× UI 缩放；修复前为用户原图裁切）：
+
+![修复前：行整体左移/上移，卡片贴左边缘并压住图标底部；标题墨迹比图标/药丸低约 2px](assets/editor-selection/selection-picker-before-pixel-fix.png)
+
+![修复后：行与标题共用 content 原点，左右留白对称、图标/药丸/文字中心对齐（1.75×；4 命中时 3 行 + 滚动条）](assets/editor-selection/selection-picker-v3-175-crop.png)
+
+### 根因 1（主要偏移）：`SetCursorPos` 是「窗口左上角」原点，不是内容原点
+
+`SelectionPickerPanel` 用 `WindowPadding = (padX, padY)` 后，标题/图标从 `contentOrigin = winPos + (padX, padY)` 起绘制；
+但候选列表之前写的是：
+
+```csharp
+ImGui.SetCursorPos(new Vector2(0f, headerH));   // ❌ 行起点 = winPos + (0, headerH)
+ImGui.BeginChild("##selection_hits", new Vector2(innerW, listH), ...);
+```
+
+ImGui 的 `SetCursorPos` 相对窗口 `Pos`（不含 padding），不是相对 `WindowPos + WindowPadding`。临时日志实测（1.75×）：
+
+```text
+win=(714,356)  content=(735,372)  headerH=60
+row0: rowMinF=(714,416)   ← 期望 (contentX, contentY+headerH) = (735,432)
+```
+
+即所有候选卡片/单选点/节点名/Order/徽标整体 **左移 padX=21px、上移 padY=16px**：
+卡片左边贴到面板左边缘（左边距 3px、右边距 ≈ 2*padX+...），并向上压进标题行（1.75× 下卡片顶 y=416，
+而 42px 图标底为 y=423，图标下半被卡片覆盖）；`name` 比 `title` 左 21px。用户截图中「标题 x≈115 vs 节点名 x≈98、
+hover 卡片贴左、radio 比 header 内容靠左」正是这个偏移。
+
+**修复**：候选列表改为 `SetCursorScreenPos(new Vector2(contentX, contentY + headerH))`（行/标题/图标共用同一像素内容原点）。
+修复后日志：`row0: rowMinF=(735,432) = (contentX, contentY+headerH)`。
+
+### 根因 2：标题/计数/排序文字按「行盒中心」摆放，字形墨迹比行盒中心低 ~2px
+
+ImGui 以行盒顶为文本锚点；CJK/拉丁可见墨迹中心通常在行盒中心下方（1.75× 实测标题墨迹 y 110..129 中心 119.5，
+而图标/计数药丸/X 中心 117.5 → 低 2px）。本轮统一 `InkOffset(fontSize) = round(0.035 * fontSize)`：
+所有控件（图标、药丸、X、单选点、卡片）先求得整数像素中心，再由 `TextTopForInkCenter` 反推文本顶 Y，
+使**墨迹中心 = 控件中心**。
+
+### 根因 3：125% / 175% 缩放下的小数坐标与奇偶中心
+
+旧版所有坐标 = `逻辑值 × s`（如 `34 * 1.722 = 58.5`、`7 * 1.722 = 12.05`），矩形边界落在半像素上、
+奇数宽高的中心落在 `.5`，导致边缘发虚与 1px 漂移。本轮：
+
+- 所有逻辑尺寸先乘缩放再 **四舍五入到整数像素**（`Px()` 远离零取整）；窗口位置/尺寸也取整；
+- 宽、高、header 高、row 高、图标/关闭按钮/pill 高取**偶数** → 中心恒为整数像素；卡片高 = rowH − 2*inset 也为偶数；
+- 全部圆角矩形、圆点、分隔线、X 线段坐标只用整数；字号用 ImGui 当前实际 `GetFontSize()`（`--ui-scale=1.75` 启动时
+  字体 31.5px，实际 layout 取 `fs=31`、`lineH=31`，`s=31/18=1.722`，所以 50px 行高 → 86px，而不是 88）；
+- 单行/两行布局以整数 `cardCenterY` 为中心：`nameInkCenter = cardCenterY − lineH/2`、
+  `orderInkCenter = cardCenterY + lineH/2`、`radioY = cardCenterY`、`badgeTop` 使徽标中心 = nameInkCenter。
+
+### 1.75× 实测对齐结果（修复后）
+
+| 元素 | 坐标/中心 | 对齐结论 |
+|---|---|---|
+| 面板内容原点 | `contentX = 735, contentY = 372` | 标题、列表共用 |
+| 列表首行 | `(735, 432)` | = contentX, contentY + headerH(60) |
+| 图标底 | x735..776, y381..422，中心 y=401.5 | 42×42（偶数） |
+| 标题墨迹 / 排序墨迹 | 中心 y=401.5 / 401.5 | 与图标、药丸、X 同高 |
+| X 墨迹 | 中心 y=402.0（整数圆心） | ≤0.5px |
+| 选中卡片 | x738..1257, y435..514，中心 y=474.5 | 左右 3px 内缩；无滚动条时对称 |
+| 单选圆点 | 中心 (761.5, 474.5) | 与卡片中心同高 |
+| 节点名墨迹 | 中心 y=460.5；x794 起（标题 x792 起） | 与徽标同高、与标题左对齐 |
+| Order 墨迹 | 中心 y=491.0；x794 起 | 与节点名同左边缘 |
+| 图层徽标 | 中心 y≈461 | 与节点名墨迹中心对齐 |
+
+1× 实测：`icon center=(729.5,342.5)`、`title ink=(785.5,343.0)`、`close ink=(1022,343)`、`radio=(748,387)`；
+自动点击记录的候选行中心从旧版 `(864,426)`/`(864,526)` 变为 `(876,435)`/`(876,535)`——正好是 **+padX=12、+padY=9**
+（旧版行整体偏移的直接证据）。新中心下真实 `InvisibleButton` 点击：行 1 Root、行 3 tabletop 均 PASS。
+
+### 同时修正：高缩放下不再超出底部状态栏（按可用高度决定行数/上下翻转）
+
+1.75× 下 4 命中时整表高度 = 4×86 + 2×16 + 60 = 440px；旧版位置 356 + 440 = 796 越过底部状态栏（794），导致
+4 行全部显示但最后一行被状态栏/窗口裁掉。现在：
+
+- 可用底 = `WorkPos.Y + WorkSize.Y − 8 − 24`（预留固定 24px 状态栏），可用顶 = `WorkPos.Y + 8`；
+- 按锚点上下可容纳的行数（`(space − 2*padY − headerH) / rowH`）取较大侧，最多 6 行；若下方放不下且上方更宽裕则翻到上方；
+- 1.75×、4 命中、锚点 (686,328)：下方可容纳 3 行 → 显示 3 行 + 滚动条，面板 y=356..706，完整落在状态栏上方；
+  用户截图那种 2 命中 → 2 行全部显示（面板高度 16+60+172+16=264px），无滚动条；
+- 1× 时 4 命中全部显示（面板 252px），行高 50、卡片 46px。
+
+### 验证
+
+- Engine / Editor / SelfCheck / ConsoleVerify / Scaffold：0 errors；
+- ConsoleVerify：`2557 PASS / 7 FAIL`（失败集合同基线）、`PF_*` 94/0；
+- SelfCheck `--selfcheck --smoke=90`：exit 0，`89 行 / 68 PASS / 0 FAIL`（含 4.6AN 选择穿透状态机、4.6AO 旋转 AABB）；
+- 自动点击回归（改后坐标）：`STONE_PICK_AUTOCLICK=1` 行 1 Root、`STONE_PICK_AUTOCLICK_ROW=3` 行 3 tabletop 均
+  `PASS: open=False selected==expected`；
+- 1× 截图：`selection-picker-{desc,asc}.png` 与 `selection-picker-v3-{desc,asc}-crop.png`；
+  1.75×：`selection-picker-v3-175.png` / `selection-picker-v3-175-crop.png`。
 
