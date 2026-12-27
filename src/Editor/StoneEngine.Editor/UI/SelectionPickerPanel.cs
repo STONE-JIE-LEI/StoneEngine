@@ -111,16 +111,35 @@ namespace StoneEngine.Editor.UI
 
                 string sortLabel = app.Flags.SelectionOrder == SelectionOrderDirection.Ascending ? "正序" : "倒序";
                 float sortW = ImGuiNET.ImGui.CalcTextSize(sortLabel).X;
-                float closeW = 22f * s;
-                ImGuiNET.ImGui.SetCursorPos(new Vector2(innerW - closeW - 8f * s - sortW, 2f * s));
+                float closeW = 24f * s;
+                float chipPadX = 7f * s;
+                float chipW = sortW + chipPadX * 2f;
+                float chipH = lineH + 2f * s;
+                float chipX = innerW - closeW - 8f * s - chipW;
+                Vector2 chipMin = new Vector2(winPos.X + 10f * s + chipX, winPos.Y + 7f * s + 2f * s);
+                // 排序方向做成小状态徽标（不是按钮），避免和标题/关闭按钮挤在一起。
+                dl.AddRectFilled(chipMin, chipMin + new Vector2(chipW, chipH),
+                    ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.SurfaceRaised), 4f * s);
+                ImGuiNET.ImGui.SetCursorPos(new Vector2(chipX + chipPadX, 2f * s));
                 ImGuiNET.ImGui.TextColored(EditorUiTheme.TextMuted, sortLabel);
                 EditorUiKit.TopTip(app.Flags.SelectionOrder == SelectionOrderDirection.Ascending
                     ? "选择顺序：图层由低到高 → 对象 Order 由低到高"
                     : "选择顺序：图层由高到低 → 对象 Order 由高到低");
+
+                // 关闭按钮去边框，只在悬停时给一层淡底；不与标题争视觉重心。
                 ImGuiNET.ImGui.SetCursorPos(new Vector2(innerW - closeW, 0f));
-                if (ImGuiNET.ImGui.Button("×", new Vector2(closeW, lineH + 2f * s)))
-                    closeRequested = true;
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0f, 0f, 0f, 0f));
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.10f));
+                ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 1f, 0.16f));
+                bool closeClicked = ImGuiNET.ImGui.Button("×", new Vector2(closeW, lineH + 2f * s));
+                ImGuiNET.ImGui.PopStyleColor(3);
+                if (closeClicked) closeRequested = true;
                 EditorUiKit.TopTip("关闭  Esc");
+
+                // 标题行与候选列表之间的细分隔线。
+                dl.AddLine(new Vector2(winPos.X + 10f * s, winPos.Y + 7f * s + headerH - 0.5f * s),
+                    new Vector2(winPos.X + width - 10f * s, winPos.Y + 7f * s + headerH - 0.5f * s),
+                    ImGuiNET.ImGui.ColorConvertFloat4ToU32(EditorUiTheme.BorderSoft), 1f);
 
                 // —— 候选行 ——
                 ImGuiNET.ImGui.SetCursorPos(new Vector2(0f, headerH));
@@ -144,13 +163,6 @@ namespace StoneEngine.Editor.UI
                     bool clicked = ImGuiNET.ImGui.Selectable($"##selection_hit_{i}", selected,
                         ImGuiSelectableFlags.None, new Vector2(rowW, rowH));
                     if (selected) ImGuiNET.ImGui.PopStyleColor(3);
-                    if (ImGuiNET.ImGui.IsItemHovered())
-                    {
-                        string sceneLabel = hit.Scene?.GraphNode?.DisplayName ?? string.Empty;
-                        string tip = $"节点 {hit.Node.Name}\n图层 {hit.Layer.Name}  图层顺序 {hit.Layer.Order}\n对象 Order {hit.ObjectOrder}";
-                        if (sceneLabel.Length > 0) tip += "\n场景 " + sceneLabel;
-                        ImGuiNET.ImGui.SetTooltip(tip);
-                    }
                     if (clicked)
                     {
                         chooseRequested = true;

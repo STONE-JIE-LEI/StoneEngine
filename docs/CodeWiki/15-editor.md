@@ -1481,7 +1481,7 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   正序 = 低层 / 低 Order 优先。方向同时决定普通点选选哪个（首项）与选择穿透列表的顺序。
 - **选择穿透**：`视图 → 选择穿透`（默认关）。开启且点击处命中多个节点时，不立即改选，在鼠标旁弹出
   `SelectionPickerPanel`（标题 + 命中数 + 排序方向 + 关闭；行 = 节点名 + 图层名 + 对象 Order；当前节点高亮；
-  悬停看图层顺序/对象 Order/场景；命中 >8 滚动；靠边翻转）。点行才选中并收起；`Esc`、`×`、点击面板外、
+  行悬停高亮；命中 >8 滚动；靠边翻转）。点行才选中并收起；`Esc`、`×`、点击面板外、
   切换标签/场景、Undo/Redo 等外部改选均收起；单命中仍直接选中。`EditorUi.Draw` 末尾置顶绘制。
 - **持久化**：`.smgproj` 新增 `SelectionPenetrate`、`SelectionOrderDirection`（旧工程缺省 = 关 / 倒序），
   经 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返。

@@ -53,7 +53,7 @@
 | `SceneViewport/ScenePicker.cs` | 新增 `SelectionOrderDirection`、`ScenePickerHit`、`PickAll`（单场景/跨场景）与纯比较器 `CompareSelectionKeys`；`Pick` 改为取 `PickAll` 首项；旧重载保留（新增可选 `direction` 参数）。移除 `OrderPathOf` / `NodeOrdering.ComparePaths` 的拾取路径。 |
 | `SceneViewport/EditorViewportController.cs` | `PickRequested` 从 `Action<Vector2>` 扩为 `Action<Vector2, Vector2>`（视口局部拾取坐标 + 窗口屏幕坐标，用于弹窗锚点）。 |
 | `EditorApp.SelectionPick.cs`（新） | 原匿名拾取 lambda 的具名 `HandleViewportPick`；选择穿透状态机：`SelectionPickerOpen/Hits/Anchor/ContextScene/SelectionAtOpen`、`ChooseSelectionPickerHit`、`CloseSelectionPicker`、`ShowSelectionPickerForProbe`；`SelectNode` 开头先收起列表。 |
-| `UI/SelectionPickerPanel.cs`（新） | 鼠标旁候选列表面板：主题化窗体、标题/命中数/排序方向/关闭、行选中高亮、名称截断、图层+Order 元信息、悬停详情、点行选中、Esc/×/点外/切换场景/外部改选时收起。 |
+| `UI/SelectionPickerPanel.cs`（新） | 鼠标旁候选列表面板：主题化窗体、标题/命中数/排序方向徽标/无边框关闭、行悬停与选中高亮、名称截断、图层+Order 元信息、点行选中、Esc/×/点外/切换场景/外部改选时收起。 |
 | `UI/EditorUi.cs` | `UiFlags.SelectionPenetrate`（默认关）、`UiFlags.SelectionOrder`（默认 `Descending`）；「视图」菜单加「选择穿透」「选择顺序」；`Draw()` 末尾置顶绘制候选面板。 |
 | `Data/EditorProject.cs` + `EditorApp.ProjectOps.cs` | 新字段 `SelectionPenetrate` / `SelectionOrderDirection`，随 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返；旧工程缺省 = false/0。 |
 | `EditorApp.SelfCheck.cs` + `EditorApp.SelectionPickSelfCheck.cs`（新） | 4.6AN 真实节点 + 真实相机回归；4.6AL 旧断言同步为新排序语义。 |
@@ -105,14 +105,26 @@ $env:STONE_SELECTION_PROBE_ORDER='asc'
 
 **正序**：`tabletop`（Background 层）排第一并高亮；Log 输出
 `selection-picker: hits=4 ... order=asc first=tabletop[Background:1]`，与倒序
-`first=dir_light[Lighting:2]` 形成对照。截图里鼠标悬停行的详情显示「节点 / 图层 / 图层顺序 / 对象 Order / 场景」：
+`first=dir_light[Lighting:2]` 形成对照。两行以上时排序键直接写在行右侧（图层名 + 对象 Order）；
+行悬停只做高亮，不再弹 tooltip 覆盖紧接着的下一行：
 
 ![选择穿透列表 · 正序](assets/editor-selection/selection-picker-asc.png)
 
 ### 未做
 
 - 未用真实鼠标点选候选行 / Esc / 点外（本会话 Editor 的 CUA 不稳定）；行点击状态机由 SelfCheck
-  `ChooseSelectionPickerHit` 覆盖，弹窗布局/悬停提示/排序由 `--panel=selection-picker --shot` 真实启动截帧覆盖；
+  `ChooseSelectionPickerHit` 覆盖，弹窗布局/排序由 `--panel=selection-picker --shot` 真实启动截帧覆盖；
 - 未做节点多选 / 框选——本轮只改变「单次左键的选择顺序」和「重叠区域候选列表」；
 - 命中集合仍沿用旧拾取判据（因此原点 10px 兜底的 Root / MainCameraNode 等也会进入候选，如果它们在该区域）；
   是否需要只保留「可见可渲染节点」可在后续按产品反馈再收窄。
+
+## 40.6 首版 UI 反馈修正
+
+首版把「图层顺序 / 对象 Order / 场景」放在行悬停 tooltip 里：鼠标移到某行时 tooltip 会盖住紧邻的下一行
+（用户截图里第二行 `tabletop` 被完全遮住），看起来像列表错位/文字重叠。已修正：
+
+- **移除行悬停 tooltip**：行内已直接显示「节点名 + 图层名 + 对象 Order」，无需重复说明；悬停只保留行高亮；
+- **标题行重排**：`选择穿透` + 命中数居左；`正序/倒序` 改成低对比圆角状态徽标（不是按钮）；关闭 `×`
+  去掉方形描边，只在悬停时出现淡底；标题行底部加细分隔线；
+- 选中行（蓝色底 + 左侧 2px 强调条）与悬停行高亮保持；截图已替换为修正后的无遮挡版本
+  （`assets/editor-selection/selection-picker-{desc,asc}.png`）。
