@@ -126,7 +126,9 @@ namespace StoneEngine.Editor.UI.PropertyEditors
             bool comboOpen = false;
             try
             {
-                comboOpen = ImGuiNET.ImGui.BeginCombo($"{preview}##v", preview);
+                // ★ label 必须是隐藏 ID：BeginCombo 会把 label 的可见部分画在组合框右侧；
+                //   用 preview 当 label 会在选择框右边重复显示资产名并把「编辑」按钮挤出面板。
+                comboOpen = ImGuiNET.ImGui.BeginCombo("##v", preview);
                 if (comboOpen)
                 {
                     // 「（无）」：选择后写回 null（清空引用）；脚本类/回调始终提供，普通资产看 AllowEmptyAsset。
