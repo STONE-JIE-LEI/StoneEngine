@@ -1542,3 +1542,16 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   Confirm 创建项目）与 `STONE_HOME_WIZARD_HOLD_ESCAPE=1`（打开向导前注入 Esc 长按）；两者 `PASS`（创建后 `ShowHome=False`、
   向导关闭、进入编辑器；随后清理临时工程/最近项目）。修复前同一流程在 Info「下一步」mouse-down 帧即
   `cancel=True → wizardOpen=False home=True`。详见 [42-editor-new-project-wizard-escape-repeat-fix.md](42-editor-new-project-wizard-escape-repeat-fix.md)。
+
+### Esc 残留导致输入框聚焦即失焦（ImGui InputText，2026-12-27）
+
+- **现象**：「添加节点」等对话框里点一下名称输入框立刻失焦，完全无法输入文本。
+- **根因**：42 只修了编辑器自写的 `IsKeyPressed(Escape)`；ImGui 内置 `InputText` 自己仍按默认 repeat 响应持续按下的 Esc，
+  聚焦后下一次 Esc repeat 就 `ClearActiveID()`。本机系统层 `GetAsyncKeyState(0x1B)` 仍持续为 True。
+- **修复**：`ImGuiSystem` 键盘喂入层把 Esc 变为**单帧边沿事件**：首次按下照常 down；下一帧若物理仍按住主动补发 up，
+  ImGui 不再进入 key-repeat；物理松开后再按重新 down。只影响 ImGui 层（游戏输入仍读真实键盘）；42 中自写 Esc 判定保持
+  `repeat=false`；新增 `ImGuiSystem.SelfCheckHoldEscape` 测试钩子。
+- **回归**：新增 `STONE_ADDNODE_INPUT_PROBE=1`（`--project`）：打开「添加节点」→ 真实鼠标点击名称输入框 → 等 20 个绘制帧 →
+  检查 `IsItemActive()` → 注入字符 `Z` → 缓冲区 `TileMapZ`。修复后 `active=True` 跨 repeat 窗口并成功输入；旧喂入 A/B
+  20 帧后 `active=False`、缓冲区仍 `TileMap`。`STONE_HOME_WIZARD_HOLD_ESCAPE=1` 改走 `SelfCheckHoldEscape`，向导回归仍 PASS。
+  详见 [43-editor-stuck-escape-input-focus-fix.md](43-editor-stuck-escape-input-focus-fix.md)。

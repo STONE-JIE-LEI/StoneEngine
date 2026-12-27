@@ -80,6 +80,7 @@ CodeWiki 从**原理、使用与验证**角度记录 StoneEngine 各子系统：
 | 40 | [编辑器节点选择顺序（图层 → Order，正序/倒序）与「选择穿透」候选列表](40-editor-selection-order-penetration.md) |
 | 41 | [节点包围盒纳入旋转：选中框 / 拾取 AABB 随节点旋转变化](41-editor-rotated-node-aabb.md) |
 | 42 | [新建项目「一点击就弹回主界面」：Esc key-repeat 误取消向导](42-editor-new-project-wizard-escape-repeat-fix.md) |
+| 43 | [聚焦输入框立刻失焦、无法输入：Esc 残留 + ImGui InputText 重复 Esc](43-editor-stuck-escape-input-focus-fix.md) |
 
 ## 推荐阅读路径
 

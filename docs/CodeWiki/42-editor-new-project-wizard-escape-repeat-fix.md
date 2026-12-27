@@ -3,6 +3,7 @@
 > 日期：2026-12-27
 > 分支：`feat/editor-property-fields`
 > 关联：[21-engine-module-config.md](21-engine-module-config.md) §3.1 新建项目向导、[15-editor.md](15-editor.md)
+> 后续（同源残留）：[43-editor-stuck-escape-input-focus-fix.md](43-editor-stuck-escape-input-focus-fix.md) —— ImGui 内置 InputText 仍会响应持续 Esc 的 repeat，导致聚焦输入框立刻失焦；已在输入桥把 Esc 改成单帧边沿事件。
 
 ## 42.1 现象与复现
 

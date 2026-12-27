@@ -20,6 +20,16 @@ namespace StoneEngine.Editor.UI
     internal static class NodeCreateDialog
     {
         private const string WindowTitle = "添加节点";
+        private static System.Numerics.Vector2? s_selfCheckNameInputCenter;
+        private static bool s_selfCheckNameInputActive;
+
+        /// <summary>[自检/取证] 最近一帧名称输入框中心与激活状态；用于验证聚焦后不会立刻失焦。</summary>
+        internal static bool TryGetSelfCheckNameInputState(out System.Numerics.Vector2 center, out bool active)
+        {
+            center = s_selfCheckNameInputCenter ?? default;
+            active = s_selfCheckNameInputActive;
+            return s_selfCheckNameInputCenter.HasValue;
+        }
 
         /// <summary>请求打开对话框（由层级面板的「添加子节点」入口调用；行内只置请求，见尾部注释）。</summary>
         /// <param name="app">编辑器应用。</param>
@@ -37,6 +47,8 @@ namespace StoneEngine.Editor.UI
         /// <summary>对话框绘制。由 <c>EditorUi</c> 在 Draw 末尾调用一次（普通窗口，非模态）。</summary>
         public static void Draw(EditorApp app)
         {
+            s_selfCheckNameInputCenter = null;
+            s_selfCheckNameInputActive = false;
             if (!app.ShowAddNodeDialog) return;
 
             // 普通窗口：不锁 ImGui 输入 —— 开着它照样能操作层级面板/检查器/视口。
@@ -108,6 +120,12 @@ namespace StoneEngine.Editor.UI
                 ImGuiNET.ImGui.SetNextItemWidth(340f);
                 bool submit = ImGuiNET.ImGui.InputTextWithHint("##add_node_name", types[sel].Name,
                     ref app.AddNodeNameBuffer, 128, ImGuiInputTextFlags.EnterReturnsTrue);
+                {
+                    System.Numerics.Vector2 mn = ImGuiNET.ImGui.GetItemRectMin();
+                    System.Numerics.Vector2 mx = ImGuiNET.ImGui.GetItemRectMax();
+                    s_selfCheckNameInputCenter = (mn + mx) * 0.5f;
+                    s_selfCheckNameInputActive = ImGuiNET.ImGui.IsItemActive();
+                }
                 if (ImGuiNET.ImGui.IsItemHovered())
                     ImGuiNET.ImGui.SetTooltip("留空则用节点类型名（普通节点为 Node）");
 

@@ -85,6 +85,12 @@ namespace StoneEngine.ImGui
         /// </summary>
         public static Microsoft.Xna.Framework.Input.MouseState? SelfCheckMouseOverride { get; set; }
 
+        /// <summary>
+        /// <b>[自检/取证]</b> 让 ImGui 侧 Esc 持续保持按下（模拟系统卡键 / 长按），用于验证 key-repeat 回归；
+        /// 默认 false。仅由自动化取证设置并在结束后清除。
+        /// </summary>
+        public static bool SelfCheckHoldEscape { get; set; }
+
         private float _uiScale = Math.Clamp(DefaultUiScale, 0.75f, 3f);
         private float _appliedUiScale = Math.Clamp(DefaultUiScale, 0.75f, 3f);
         private float _styleScaleApplied = 1f;
@@ -781,6 +787,19 @@ namespace StoneEngine.ImGui
                 bool wasDown = prevKeys.Contains(key);
                 if (down != wasDown && _keyMap.TryGetValue(key, out var imguiKey))
                     io.AddKeyEvent(imguiKey, down);
+            }
+            // ★ Esc 在 ImGui 侧只做“单帧按下”的边沿事件：Windows 的 key-up 可能在焦点/IME 切换时丢失，
+            //   使 Esc 长期残留为按下（GetAsyncKeyState 持续高电平）。ImGui 的 InputText 内部会响应默认
+            //   repeat=true 的 Esc（取消编辑/清焦点），于是“点一下输入框马上失焦、无法输入”，模态框也会被
+            //   重复取消。这里在喂入层处理：首次按下照常发 down，下一帧若物理仍按住则补发 up（不让 ImGui
+            //   进入 key-repeat）；物理松开后正常 up，再次按下重新 down。只影响 ImGui 层，游戏输入仍读真实键盘。
+            if (SelfCheckHoldEscape)
+            {
+                io.AddKeyEvent(ImGuiKey.Escape, true);       // 自检强制持续按下（用于复现 repeat 回归）
+            }
+            else if (curKeys.Contains(Keys.Escape) && prevKeys.Contains(Keys.Escape))
+            {
+                io.AddKeyEvent(ImGuiKey.Escape, false);
             }
 
             // 存「馈入值」（含门控置零）：按钮/按键 diff 基于实际喂给 ImGui 的状态 ⇒ 恢复焦点首帧能正确补发按下

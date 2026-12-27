@@ -1202,6 +1202,9 @@ public sealed partial class EditorApp : EngineGame
 			// 取证：无工程启动 → Home「新建项目」→ 向导三步 →「创建项目」的真实 ImGui 点击链路（复现用户创建失败）。
 			if (Environment.GetEnvironmentVariable("STONE_HOME_WIZARD_AUTOCLICK") == "1")
 				StepHomeWizardAutoClick();
+			// 取证：添加节点对话框 → 真实点击名称输入框 → 跨 Esc repeat 窗口检查焦点与字符注入。
+			if (Environment.GetEnvironmentVariable("STONE_ADDNODE_INPUT_PROBE") == "1")
+				StepAddNodeInputFocusProbe();
 			_frameCount++;
 			if (_options.SmokeFrames > 0 && _frameCount >= _options.SmokeFrames)
 			{

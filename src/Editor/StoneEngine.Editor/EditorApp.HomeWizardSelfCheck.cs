@@ -15,7 +15,6 @@ public sealed partial class EditorApp
     private int _homeWizardAutoMark;
     private Vector2 _homeWizardAutoPoint;
     private string _homeWizardAutoRoot = string.Empty;
-    private bool _homeWizardAutoCreated;
     private bool _homeWizardAutoLogged;
     private bool _homeWizardAutoHeldEscape;
 
@@ -55,7 +54,7 @@ public sealed partial class EditorApp
                 {
                     // 回归模拟：在打开向导之前就按住 Esc（系统残留/长按），默认 repeat=true 的 IsKeyPressed 会在
                     // 几百毫秒后重复触发取消；修复后（repeat=false）整个向导/创建流程不受影响。
-                    ImGuiNET.ImGui.GetIO().AddKeyEvent(ImGuiKey.Escape, true);
+                    ImGuiSystem.SelfCheckHoldEscape = true;
                     _homeWizardAutoHeldEscape = true;
                     Console.WriteLine("[HomeWizardAuto] deterministic Escape hold injected before opening wizard");
                 }
@@ -211,7 +210,6 @@ public sealed partial class EditorApp
                     Fail($"创建项目后未进入编辑器（created={created} showHome={ShowHomePage} wizardOpen={_ui.NewProjectWizardOpen}）");
                     return;
                 }
-                _homeWizardAutoCreated = true;
                 Console.WriteLine($"[HomeWizardAuto] PASS: created Project={Project!.Name} root={Project.RootPath} ShowHome={ShowHomePage} wizardOpen={_ui.NewProjectWizardOpen} files={Directory.GetFiles(_homeWizardAutoRoot, "*", SearchOption.AllDirectories).Length}");
                 CleanupHomeWizardAuto();
                 _homeWizardAutoPhase = 20;
@@ -234,6 +232,7 @@ public sealed partial class EditorApp
         ImGuiSystem.SelfCheckMouseOverride = null;
         if (_homeWizardAutoHeldEscape)
         {
+            ImGuiSystem.SelfCheckHoldEscape = false;
             ImGuiNET.ImGui.GetIO().AddKeyEvent(ImGuiKey.Escape, false);
             _homeWizardAutoHeldEscape = false;
         }
