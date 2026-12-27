@@ -1030,7 +1030,10 @@ public sealed partial class EditorApp : EngineGame
 						break;
 					case "selection-picker":
 						// 选择穿透取证：等视口布局稳定后，在命中数最多的位置打开真实候选列表（不写场景/工程）。
-						if (!_selectionPickerPanelShotOpened && _frameCount >= 8 && ViewportScreenRect.Width > 0)
+						// 等默认停靠布局（首帧重建）后的视口矩形稳定：无 imgui.ini 的全新工程第 8 帧还在旧尺寸上，
+						// 会把弹窗锚到层级面板左上角；等约 20 帧 + 视口宽度/位置就绪再取样。
+						if (!_selectionPickerPanelShotOpened && _frameCount >= 20
+							&& ViewportScreenRect.Width > 200 && ViewportScreenRect.X > 100)
 						{
 							_selectionPickerPanelShotOpened = true;
 							Flags.SelectionPenetrate = true;

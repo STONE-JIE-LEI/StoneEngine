@@ -184,6 +184,9 @@ namespace StoneEngine.Editor
             }
             // 视口屏幕矩形 = 视口局部空间在窗口中的位置（ScreenToViewportLocal 反向）。
             Vector2 screen = new Vector2(ViewportScreenRect.X + bestLocal.X, ViewportScreenRect.Y + bestLocal.Y);
+            // 仅取证：把 ImGui 指针停在点击锚点（面板外），避免自动化环境里真实光标恰好压在别的面板上，
+            // 导致底层 tooltip 盖到候选面板上（真实用户点击时指针本来就在锚点处，不会悬停候选行）。
+            StoneEngine.ImGui.ImGuiSystem.SelfCheckMouseOverride = PickerAutoMouse(screen, false);
             ShowSelectionPickerForProbe(best, screen);
             Console.WriteLine($"[取证] selection-picker：hits={best.Count} anchor=({screen.X:0},{screen.Y:0}) " +
                               $"order={(Flags.SelectionOrder == SelectionOrderDirection.Ascending ? "asc" : "desc")} " +

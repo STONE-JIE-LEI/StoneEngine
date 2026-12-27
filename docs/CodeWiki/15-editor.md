@@ -1490,6 +1490,12 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
   `SelectionPickerOpen` 期间跳过视口左键拾取（避免点候选行时底层视口再抢一次）；打开帧 `SetNextWindowFocus` 置前。
   新增 `ImGuiSystem.SelfCheckMouseOverride` + `STONE_PICK_AUTOCLICK=1/ROW` 自动点击取证：真实 `Selectable` 悬停/按下/松开
   路径下，点 `Root` 行与 `tabletop` 行均 `PASS: open=False selected==expected`（修复前会关掉列表但选中不变）。
+- **面板 UI 重构（v2 卡片式，2026-12-27）**：`SelectionPickerPanel` 改为自绘标题行（列表图标 + 选择穿透 + 命中数药丸 +
+  排序方向药丸 + 无边框自绘 `×`；`倒序/正序` 只作状态展示并悬停提示）与两行式候选卡片（`InvisibleButton` + `ImDrawList`）：
+  单选圆点 + 节点名 + 图层彩色药丸徽标（Background/Default/Foreground/Lighting/PostProcessing/UI 识别色）/
+  缩进 `Order N` 小字；选中 = 强调色淡底 + 左侧强调条 + 实心单选，悬停/按下另有轻叠层；50px 行高、最多 6 行后滚动；
+  行内无 tooltip。点外矩形判定 / `pickerOpen` 视口抑制 / 自动点击回归全部保留，行 1 `Root` 与行 3 `tabletop` 仍 PASS；
+  截图见 [40-editor-selection-order-penetration.md §40.8](40-editor-selection-order-penetration.md)。
 - **持久化**：`.smgproj` 新增 `SelectionPenetrate`、`SelectionOrderDirection`（旧工程缺省 = 关 / 倒序），
   经 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返。
 - **事件与坐标**：`EditorViewportController.PickRequested` 现为 `Action<Vector2, Vector2>`（视口局部拾取坐标 +

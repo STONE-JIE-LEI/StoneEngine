@@ -1,4 +1,4 @@
-# 40 · 编辑器节点选择顺序（图层 → Order）与「选择穿透」
+﻿# 40 · 编辑器节点选择顺序（图层 → Order）与「选择穿透」
 
 > 日期：2026-12-27（Asia/Shanghai）
 > 分支：`feat/editor-property-fields`
@@ -53,7 +53,7 @@
 | `SceneViewport/ScenePicker.cs` | 新增 `SelectionOrderDirection`、`ScenePickerHit`、`PickAll`（单场景/跨场景）与纯比较器 `CompareSelectionKeys`；`Pick` 改为取 `PickAll` 首项；旧重载保留（新增可选 `direction` 参数）。移除 `OrderPathOf` / `NodeOrdering.ComparePaths` 的拾取路径。 |
 | `SceneViewport/EditorViewportController.cs` | `PickRequested` 从 `Action<Vector2>` 扩为 `Action<Vector2, Vector2>`（视口局部拾取坐标 + 窗口屏幕坐标，用于弹窗锚点）；`SelectionPickerOpen` 期间跳过视口左键拾取，避免点候选行时底层视口再抢一次拾取。 |
 | `EditorApp.SelectionPick.cs`（新） | 原匿名拾取 lambda 的具名 `HandleViewportPick`；选择穿透状态机：`SelectionPickerOpen/Hits/Anchor/ContextScene/SelectionAtOpen`、`ChooseSelectionPickerHit`、`CloseSelectionPicker`、`ShowSelectionPickerForProbe`；`SelectNode` 开头先收起列表。 |
-| `UI/SelectionPickerPanel.cs`（新） | 鼠标旁候选列表面板：主题化窗体、标题/命中数/排序方向徽标/无边框关闭、行悬停与选中高亮、名称截断、图层+Order 元信息、点行选中、Esc/×/点外/切换场景/外部改选时收起；打开帧 `SetNextWindowFocus` 置前；点外用**面板外矩形**判定（不再依赖 `IsWindowHovered`，见 §40.7）。 |
+| `UI/SelectionPickerPanel.cs`（新） | 鼠标旁候选列表面板（**最终版见 §40.8**）：自绘标题行（列表图标 + 选择穿透 + 命中数药丸 + 排序方向药丸 + 自绘关闭）、两行式候选卡片（单选圆点 + 节点名 + 图层彩色徽标 / 缩进 Order 小字）、行悬停/按下/选中三层状态、名称截断、点行选中、Esc/×/点外/切换场景/外部改选时收起；打开帧 `SetNextWindowFocus` 置前；点外用**面板外矩形**判定（不再依赖 `IsWindowHovered`，见 §40.7）。 |
 | `UI/EditorUi.cs` | `UiFlags.SelectionPenetrate`（默认关）、`UiFlags.SelectionOrder`（默认 `Descending`）；「视图」菜单加「选择穿透」「选择顺序」；`Draw()` 末尾置顶绘制候选面板。 |
 | `Data/EditorProject.cs` + `EditorApp.ProjectOps.cs` | 新字段 `SelectionPenetrate` / `SelectionOrderDirection`，随 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返；旧工程缺省 = false/0。 |
 | `EditorApp.SelfCheck.cs` + `EditorApp.SelectionPickSelfCheck.cs`（新） | 4.6AN 真实节点 + 真实相机回归；4.6AL 旧断言同步为新排序语义；`STONE_PICK_AUTOCLICK` 真实 ImGui 点击链路取证（见 §40.7）。 |
@@ -129,7 +129,7 @@ $env:STONE_SELECTION_PROBE_ORDER='asc'
 - **标题行重排**：`选择穿透` + 命中数居左；`正序/倒序` 改成低对比圆角状态徽标（不是按钮）；关闭 `×`
   去掉方形描边，只在悬停时出现淡底；标题行底部加细分隔线；
 - 选中行（蓝色底 + 左侧 2px 强调条）与悬停行高亮保持；截图已替换为修正后的无遮挡版本
-  （`assets/editor-selection/selection-picker-{desc,asc}.png`）。
+  （`assets/editor-selection/selection-picker-{desc,asc}.png`，现为 §40.8 的卡片式最终版）。
 
 ## 40.7 第二次反馈：点候选项选不到节点（真实点击链路根因与修复）
 
@@ -208,3 +208,54 @@ $env:STONE_PICK_AUTOCLICK_ROW='3'      # 点第 4 行（用户截图里的 table
 
 > 后续（2026-12-27）：节点包围盒改为随节点旋转变化（选中框/拾取 AABB）；见
 > [41-editor-rotated-node-aabb.md](41-editor-rotated-node-aabb.md)。
+
+## 40.8 面板 UI 重构：两行式候选卡片（第三版）
+
+用户反馈旧面板仍然乱（单行平铺、右侧裸文本 `Default 4`、`倒序` 深色小方块、带框的 `×`、整体扁平）。
+本轮在保留全部行为（排序、点击选中、点外 / Esc / 切换场景收起）前提下重构视觉：
+
+### 标题行
+- 自绘 24px 强调色淡底「列表图标」（三条横线）+ `选择穿透` + 命中数药丸（强调色淡底 + 蓝字）；
+- 右侧 `倒序/正序` 低对比药丸（状态展示；悬停看排序键），最右自绘**无边框 X**（悬停淡底圆角，不再画 ImGui 按钮方框）；
+- 标题下细分隔线。
+
+### 候选行（`InvisibleButton` + `ImDrawList` 完全自绘的两行卡片）
+- 第一行：**单选圆点**（选中 = 强调色实心 + 深色圆心；未选 = 细描边圆环）+ 节点名 + 右侧**图层彩色药丸徽标**
+  （圆点 + 图层名；Background 灰蓝 / Default 蓝 / Foreground 绿 / Lighting 琥珀 / PostProcessing 紫 / UI 青）；
+- 第二行：缩进的 `Order N` 小字（0.8× 字号，弱化但直接可读排序键）；
+- 选中：强调色淡底（悬停 0.24 / 按下 0.30）+ 左侧 3px 强调条 + 实心单选；悬停/按下：白色轻叠层；
+  行内缩进 2px 留 4px 卡片间距；
+- 两行卡片 50px 高，最多显示 6 行，超出在列表内滚动；面板宽 340px；靠边翻转/工作区夹取/锚点偏移不变；
+- 行内已含排序键，仍然**没有行悬停 tooltip**；排序药丸与关闭按钮的 tooltip 只在标题行小区域，不遮候选行。
+
+### 不变的行为
+- `InvisibleButton` 仍走真实 ImGui 按下/松开 → `Clicked → ChooseSelectionPickerHit`；
+- 点外**面板外矩形**判定、`SelectionPickerAwaitingRelease`、`pickerOpen` 期间视口拾取抑制、打开帧 `SetNextWindowFocus` 全部保留；
+- `SelfCheckMouseOverride` 自动点击回归：新卡片行 1（Root）与行 3（tabletop）均 PASS
+  （`row1 center=(864,426)` / `row3 center=(864,526)`，真实 `InvisibleButton` 点击路径）。
+
+### 最终截图
+
+fresh layout 下 `--panel=selection-picker --select=... --shot=...`；取证时把 ImGui 指针停在点击锚点（面板外），
+避免自动化环境里真实光标压在别面板上、底层 tooltip 盖到面板（真实用户点击时指针本就在锚点处）。
+`--panel=selection-picker` 的取证等待从第 8 帧改为第 20 帧且要求视口矩形稳定（新工程无 imgui.ini 时第 8 帧仍是旧布局）。
+
+**倒序**（`dir_light` Lighting / Order 2 选中；随后 Root、MainCameraNode 为 Default，tabletop 为 Background）：
+
+![选择穿透 v2 · 倒序（局部）](assets/editor-selection/selection-picker-v2-desc-crop.png)
+
+![选择穿透 v2 · 倒序（整窗）](assets/editor-selection/selection-picker-desc.png)
+
+**正序**（`tabletop` Background / Order 1 选中）：
+
+![选择穿透 v2 · 正序（局部）](assets/editor-selection/selection-picker-v2-asc-crop.png)
+
+![选择穿透 v2 · 正序（整窗）](assets/editor-selection/selection-picker-asc.png)
+
+### 验证
+- Engine / Editor / SelfCheck / ConsoleVerify / Scaffold 全部 0 errors；
+- ConsoleVerify `2557 PASS / 7 FAIL`（失败集与基线一致）、`PF_*` 94/0；
+- SelfCheck `--selfcheck --smoke=90` → 89 行 / 68 PASS / 0 FAIL（含 4.6AN 选择顺序+穿透状态机、4.6AO 旋转 AABB）；
+- 自动点击 `STONE_PICK_AUTOCLICK=1`（默认行 2 Root）与 `STONE_PICK_AUTOCLICK_ROW=3`（tabletop）均
+  `PASS: open=False selected==expected`。
+
