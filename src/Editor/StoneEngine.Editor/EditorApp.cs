@@ -878,20 +878,7 @@ public sealed partial class EditorApp : EngineGame
 		_tilePaint = new TilemapPaintController(this);
 		_viewport = new EditorViewportController(this);
 		GuiViewport = new GuiViewportController(this);
-		_viewport.PickRequested += (Microsoft.Xna.Framework.Vector2 pos) =>
-		{
-			// ★ GUI 控件编辑模式：左键归控件编辑（点选/拖动/缩放手柄/框选），
-			//   不能再顺手改选中节点 —— 否则"点一下控件"会把 GUIDesktop 选中换成别的节点并退出 GUI 模式。
-			if (GuiEditMode) return;
-			EditorScene editScene = EditScene;
-			// ★ 选中 GUIDesktop 但未进入界面编辑时，视口仍要能拾取其它节点（否则无法切换选中）。
-			//   只有 GUI 控件编辑模式才把左键归控件编辑（上面的 early return）。
-			if (editScene?.EditorCamera != null && !_gizmo.IsOverHandle(pos))
-			{
-				Node node = ScenePicker.Pick(EnumerateEditScenes().Reverse().ToList(), editScene.EditorCamera, pos);
-				SelectNode(node?.Guid);
-			}
-		};
+		_viewport.PickRequested += HandleViewportPick;
 		IRenderManager renderManager = RenderManager;
 		if (renderManager != null)
 		{
@@ -1039,6 +1026,19 @@ public sealed partial class EditorApp : EngineGame
 						{
 							_aiPanelShotOpened = true;
 							_ui?.OpenAIWorkbench();
+						}
+						break;
+					case "selection-picker":
+						// 选择穿透取证：等视口布局稳定后，在命中数最多的位置打开真实候选列表（不写场景/工程）。
+						if (!_selectionPickerPanelShotOpened && _frameCount >= 8 && ViewportScreenRect.Width > 0)
+						{
+							_selectionPickerPanelShotOpened = true;
+							Flags.SelectionPenetrate = true;
+							string probeOrder = Environment.GetEnvironmentVariable("STONE_SELECTION_PROBE_ORDER") ?? string.Empty;
+							Flags.SelectionOrder = probeOrder.Equals("asc", StringComparison.OrdinalIgnoreCase)
+								? StoneEngine.Editor.SceneViewport.SelectionOrderDirection.Ascending
+								: StoneEngine.Editor.SceneViewport.SelectionOrderDirection.Descending;
+							OpenSelectionPickerProbeForShot();
 						}
 						break;
 				}
@@ -2527,6 +2527,8 @@ public sealed partial class EditorApp : EngineGame
 
 	public void SelectNode(Guid? guid)
 	{
+		// 任何显式选择都会让「选择穿透」列表过期：先收起（列表行点击 / 视口直接点选 / 层级选择均走这里）。
+		if (_selectionPickerOpen) CloseSelectionPicker();
 		SelectedNodeGuid = guid;
 		if (guid.HasValue)
 		{
@@ -2973,15 +2975,25 @@ public sealed partial class EditorApp : EngineGame
 		SetProperties(aChildDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Visible", true));
 		SetProperties(aChildDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Order", 99));
 		Node pick2 = ScenePicker.Pick(EditScene, pickCam, probeScreen);
-		if (pick2?.Guid != bDoc.Guid)
+		if (pick2?.Guid != aChildDoc.Guid)
 		{
-			throw new InvalidOperationException("[SelfCheck] 4.6AL 子节点越级了：期望 B，实得 " + (pick2?.Name ?? "null"));
+			throw new InvalidOperationException("[SelfCheck] 4.6AL 选择顺序未按对象 Order：期望 AChild(99)，实得 " + (pick2?.Name ?? "null"));
 		}
-		SetProperties(aDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Order", 9));
+		// 选择顺序与层级无关（2026-12-27）：子节点按自身 Order 排序，不再被父节点在层级里的槽位压住。
+		SetProperties(aChildDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Order", 7));
+		SetProperties(aDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Order", 1));
 		Node pick3 = ScenePicker.Pick(EditScene, pickCam, probeScreen);
 		if (pick3?.Guid != aChildDoc.Guid)
 		{
-			throw new InvalidOperationException("[SelfCheck] 4.6AL 父槽位前移后子树未整块前移：期望 AChild，实得 " + (pick3?.Name ?? "null"));
+			throw new InvalidOperationException("[SelfCheck] 4.6AL 子节点未按自身 Order 优先：期望 AChild(7)，实得 " + (pick3?.Name ?? "null"));
+		}
+		// 父节点 Order 高于 B（9 > 5）也不应抬升子节点（3 < 5）：B 必须胜出。
+		SetProperties(aChildDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Order", 3));
+		SetProperties(aDoc.Guid, "StoneEngine.Tilemap.TileMapRenderer", ("Order", 9));
+		Node pick4 = ScenePicker.Pick(EditScene, pickCam, probeScreen);
+		if (pick4?.Guid != bDoc.Guid)
+		{
+			throw new InvalidOperationException("[SelfCheck] 4.6AL 父节点 Order 仍影响子节点排序：期望 B(5)，实得 " + (pick4?.Name ?? "null"));
 		}
 		int listBefore = Document.Root.Children.Count;
 		MoveNodeOrder(aDoc.Guid, 1, toExtreme: true);
@@ -2994,7 +3006,7 @@ public sealed partial class EditorApp : EngineGame
 		{
 			throw new InvalidOperationException($"[SelfCheck] 4.6AL 排序未随面板顺序规整：期望 {aIdx}，实得 {DocNodeOrder(Document.Root.Children[aIdx])}");
 		}
-		Console.WriteLine("[SelfCheck] 4.6AL PASS：新节点自动排序（同级最大+1）+ 拾取按叠放次序（含「子节点不越级」）+ 置前/置后并规整 0..n-1");
+		Console.WriteLine("[SelfCheck] 4.6AL PASS：新节点自动排序（同级最大+1）+ 拾取按图层 → 对象 Order（与父子层级无关）+ 置前/置后并规整 0..n-1");
 		RemoveNode(aChildDoc.Guid);
 		RemoveNode(bDoc.Guid);
 		RemoveNode(aDoc.Guid);

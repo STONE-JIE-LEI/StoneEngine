@@ -1020,6 +1020,8 @@ public sealed partial class EditorApp : EngineGame
 			project.ShowWelcomeOnEditStart = Flags.ShowWelcome;
 			// 网格与叠加层
 			project.ShowGrid = Flags.ShowGrid;
+			project.SelectionPenetrate = Flags.SelectionPenetrate;
+			project.SelectionOrderDirection = (int)Flags.SelectionOrder;
 			project.GridColorRgb = Flags.GridColorRgb;
 			project.ShowTileGrid = Flags.ShowTileGrid;
 			project.ShowPhysicsDebug = Flags.ShowPhysicsDebug;
@@ -1074,6 +1076,9 @@ public sealed partial class EditorApp : EngineGame
 			Flags.ShowAIWorkbench = project.ShowAIWorkbench;
 			Flags.ShowWelcome = project.ShowWelcomeOnEditStart || project.ShowWelcomeOnOpen;
 			Flags.ShowGrid = project.ShowGrid;
+			Flags.SelectionPenetrate = project.SelectionPenetrate;
+			Flags.SelectionOrder = (StoneEngine.Editor.SceneViewport.SelectionOrderDirection)
+				Math.Clamp(project.SelectionOrderDirection, 0, 1);
 			Flags.GridColorRgb = project.GridColorRgb;
 			Flags.ShowTileGrid = project.ShowTileGrid;
 			Flags.ShowPhysicsDebug = project.ShowPhysicsDebug;

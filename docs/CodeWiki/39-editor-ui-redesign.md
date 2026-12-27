@@ -180,3 +180,7 @@ $proj = 'D:\StoneEngine\.temp\property-fields\baseline\project\2d-TestProject\2d
 - 主题是每帧从 `EditorUiTheme.Apply()` 应用；未来若希望 Player/调试工具复用，可把色板/度量抽到
   `StoneEngine.ImGui` 的共享主题入口；
 - 真正拖拽/多选/输入法交互的手感仍需人工点选确认。
+
+> 后续（2026-12-27）：节点选择顺序改为「图层绘制顺序 → 对象 Order」并新增「选择穿透」候选列表；
+> 见 [40-editor-selection-order-penetration.md](40-editor-selection-order-penetration.md)。「视图」菜单同时增加
+> 「选择穿透」开关与「选择顺序」正/倒序选项。

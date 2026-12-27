@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Linq;
 using StoneEngine.Core;
 using StoneEngine.Editor.Gui;
+using StoneEngine.Editor.SceneViewport;
 using StoneEngine.Editor.UI.PropertyEditors;
 using StoneEngine.GUI;
 using StoneEngine.Rendering;
@@ -49,6 +50,7 @@ namespace StoneEngine.ConsoleVerify
             RunPpefBinding(C);
             RunGuiNodeBinding(C);
             RunInspectorEnhancements(C);
+            RunSelectionOrdering(C);
 
             Console.WriteLine(failed == 0
                 ? "EDITOR_PROPERTY_FIELDS_ALL_PASS"
@@ -854,6 +856,45 @@ namespace StoneEngine.ConsoleVerify
             c(dashLabel == "速度" && dashTip.Contains("越高越快"),
                 "PF-INSP-11 em-dash explanations move out of visible labels into tooltip",
                 $"{dashLabel} / {dashTip}");
+        }
+
+        /// <summary>
+        /// 2026-12-27：编辑器选择顺序只看「图层绘制顺序 → 对象 Order」；与层级父子/兄弟/场景顺序无关。
+        /// 纯键比较在这里钉住；真实 ScenePicker.PickAll + 选择穿透状态机在 Editor SelfCheck 中验证。
+        /// </summary>
+        private static void RunSelectionOrdering(CheckFn c)
+        {
+            Guid gA = Guid.Parse("11111111-1111-1111-1111-111111111111");
+            Guid gB = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+            // Descending = high layer first. Background layer (0) Order 500 must still lose to Default (50) Order 2.
+            int descLayer = ScenePicker.CompareSelectionKeys(0, 500, "A", gA, 50, 2, "B", gB,
+                SelectionOrderDirection.Descending);
+            int ascLayer = ScenePicker.CompareSelectionKeys(0, 500, "A", gA, 50, 2, "B", gB,
+                SelectionOrderDirection.Ascending);
+            c(descLayer > 0 && ascLayer < 0,
+                "PF-PICK-01 layer draw order dominates object Order; desc=high layer first, asc=low layer first",
+                $"desc={descLayer} asc={ascLayer}");
+
+            int descObject = ScenePicker.CompareSelectionKeys(50, 7, "A", gA, 50, 3, "B", gB,
+                SelectionOrderDirection.Descending);
+            int ascObject = ScenePicker.CompareSelectionKeys(50, 7, "A", gA, 50, 3, "B", gB,
+                SelectionOrderDirection.Ascending);
+            c(descObject < 0 && ascObject > 0,
+                "PF-PICK-02 same layer: higher object Order first in desc, lower first in asc",
+                $"desc={descObject} asc={ascObject}");
+
+            int tieAB = ScenePicker.CompareSelectionKeys(50, 5, "Alpha", gA, 50, 5, "Zeta", gB,
+                SelectionOrderDirection.Descending);
+            int tieBA = ScenePicker.CompareSelectionKeys(50, 5, "Zeta", gB, 50, 5, "Alpha", gA,
+                SelectionOrderDirection.Descending);
+            int tieSameName = ScenePicker.CompareSelectionKeys(50, 5, "Same", gA, 50, 5, "Same", gB,
+                SelectionOrderDirection.Descending);
+            int tieSameNameSwapped = ScenePicker.CompareSelectionKeys(50, 5, "Same", gB, 50, 5, "Same", gA,
+                SelectionOrderDirection.Descending);
+            c(tieAB != 0 && tieBA == -tieAB && tieSameName != 0 && tieSameNameSwapped == -tieSameName,
+                "PF-PICK-03 equal layer/Order falls back deterministically to node name then Guid (no hierarchy key)",
+                $"tieAB={tieAB} tieBA={tieBA} guid={tieSameName}/{tieSameNameSwapped}");
         }
     }
 }

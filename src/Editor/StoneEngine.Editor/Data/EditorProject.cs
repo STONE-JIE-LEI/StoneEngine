@@ -198,6 +198,16 @@ namespace StoneEngine.Editor.Data
         public bool ShowWelcomeOnEditStart { get; set; } = true;
         /// <summary>视口背景网格是否显示（瓦片编辑模式下会自动隐藏）。</summary>
         public bool ShowGrid { get; set; } = true;
+        /// <summary>
+        /// 选择穿透：点击处命中多个节点时在鼠标旁列出全部候选节点（随工程保存）。
+        /// 默认关；开启且仅命中一个节点时仍直接选中。
+        /// </summary>
+        public bool SelectionPenetrate { get; set; }
+        /// <summary>
+        /// 节点选择排序方向（随工程保存）：0 = 倒序（高层/高 Order 优先，默认），1 = 正序（低层/低 Order 优先）。
+        /// 排序键 = 图层绘制顺序 → 对象 Order，与层级面板的父子/兄弟顺序无关。
+        /// </summary>
+        public int SelectionOrderDirection { get; set; }
         /// <summary>视口背景网格颜色（0xRRGGBB）。</summary>
         public uint GridColorRgb { get; set; } = 0xFFFFFF;
         /// <summary>瓦片编辑网格是否显示（与背景网格独立）。</summary>

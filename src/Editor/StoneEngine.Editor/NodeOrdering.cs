@@ -4,7 +4,12 @@ using System.Collections.Generic;
 namespace StoneEngine.Editor
 {
     /// <summary>
-    /// <b>节点叠放次序的统一规则</b>（渲染 tie-break / 视口拾取 / 层级面板排序共用这一份）。
+    /// <b>节点叠放次序的统一规则</b>（渲染收集 tie-break / 层级面板排序 / 拖放规整共用这一份）。
+    /// <para>
+    /// ★ 2026-12-27 起：<b>视口选择（含选择穿透列表）不再使用本类的层级路径</b>，改为按
+    /// 「图层绘制顺序 → 对象 Order」排序（见 <c>ScenePicker.PickAll</c>），与左侧层级面板顺序无关；
+    /// 本类仍服务于渲染/层级面板自身的次序语义。
+    /// </para>
     /// <para>
     /// 约定（与用户约定一致）：
     /// <list type="bullet">

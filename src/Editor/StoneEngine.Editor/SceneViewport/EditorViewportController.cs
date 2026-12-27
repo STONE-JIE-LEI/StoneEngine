@@ -24,8 +24,11 @@ namespace StoneEngine.Editor.SceneViewport
         private bool _leftPrev;
         private bool _leftDragged;
 
-        /// <summary>拾取命中时触发（参数：屏幕坐标）。由 EditorApp 订阅并设置选中节点。</summary>
-        public event Action<Vector2>? PickRequested;
+        /// <summary>
+        /// 左键拾取时触发（参数：视口局部拾取坐标、窗口屏幕坐标）。由 EditorApp 订阅：
+        /// 按图层 → 对象 Order 取候选；选择穿透开启且命中多个时在鼠标旁弹出候选列表。
+        /// </summary>
+        public event Action<Vector2, Vector2>? PickRequested;
 
         public EditorViewportController(EngineGame app)
         {
@@ -124,7 +127,8 @@ namespace StoneEngine.Editor.SceneViewport
                     //   "视口原点 + 信箱偏移/缩放" ⇒ 直接拾取会点不中节点
                     //   （缩放/平移用增量，所以看起来正常 —— 问题只出在拾取）。
                     var pickPos = (_app as EditorApp)?.ScreenToViewportLocal(new Vector2(mouse.X, mouse.Y));
-                    if (pickPos != null) PickRequested?.Invoke(pickPos.Value);
+                    if (pickPos != null)
+                        PickRequested?.Invoke(pickPos.Value, new Vector2(mouse.X, mouse.Y));
                 }
             }
             if (left) _leftDragged = true; else _leftDragged = false;

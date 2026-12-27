@@ -8323,6 +8323,10 @@ public sealed partial class EditorApp : EngineGame
 			// 属性字段容器/嵌套回归 + 给自检截图补 Text/RigidBody2D 探针组件（仅 SelfCheck 编译）。
 			SelfCheckPropertyFields(probeDoc);
 
+			// 4.6AN：选择顺序（图层 → 对象 Order，与层级无关）+ 选择穿透状态机（真实节点/相机/拾取器）。
+			// ★ 放在给 TrackEditorProbe 配纹理/缩放之前：本测试会触发场景重建，避免把后面刚配好的预览纹理状态冲掉。
+			SelfCheckSelectionPick();
+
 			// 给实况 Sprite 一个 1×1 白纹理：预览相机/批次绘制走真实纹理路径
 			Node? liveProbe = Scene.EnumerateAllNodesRecursive(EditScene)
 				.FirstOrDefault(n => n.Guid == probeDoc.Guid);

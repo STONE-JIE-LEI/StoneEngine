@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -62,6 +62,17 @@ namespace StoneEngine.Editor.UI
 
         /// <summary>视口背景网格（世界参考网格）开关，默认开。瓦片编辑模式下会自动隐藏（避免与瓦片网格视觉打架）。</summary>
         public bool ShowGrid = true;
+        /// <summary>
+        /// 选择穿透：点击处命中多个节点时，在鼠标旁列出全部候选节点供选择。
+        /// 默认关；开启且仅命中一个节点时仍直接选中。
+        /// </summary>
+        public bool SelectionPenetrate;
+        /// <summary>
+        /// 节点选择（含选择穿透列表）的排序方向：按「图层绘制顺序 → 对象 Order」排序，与层级面板顺序无关。
+        /// 默认倒序（高层 / 高 Order 优先，与画面最上层一致）。
+        /// </summary>
+        public StoneEngine.Editor.SceneViewport.SelectionOrderDirection SelectionOrder =
+            StoneEngine.Editor.SceneViewport.SelectionOrderDirection.Descending;
         /// <summary>视口背景网格颜色（RGB，忽略 A：网格线自带淡透明度）。</summary>
         public uint GridColorRgb = 0xFFFFFF;
         /// <summary>瓦片编辑网格（贴合瓦片格子的网格）开关，默认开；与背景网格相互独立。</summary>
@@ -2087,6 +2098,9 @@ namespace StoneEngine.Editor.UI
                 }
                 Console.WriteLine("[SelfCheck] 瓦片面板冒烟收尾：已退出编辑模式并清理探针节点");
             }
+
+            // 「选择穿透」候选面板：鼠标旁弹出、置顶于所有面板/对话框之上；点行选中 / Esc / 点外收起。
+            SelectionPickerPanel.Draw(_app);
         }
 
         /// <summary>
@@ -2762,6 +2776,27 @@ namespace StoneEngine.Editor.UI
                         }
                         ImGuiNET.ImGui.EndMenu();
                     }
+                    ImGuiNET.ImGui.EndMenu();
+                }
+                // 节点选择：顺序只看「图层绘制顺序 → 对象 Order」，与层级面板顺序无关。
+                if (ImGuiNET.ImGui.MenuItem("选择穿透", "", ref _flags.SelectionPenetrate))
+                {
+                    // 开关即时生效；状态随工程保存。关闭时顺手收起已打开的候选列表。
+                    if (!_flags.SelectionPenetrate) _app.CloseSelectionPicker();
+                }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("开启后：点击处命中多个节点时，在鼠标旁列出全部节点供选择");
+                if (ImGuiNET.ImGui.BeginMenu("选择顺序"))
+                {
+                    bool descending = _flags.SelectionOrder == StoneEngine.Editor.SceneViewport.SelectionOrderDirection.Descending;
+                    if (ImGuiNET.ImGui.MenuItem("倒序", "", descending))
+                        _flags.SelectionOrder = StoneEngine.Editor.SceneViewport.SelectionOrderDirection.Descending;
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("高层 / 高 Order 优先（默认，与画面最上层一致）");
+                    if (ImGuiNET.ImGui.MenuItem("正序", "", !descending))
+                        _flags.SelectionOrder = StoneEngine.Editor.SceneViewport.SelectionOrderDirection.Ascending;
+                    if (ImGuiNET.ImGui.IsItemHovered())
+                        ImGuiNET.ImGui.SetTooltip("低层 / 低 Order 优先");
                     ImGuiNET.ImGui.EndMenu();
                 }
                 if (ImGuiNET.ImGui.BeginMenu("视口叠加"))

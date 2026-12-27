@@ -460,7 +460,7 @@ ImGui.EndChild();
 | `Document` 是**活动场景**的别名 | `EditorApp.Document => Workspace.ActiveNode.Document`；检查器/命令栈只认活动文档 |
 | 选中节点会自动切换活动场景 | `SelectNode` 反查节点所属场景并设为活动 —— 保持「选中节点 ∈ 活动场景」不变量 |
 | 只有**根**编辑场景持有自由相机 | `new EditorScene(..., createFreeCamera: node.IsRoot)`；子场景 `EditorScene == null` 且 `DeclaresMainCamera == false`，否则多个 100000 优先级相机会争抢渲染 |
-| 视口/叠层/Gizmo 的相机取自根编辑场景 | `EditScene.EditorCamera`；跨场景拾取用 `ScenePicker.Pick(最上层在前, 相机, 屏幕坐标)` |
+| 视口/叠层/Gizmo 的相机取自根编辑场景 | `EditScene.EditorCamera`；跨场景拾取用 `ScenePicker.PickAll(编辑场景列表, 相机, 屏幕坐标, 方向)`（`Pick` 取排序后首项；场景传入顺序不再决定优先级，见 [40](40-editor-selection-order-penetration.md)） |
 | 装配与运行时同源 | `ReloadScene` 用 `SceneGraphAssembler`（不过传入的是 `EditorScene` 工厂），Play 也用同一个类 |
 | Play 前深克隆整张图 | `CloneGraph` 连 `SceneSubSceneRef` 一起克隆，运行期改动不回写编辑文档 |
 
@@ -1470,3 +1470,25 @@ StoneEngine.Editor.exe --smoke=240          # 纯冒烟：240 帧后自动退出
 - **验证**：Engine / Editor / ConsoleVerify / SelfCheck / Scaffold 全部 0 errors；ConsoleVerify `2550 PASS / 7 FAIL`
   （失败集合与基线一致），`PF_*` 87/0，新增 `PF-INSP-10/11`；SelfCheck `--selfcheck --smoke=90` → 86 行 / 65 PASS / 0 FAIL；
   主工作台、检查器、首页、图层、引擎设置实帧截图见 [39-editor-ui-redesign.md](39-editor-ui-redesign.md)。
+
+### 节点选择顺序与「选择穿透」（2026-12-27）
+
+- **选择顺序与层级面板解耦**：`ScenePicker` 新增 `PickAll`（单场景/跨场景）和 `ScenePickerHit`；排序键 =
+  节点最上层可渲染项的 `RenderLayer.Order` → 该渲染项 `Order` → 节点名 → Guid（后两键只作确定性兜底，
+  不读取父/子/兄弟/场景顺序）。`Pick` 取 `PickAll` 首项；旧的 `OrderPathOf` / `NodeOrdering.ComparePaths` 拾取路径移除
+  （`ComparePaths` 仍供渲染/层级面板/拖放规整使用）。
+- **正序 / 倒序选项**：`视图 → 选择顺序 → 倒序 / 正序`；默认倒序 = 高层 / 高 Order 优先（画面最上层优先），
+  正序 = 低层 / 低 Order 优先。方向同时决定普通点选选哪个（首项）与选择穿透列表的顺序。
+- **选择穿透**：`视图 → 选择穿透`（默认关）。开启且点击处命中多个节点时，不立即改选，在鼠标旁弹出
+  `SelectionPickerPanel`（标题 + 命中数 + 排序方向 + 关闭；行 = 节点名 + 图层名 + 对象 Order；当前节点高亮；
+  悬停看图层顺序/对象 Order/场景；命中 >8 滚动；靠边翻转）。点行才选中并收起；`Esc`、`×`、点击面板外、
+  切换标签/场景、Undo/Redo 等外部改选均收起；单命中仍直接选中。`EditorUi.Draw` 末尾置顶绘制。
+- **持久化**：`.smgproj` 新增 `SelectionPenetrate`、`SelectionOrderDirection`（旧工程缺省 = 关 / 倒序），
+  经 `SyncEditorStateToProject` / `ApplyProjectEditorState` 往返。
+- **事件与坐标**：`EditorViewportController.PickRequested` 现为 `Action<Vector2, Vector2>`（视口局部拾取坐标 +
+  窗口屏幕坐标）；`EditorApp.SelectionPick.cs` 承载原匿名拾取 lambda（`HandleViewportPick`）与状态机。
+- **验证**：ConsoleVerify `2553 PASS / 7 FAIL`（失败集合同基线）、`PF_*` 90/0（新增 `PF-PICK-01..03` 纯排序键断言）；
+  SelfCheck `--selfcheck --smoke=90` → 88 行 / 67 PASS / 0 FAIL（新增 `4.6AN`：真实节点 + 相机验证
+  A(Background/500)、B(Default/2)、C=子节点(Default/9999) 的倒序 `C<B<A` / 正序 `A<B<C`、父子层级无关，
+  以及选择穿透关/开/点行选中状态机）；`--panel=selection-picker` + `STONE_SELECTION_PROBE_ORDER=asc`
+  实帧截图见 [40-editor-selection-order-penetration.md](40-editor-selection-order-penetration.md)。
